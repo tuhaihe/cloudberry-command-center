@@ -236,9 +236,9 @@ func TestReadFromFile_ExtendedProcfsStat(t *testing.T) {
 func TestReadFromFile_LegacyArchiverFilePathsPopulateDefaultWriter(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "yagpcc.yaml")
 	content := []byte(`arch_config:
-  sessions_file: /var/lib/greenplum/yandex/yagpcc/sessions.json
-  queries_file: /var/lib/greenplum/yandex/yagpcc/queries.json
-  segments_file: /var/lib/greenplum/yandex/yagpcc/segments.json
+  sessions_file: /var/lib/yagpcc/sessions.json
+  queries_file: /var/lib/yagpcc/queries.json
+  segments_file: /var/lib/yagpcc/segments.json
 `)
 	require.NoError(t, os.WriteFile(configPath, content, 0o600))
 
@@ -247,9 +247,9 @@ func TestReadFromFile_LegacyArchiverFilePathsPopulateDefaultWriter(t *testing.T)
 	require.NotNil(t, cfg.Writers)
 	require.NotEmpty(t, cfg.Writers.Targets)
 	fileTarget := cfg.Writers.Targets[0]
-	assert.Equal(t, "/var/lib/greenplum/yandex/yagpcc/sessions.json", fileTarget.SessionsFile)
-	assert.Equal(t, "/var/lib/greenplum/yandex/yagpcc/queries.json", fileTarget.QueriesFile)
-	assert.Equal(t, "/var/lib/greenplum/yandex/yagpcc/segments.json", fileTarget.SegmentsFile)
+	assert.Equal(t, "/var/lib/yagpcc/sessions.json", fileTarget.SessionsFile)
+	assert.Equal(t, "/var/lib/yagpcc/queries.json", fileTarget.QueriesFile)
+	assert.Equal(t, "/var/lib/yagpcc/segments.json", fileTarget.SegmentsFile)
 }
 
 func TestValidate_ZeroSessionSendMetricInterval(t *testing.T) {

@@ -41,20 +41,20 @@ func TestPopulateHostnameMapOnlyPrimary(t *testing.T) {
 
 	// Simulate gp_segment_configuration with primary and mirror for each content
 	segConfig := GpSegmentsConfiguration{
-		{DBID: 10, Content: -1, Role: "p", PreferredRole: "p", Hostname: "master-primary.db.yandex.net"},
-		{DBID: 11, Content: -1, Role: "m", PreferredRole: "m", Hostname: "master-mirror.db.yandex.net"},
-		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "seg0-primary.db.yandex.net"},
-		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "seg0-mirror.db.yandex.net"},
-		{DBID: 5, Content: 1, Role: "p", PreferredRole: "p", Hostname: "seg1-primary.db.yandex.net"},
-		{DBID: 3, Content: 1, Role: "m", PreferredRole: "m", Hostname: "seg1-mirror.db.yandex.net"},
+		{DBID: 10, Content: -1, Role: "p", PreferredRole: "p", Hostname: "master-primary.example.com"},
+		{DBID: 11, Content: -1, Role: "m", PreferredRole: "m", Hostname: "master-mirror.example.com"},
+		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "seg0-primary.example.com"},
+		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "seg0-mirror.example.com"},
+		{DBID: 5, Content: 1, Role: "p", PreferredRole: "p", Hostname: "seg1-primary.example.com"},
+		{DBID: 3, Content: 1, Role: "m", PreferredRole: "m", Hostname: "seg1-mirror.example.com"},
 	}
 
 	populateHostnameMap(segConfig)
 
 	// Primary hostnames should be stored
-	assert.Equal(t, "master-primary.db.yandex.net", storage.GetHostnameForSegindex(-1))
-	assert.Equal(t, "seg0-primary.db.yandex.net", storage.GetHostnameForSegindex(0))
-	assert.Equal(t, "seg1-primary.db.yandex.net", storage.GetHostnameForSegindex(1))
+	assert.Equal(t, "master-primary.example.com", storage.GetHostnameForSegindex(-1))
+	assert.Equal(t, "seg0-primary.example.com", storage.GetHostnameForSegindex(0))
+	assert.Equal(t, "seg1-primary.example.com", storage.GetHostnameForSegindex(1))
 
 	// Unknown segindex should return the segindex as string
 	assert.Equal(t, "99", storage.GetHostnameForSegindex(99))
@@ -67,13 +67,13 @@ func TestPopulateHostnameMapMirrorDoesNotOverwritePrimary(t *testing.T) {
 
 	// Primary first, then mirror — mirror must NOT overwrite
 	segConfig := GpSegmentsConfiguration{
-		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "primary-host.db.yandex.net"},
-		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "mirror-host.db.yandex.net"},
+		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "primary-host.example.com"},
+		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "mirror-host.example.com"},
 	}
 
 	populateHostnameMap(segConfig)
 
-	assert.Equal(t, "primary-host.db.yandex.net", storage.GetHostnameForSegindex(0))
+	assert.Equal(t, "primary-host.example.com", storage.GetHostnameForSegindex(0))
 }
 
 // TestPopulateHostnameMapMirrorBeforePrimary verifies that when mirror rows
@@ -83,13 +83,13 @@ func TestPopulateHostnameMapMirrorBeforePrimary(t *testing.T) {
 
 	// Mirror first, then primary — primary must still win
 	segConfig := GpSegmentsConfiguration{
-		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "mirror-host.db.yandex.net"},
-		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "primary-host.db.yandex.net"},
+		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "mirror-host.example.com"},
+		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "primary-host.example.com"},
 	}
 
 	populateHostnameMap(segConfig)
 
-	assert.Equal(t, "primary-host.db.yandex.net", storage.GetHostnameForSegindex(0))
+	assert.Equal(t, "primary-host.example.com", storage.GetHostnameForSegindex(0))
 }
 
 // TestPopulateHostnameMapEmptyConfig verifies that an empty config does not
@@ -112,8 +112,8 @@ func TestPopulateHostnameMapOnlyMirrors(t *testing.T) {
 	clearSegmentMap()
 
 	segConfig := GpSegmentsConfiguration{
-		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "mirror-host.db.yandex.net"},
-		{DBID: 3, Content: 1, Role: "m", PreferredRole: "m", Hostname: "mirror-host2.db.yandex.net"},
+		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "mirror-host.example.com"},
+		{DBID: 3, Content: 1, Role: "m", PreferredRole: "m", Hostname: "mirror-host2.example.com"},
 	}
 
 	populateHostnameMap(segConfig)
@@ -129,19 +129,19 @@ func TestPopulateHostnameMapUpdatesOnRefresh(t *testing.T) {
 
 	// Initial config
 	segConfig := GpSegmentsConfiguration{
-		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "old-primary.db.yandex.net"},
-		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "old-mirror.db.yandex.net"},
+		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "old-primary.example.com"},
+		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "old-mirror.example.com"},
 	}
 	populateHostnameMap(segConfig)
-	assert.Equal(t, "old-primary.db.yandex.net", storage.GetHostnameForSegindex(0))
+	assert.Equal(t, "old-primary.example.com", storage.GetHostnameForSegindex(0))
 
 	// Refreshed config — primary hostname changed (e.g., failover happened)
 	segConfig2 := GpSegmentsConfiguration{
-		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "new-primary.db.yandex.net"},
-		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "new-mirror.db.yandex.net"},
+		{DBID: 4, Content: 0, Role: "p", PreferredRole: "p", Hostname: "new-primary.example.com"},
+		{DBID: 2, Content: 0, Role: "m", PreferredRole: "m", Hostname: "new-mirror.example.com"},
 	}
 	populateHostnameMap(segConfig2)
-	assert.Equal(t, "new-primary.db.yandex.net", storage.GetHostnameForSegindex(0))
+	assert.Equal(t, "new-primary.example.com", storage.GetHostnameForSegindex(0))
 }
 
 // testCacheKey is a dedicated key for cache accessor tests, so they never

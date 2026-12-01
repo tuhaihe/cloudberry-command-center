@@ -327,7 +327,7 @@ func TestParseCmdLineSessionStatus(t *testing.T) {
 		},
 		{
 			name:     "wal sender process",
-			cmdline:  "postgres:  5432, wal sender process gpadmin rc1b-srh6mco58rmiivfc.mdb.yandexcloud.net(24578) streaming F/58000F80",
+			cmdline:  "postgres:  5432, wal sender process gpadmin standby-host.example.com(24578) streaming F/58000F80",
 			expected: "",
 		},
 		{

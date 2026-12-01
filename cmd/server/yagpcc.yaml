@@ -23,21 +23,20 @@ segment_pull_rate_sec: 3
 segment_pull_threads: 2
 extensions_cache_ttl_sec: 900
 master_connection:
+  # Coordinator and standby coordinator of the Cloudberry cluster.
   addrs:
-    - iva-imbdpsgenmk30i4g.db.yandex.net:6432
-    - iva-7jmm4pfpu4grrbrk.db.yandex.net:6432
+    - coordinator-host:5432
+    - standby-coordinator-host:5432
   sslmode: allow
-  sslrootcert: allCAs.pem
+  # CA certificate used to verify the server certificate, needed when
+  # sslmode is verify-ca or verify-full.
+  # sslrootcert: /path/to/root.crt
   password: place_here
 app:
   logging:
     level: debug
     file: server.log
   instrumentation:
-    addr: "[::1]:{{ salt['pillar.get']('data:mdb-maintenance:instrumentation:port') }}"
-  sentry:
-    dsn: "{{ salt.pillar.get('data:mdb-maintenance:sentry:dsn') }}"
-    environment: "{{ salt.pillar.get('data:sentry:environment') }}"
-  prometheus:
-    url: "{{ salt['pillar.get']('data:mdb-maintenance:prometheus:url', '') | yaml }}"
+    # pprof and Prometheus /metrics endpoint.
+    addr: "[::1]:1433"
   app_name: yagpcc

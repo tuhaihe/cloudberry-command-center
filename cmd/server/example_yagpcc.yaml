@@ -23,10 +23,6 @@ app:
   logging:
     level: debug
   instrumentation:
-    addr: "[::1]:{{ salt['pillar.get']('data:mdb-maintenance:instrumentation:port') }}"
-  sentry:
-    dsn: "{{ salt.pillar.get('data:mdb-maintenance:sentry:dsn') }}"
-    environment: "{{ salt.pillar.get('data:sentry:environment') }}"
-  prometheus:
-    url: "{{ salt['pillar.get']('data:mdb-maintenance:prometheus:url', '') | yaml }}"
+    # pprof and Prometheus /metrics endpoint.
+    addr: "[::1]:1433"
   app_name: yagpcc
