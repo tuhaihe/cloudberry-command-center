@@ -16,18 +16,25 @@
  * permissions and limitations under the License.
  */
 
-import { Tag } from "antd";
-import { useTheme } from "../contexts/ThemeContext";
-import { getSessionStateColors } from "../theme";
+import { Badge } from "@/components/ui/badge";
 
-interface Props {
-  state: string;
+type Variant = "default" | "secondary" | "destructive" | "outline";
+
+const variants: Record<string, Variant> = {
+  active: "default",
+  idle: "secondary",
+  "idle in transaction": "outline",
+  "idle in transaction (aborted)": "destructive",
+  blocked: "destructive",
+  fastpath: "outline",
+  disabled: "secondary",
+};
+
+export function normalizeSessionState(state: string): string {
+  return state.toLowerCase().replace(/session_status_/i, "").replace(/_/g, " ");
 }
 
-export default function SessionStateBadge({ state }: Props) {
-  const { mode } = useTheme();
-  const colors = getSessionStateColors(mode);
-  const normalized = state.toLowerCase().replace(/session_status_/i, "").replace(/_/g, " ");
-  const color = colors[normalized] ?? colors["idle"];
-  return <Tag color={color}>{normalized || "unknown"}</Tag>;
+export default function SessionStateBadge({ state }: { state: string }) {
+  const normalized = normalizeSessionState(state);
+  return <Badge variant={variants[normalized] ?? "secondary"}>{normalized || "unknown"}</Badge>;
 }

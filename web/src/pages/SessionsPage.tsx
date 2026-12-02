@@ -16,52 +16,137 @@
  * permissions and limitations under the License.
  */
 
-import { useResourceManager } from "../hooks/useResourceManager";
-import ResourceManagerNotice from "../components/ResourceManagerNotice";
-import { useState, useCallback, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  Table,
-  Card,
-  Typography,
-  Button,
-  Space,
-  Input,
-  InputNumber,
-  Select,
-  Switch,
-  Modal,
-  message,
-  Form,
-  Alert,
-} from "antd";
-import { ReloadOutlined, StopOutlined, DeleteOutlined } from "@ant-design/icons";
-import { useApi } from "../hooks/useApi";
+import { useState, useCallback, useEffect, useMemo, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { ArrowDown, ArrowUp, OctagonX, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { useApi } from "@/hooks/useApi";
+import { useResourceManager } from "@/hooks/useResourceManager";
 import {
   getSessions,
   terminateSession,
   terminateSessions,
   type SessionInfo,
   type GetSessionsParams,
-} from "../api/client";
-import ErrorAlert from "../components/ErrorAlert";
-import SessionStateBadge from "../components/SessionStateBadge";
-import { useTheme } from "../contexts/ThemeContext";
-import { getColors } from "../theme";
+} from "@/api/client";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import ErrorAlert from "@/components/ErrorAlert";
+import PageHeader from "@/components/PageHeader";
+import ResourceManagerNotice from "@/components/ResourceManagerNotice";
+import SearchInput from "@/components/SearchInput";
+import SessionStateBadge from "@/components/SessionStateBadge";
+import TablePagination from "@/components/TablePagination";
+import { TableEmptyRow, TableSkeletonRows } from "@/components/TableSkeleton";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 
-const { Title } = Typography;
-const { Search } = Input;
+type Col = { key: string; title: string; width: number; className?: string; render: (r: SessionInfo) => React.ReactNode };
+
+const text = (v: unknown) => (v === undefined || v === null || v === "" ? "—" : String(v));
+
+const SORT_FIELD = "TOTAL_RUNNINGTIMESECONDS";
+const ALL_STATES = "all";
+
+const STATE_OPTIONS = [
+  { value: "SESSION_STATUS_ACTIVE", label: "Active" },
+  { value: "SESSION_STATUS_IDLE", label: "Idle" },
+  { value: "SESSION_STATUS_IDLE_IN_TRANSACTION", label: "Idle in Transaction" },
+  { value: "SESSION_STATUS_IDLE_IN_TRANSACTION_ABORTED", label: "Idle in Txn (Aborted)" },
+];
+
+function buildColumns(usesResourceGroups: boolean): Col[] {
+  return [
+    { key: "pid", title: "PID", width: 80, className: "tabular-nums", render: (r) => text(r.pid) },
+    { key: "user", title: "User", width: 120, render: (r) => text(r.user) },
+    { key: "database", title: "Database", width: 120, render: (r) => text(r.database) },
+    { key: "host", title: "Host", width: 140, render: (r) => text(r.host) },
+    { key: "applicationName", title: "App", width: 140, render: (r) => text(r.applicationName) },
+    { key: "state", title: "State", width: 150, render: (r) => <SessionStateBadge state={r.state ?? ""} /> },
+    {
+      key: "totalRunningTimeSeconds",
+      title: "Running (s)",
+      width: 130,
+      className: "text-right tabular-nums",
+      render: (r) => (r.totalRunningTimeSeconds ?? 0).toFixed(1),
+    },
+    { key: "clientAddr", title: "Client addr", width: 130, render: (r) => text(r.clientAddr) },
+    { key: "clientHostname", title: "Client host", width: 140, render: (r) => text(r.clientHostname) },
+    { key: "clientPort", title: "Client port", width: 100, className: "tabular-nums", render: (r) => text(r.clientPort) },
+    { key: "waitEventType", title: "Wait event type", width: 140, render: (r) => text(r.waitEventType) },
+    { key: "waitEvent", title: "Wait event", width: 140, render: (r) => text(r.waitEvent) },
+    { key: "waiting", title: "Waiting", width: 80, render: (r) => (r.waiting ? "Yes" : "No") },
+    { key: "waitingReason", title: "Waiting reason", width: 140, render: (r) => text(r.waitingReason) },
+    ...(usesResourceGroups
+      ? [
+          { key: "rsgName", title: "RSG name", width: 130, render: (r: SessionInfo) => text(r.rsgName) },
+          { key: "rsgQueueDuration", title: "RSG queue duration", width: 150, render: (r: SessionInfo) => text(r.rsgQueueDuration) },
+        ]
+      : []),
+    { key: "backendStart", title: "Backend start", width: 190, render: (r) => text(r.backendStart) },
+    { key: "xactStart", title: "Xact start", width: 190, render: (r) => text(r.xactStart) },
+    { key: "queryStart", title: "Query start", width: 190, render: (r) => text(r.queryStart) },
+    { key: "stateChange", title: "State change", width: 190, render: (r) => text(r.stateChange) },
+    { key: "backendXid", title: "Backend XID", width: 120, className: "font-mono text-xs", render: (r) => text(r.backendXid) },
+    { key: "backendXmin", title: "Backend XMIN", width: 120, className: "font-mono text-xs", render: (r) => text(r.backendXmin) },
+    {
+      key: "blockedBySessId",
+      title: "Blocked by",
+      width: 110,
+      render: (r) =>
+        r.blockedBySessId ? (
+          <Link to={`/session/${r.blockedBySessId}`} className="font-mono underline-offset-4 hover:underline">
+            {r.blockedBySessId}
+          </Link>
+        ) : (
+          text(null)
+        ),
+    },
+    { key: "waitMode", title: "Wait mode", width: 120, render: (r) => text(r.waitMode) },
+    { key: "lockedItem", title: "Locked item", width: 140, render: (r) => text(r.lockedItem) },
+    { key: "lockedMode", title: "Locked mode", width: 120, render: (r) => text(r.lockedMode) },
+    {
+      key: "runningQueryText",
+      title: "Running query",
+      width: 240,
+      className: "font-mono text-xs",
+      render: (r) => <span title={r.runningQueryText}>{text(r.runningQueryText)}</span>,
+    },
+    { key: "runningQueryStatus", title: "Query status", width: 120, render: (r) => text(r.runningQueryStatus) },
+    { key: "runningQueryLevel", title: "Query level", width: 100, render: (r) => text(r.runningQueryLevel) },
+    { key: "runningQuerySlices", title: "Query slices", width: 110, render: (r) => text(r.runningQuerySlices) },
+    { key: "runningQueryError", title: "Query error", width: 160, render: (r) => text(r.runningQueryError) },
+    { key: "blockedSessionLevel", title: "Blocked level", width: 120, render: (r) => text(r.blockedSessionLevel || null) },
+    { key: "queries", title: "Queries", width: 80, className: "text-right tabular-nums", render: (r) => r.queries?.length ?? 0 },
+    { key: "tmId", title: "TM ID", width: 110, className: "font-mono text-xs", render: (r) => text(r.sessionKey?.tmId) },
+  ];
+}
+
+type BulkTarget = { database: string; username: string; queryId: number };
 
 export default function SessionsPage() {
   const resourceManager = useResourceManager();
   const { usesResourceGroups } = resourceManager;
-  const { mode } = useTheme();
-  const themeColors = getColors(mode);
-  const navigate = useNavigate();
   const [params, setParams] = useState<GetSessionsParams>({
     pageSize: 50,
     showSystem: false,
-    sort: ["TOTAL_RUNNINGTIMESECONDS:DESC"],
+    sort: [`${SORT_FIELD}:DESC`],
   });
   const [filterUser, setFilterUser] = useState("");
   const [filterDatabase, setFilterDatabase] = useState("");
@@ -69,10 +154,16 @@ export default function SessionsPage() {
   const [page, setPage] = useState(1);
   const [pageTokens, setPageTokens] = useState<Record<number, string>>({ 1: "" });
 
-  // Terminate Sessions modal state
-  const [terminateModalVisible, setTerminateModalVisible] = useState(false);
+  // Single-session kill confirmation
+  const [toKill, setToKill] = useState<string | null>(null);
+
+  // Bulk terminate dialog state
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkDatabase, setBulkDatabase] = useState("");
+  const [bulkUsername, setBulkUsername] = useState("");
+  const [bulkQueryId, setBulkQueryId] = useState("");
+  const [bulkConfirm, setBulkConfirm] = useState<BulkTarget | null>(null);
   const [terminateLoading, setTerminateLoading] = useState(false);
-  const [terminateForm] = Form.useForm();
 
   const resetPagination = useCallback(() => {
     setPage(1);
@@ -95,348 +186,310 @@ export default function SessionsPage() {
   useEffect(() => {
     const nextToken = data?.nextPageToken;
     if (!nextToken) return;
-    setPageTokens((prev) => {
-      if (prev[page + 1] === nextToken) return prev;
-      return { ...prev, [page + 1]: nextToken };
-    });
+    setPageTokens((prev) => (prev[page + 1] === nextToken ? prev : { ...prev, [page + 1]: nextToken }));
   }, [data?.nextPageToken, page]);
 
-  const handleTerminate = (sessId: string) => {
-    Modal.confirm({
-      title: "Terminate Session",
-      content: `Are you sure you want to terminate session ${sessId}?`,
-      okText: "Terminate",
-      okType: "danger",
-      onOk: async () => {
-        try {
-          await terminateSession(Number(sessId));
-          message.success(`Session ${sessId} terminated`);
-          refresh();
-        } catch (err) {
-          message.error(`Failed to terminate: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      },
-    });
+  const columns = useMemo(() => buildColumns(usesResourceGroups), [usesResourceGroups]);
+  const rows = data?.sessions ?? [];
+  const pageSize = params.pageSize ?? 50;
+  const total = Number(data?.totalCount ?? 0);
+  const colCount = columns.length + 2;
+  const minWidth = 110 + 100 + columns.reduce((s, c) => s + c.width, 0);
+  const sortDesc = (params.sort?.[0] ?? `${SORT_FIELD}:DESC`).endsWith(":DESC");
+
+  const toggleSort = () => {
+    setParams((p) => ({ ...p, sort: [`${SORT_FIELD}:${sortDesc ? "ASC" : "DESC"}`] }));
+    resetPagination();
   };
 
-  const handleTerminateSessions = async () => {
+  const confirmKill = async () => {
+    if (!toKill) return;
+    const sessId = toKill;
+    setToKill(null);
     try {
-      const values = await terminateForm.validateFields();
-      const database = (values.database ?? "").trim();
-      const username = (values.username ?? "").trim();
-      const queryId = values.queryId ?? 0;
-
-      if (!database && !username && !queryId) {
-        message.warning("Please specify at least one filter (database, username, or query ID)");
-        return;
-      }
-
-      // Show a final confirmation
-      Modal.confirm({
-        title: "Confirm Bulk Terminate",
-        content: (
-          <div>
-            <p>This will terminate all sessions matching:</p>
-            <ul>
-              {database && <li><strong>Database:</strong> {database}</li>}
-              {username && <li><strong>Username:</strong> {username}</li>}
-              {queryId > 0 && <li><strong>Query ID:</strong> {queryId}</li>}
-            </ul>
-            <p style={{ color: themeColors.red, fontWeight: "bold" }}>This action cannot be undone.</p>
-          </div>
-        ),
-        okText: "Terminate All Matching",
-        okType: "danger",
-        onOk: async () => {
-          setTerminateLoading(true);
-          try {
-            const resp = await terminateSessions({ database, username, queryId });
-            const results = resp.terminateResponse ?? [];
-            const successCount = results.filter(
-              (r) => r.statusCode === "TERMINATE_RESPONSE_STATUS_CODE_SUCCESS",
-            ).length;
-            const errorCount = results.length - successCount;
-
-            if (errorCount === 0) {
-              message.success(`Successfully terminated ${successCount} session(s)`);
-            } else {
-              message.warning(
-                `Terminated ${successCount} session(s), ${errorCount} failed`,
-              );
-            }
-
-            setTerminateModalVisible(false);
-            terminateForm.resetFields();
-            refresh();
-          } catch (err) {
-            message.error(
-              `Failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          } finally {
-            setTerminateLoading(false);
-          }
-        },
-      });
-    } catch {
-      // form validation failed
+      await terminateSession(Number(sessId));
+      toast.success(`Session ${sessId} terminated`);
+      refresh();
+    } catch (err) {
+      toast.error("Failed to terminate session", { description: err instanceof Error ? err.message : String(err) });
     }
   };
 
-  const columns = [
-    {
-      title: "Session ID",
-      dataIndex: ["sessionKey", "sessId"],
-      fixed: "left" as const,
-      width: 110,
-      render: (v: string, _record: SessionInfo) => (
-        <Button
-          type="link"
-          className="mono"
-          onClick={() => navigate(`/session/${v}`)}
-        >
-          {v}
-        </Button>
-      ),
-    },
-    { title: "PID", dataIndex: "pid", width: 80 },
-    { title: "User", dataIndex: "user", width: 120, ellipsis: true },
-    { title: "Database", dataIndex: "database", width: 120, ellipsis: true },
-    { title: "Host", dataIndex: "host", width: 140, ellipsis: true },
-    { title: "App", dataIndex: "applicationName", width: 140, ellipsis: true },
-    {
-      title: "State",
-      dataIndex: "state",
-      width: 120,
-      render: (v: string) => <SessionStateBadge state={v ?? ""} />,
-    },
-    {
-      title: "Running (s)",
-      dataIndex: "totalRunningTimeSeconds",
-      render: (v: number) => (v ?? 0).toFixed(1),
-      sorter: true,
-      width: 110,
-    },
-    { title: "Client Addr", dataIndex: "clientAddr", width: 130, ellipsis: true },
-    { title: "Client Host", dataIndex: "clientHostname", width: 140, ellipsis: true },
-    { title: "Client Port", dataIndex: "clientPort", width: 100 },
-    { title: "Wait Event Type", dataIndex: "waitEventType", width: 140, ellipsis: true },
-    { title: "Wait Event", dataIndex: "waitEvent", width: 140, ellipsis: true },
-    {
-      title: "Waiting",
-      dataIndex: "waiting",
-      width: 80,
-      render: (v: boolean) => (v ? "Yes" : "No"),
-    },
-    { title: "Waiting Reason", dataIndex: "waitingReason", width: 140, ellipsis: true },
-    ...(usesResourceGroups ? [
-      { title: "RSG Name", dataIndex: "rsgName", width: 130, ellipsis: true },
-      { title: "RSG Queue Duration", dataIndex: "rsgQueueDuration", width: 150, ellipsis: true },
-    ] : []),
-    { title: "Backend Start", dataIndex: "backendStart", width: 180, ellipsis: true },
-    { title: "Xact Start", dataIndex: "xactStart", width: 180, ellipsis: true },
-    { title: "Query Start", dataIndex: "queryStart", width: 180, ellipsis: true },
-    { title: "State Change", dataIndex: "stateChange", width: 180, ellipsis: true },
-    { title: "Backend XID", dataIndex: "backendXid", width: 120, ellipsis: true },
-    { title: "Backend XMIN", dataIndex: "backendXmin", width: 120, ellipsis: true },
-    {
-      title: "Blocked By",
-      dataIndex: "blockedBySessId",
-      width: 110,
-      render: (v: number) => (v ? String(v) : ""),
-    },
-    { title: "Wait Mode", dataIndex: "waitMode", width: 120, ellipsis: true },
-    { title: "Locked Item", dataIndex: "lockedItem", width: 140, ellipsis: true },
-    { title: "Locked Mode", dataIndex: "lockedMode", width: 120, ellipsis: true },
-    {
-      title: "Running Query",
-      dataIndex: "runningQueryText",
-      width: 200,
-      ellipsis: true,
-      render: (v: string) => (
-        <span className="mono truncate" title={v}>
-          {v}
-        </span>
-      ),
-    },
-    { title: "Query Status", dataIndex: "runningQueryStatus", width: 120, ellipsis: true },
-    { title: "Query Level", dataIndex: "runningQueryLevel", width: 100 },
-    { title: "Query Slices", dataIndex: "runningQuerySlices", width: 110 },
-    { title: "Query Error", dataIndex: "runningQueryError", width: 160, ellipsis: true },
-    {
-      title: "Blocked Level",
-      dataIndex: "blockedSessionLevel",
-      width: 120,
-      render: (v: number) => (v ? String(v) : ""),
-    },
-    {
-      title: "Queries",
-      dataIndex: "queries",
-      width: 80,
-      render: (v: unknown[]) => v?.length ?? 0,
-    },
-    { title: "TM ID", dataIndex: ["sessionKey", "tmId"], width: 100 },
-    {
-      title: "Actions",
-      key: "actions",
-      fixed: "right" as const,
-      width: 80,
-      render: (_: unknown, record: SessionInfo) => (
-        <Button
-          danger
-          size="small"
-          icon={<StopOutlined />}
-          onClick={() => handleTerminate(record.sessionKey?.sessId ?? "0")}
-        >
-          Kill
-        </Button>
-      ),
-    },
-  ];
+  const resetBulkForm = () => {
+    setBulkDatabase("");
+    setBulkUsername("");
+    setBulkQueryId("");
+  };
+
+  const submitBulk = (e: FormEvent) => {
+    e.preventDefault();
+    const database = bulkDatabase.trim();
+    const username = bulkUsername.trim();
+    const parsed = Number(bulkQueryId.trim());
+    const queryId = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+    if (!database && !username && !queryId) {
+      toast.warning("Please specify at least one filter (database, username, or query ID)");
+      return;
+    }
+    setBulkConfirm({ database, username, queryId });
+  };
+
+  const confirmBulk = async () => {
+    if (!bulkConfirm) return;
+    const target = bulkConfirm;
+    setBulkConfirm(null);
+    setTerminateLoading(true);
+    try {
+      const resp = await terminateSessions(target);
+      const results = resp.terminateResponse ?? [];
+      const successCount = results.filter((r) => r.statusCode === "TERMINATE_RESPONSE_STATUS_CODE_SUCCESS").length;
+      const errorCount = results.length - successCount;
+      if (errorCount === 0) {
+        toast.success(`Successfully terminated ${successCount} session(s)`);
+      } else {
+        toast.warning(`Terminated ${successCount} session(s), ${errorCount} failed`);
+      }
+      setBulkOpen(false);
+      resetBulkForm();
+      refresh();
+    } catch (err) {
+      toast.error("Failed to terminate sessions", { description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setTerminateLoading(false);
+    }
+  };
+
+  const SortIcon = sortDesc ? ArrowDown : ArrowUp;
+  const sticky = "sticky z-[1] bg-card";
 
   return (
-    <div>
+    <>
       <ResourceManagerNotice mode={resourceManager.data?.resourceManager} error={resourceManager.error} />
-      <Title level={3}>Sessions</Title>
+      <PageHeader
+        title="Sessions"
+        description="Backend sessions across the cluster"
+        actions={
+          <>
+            <Button variant="outline" onClick={refresh} disabled={loading}>
+              <RefreshCw className={cn(loading && "animate-spin")} />
+              Refresh
+            </Button>
+            <Button variant="destructive" onClick={() => setBulkOpen(true)}>
+              <Trash2 />
+              Terminate sessions
+            </Button>
+          </>
+        }
+      />
       <ErrorAlert error={error} />
 
-      <Card style={{ marginBottom: 16 }}>
-        <Space wrap>
-          <Search
-            placeholder="Filter by user"
-            allowClear
-            onSearch={(v) => {
-              setFilterUser(v);
-              resetPagination();
-            }}
-            style={{ width: 180 }}
-          />
-          <Search
-            placeholder="Filter by database"
-            allowClear
-            onSearch={(v) => {
-              setFilterDatabase(v);
-              resetPagination();
-            }}
-            style={{ width: 180 }}
-          />
-          <Select
-            placeholder="Filter by state"
-            allowClear
-            style={{ width: 200 }}
-            onChange={(v) => {
-              setFilterState(v ?? "");
-              resetPagination();
-            }}
-            options={[
-              { value: "SESSION_STATUS_ACTIVE", label: "Active" },
-              { value: "SESSION_STATUS_IDLE", label: "Idle" },
-              { value: "SESSION_STATUS_IDLE_IN_TRANSACTION", label: "Idle in Transaction" },
-              {
-                value: "SESSION_STATUS_IDLE_IN_TRANSACTION_ABORTED",
-                label: "Idle in Txn (Aborted)",
-              },
-            ]}
-          />
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput placeholder="Filter by user…" onSearch={(v) => { setFilterUser(v); resetPagination(); }} />
+        <SearchInput placeholder="Filter by database…" onSearch={(v) => { setFilterDatabase(v); resetPagination(); }} />
+        <Select
+          value={filterState || ALL_STATES}
+          onValueChange={(v) => {
+            setFilterState(v === ALL_STATES ? "" : v);
+            resetPagination();
+          }}
+        >
+          <SelectTrigger className="w-full sm:w-52" aria-label="Filter by state">
+            <SelectValue placeholder="Filter by state" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_STATES}>All states</SelectItem>
+            {STATE_OPTIONS.map((o) => (
+              <SelectItem key={o.value} value={o.value}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex items-center gap-2 px-1">
           <Switch
-            checkedChildren="System"
-            unCheckedChildren="System"
-            checked={params.showSystem}
-            onChange={(v) => {
+            id="show-system"
+            checked={params.showSystem ?? false}
+            onCheckedChange={(v) => {
               setParams((p) => ({ ...p, showSystem: v }));
               resetPagination();
             }}
           />
-          <Button icon={<ReloadOutlined />} onClick={refresh}>
-            Refresh
-          </Button>
-          <Button
-            danger
-            icon={<DeleteOutlined />}
-            onClick={() => setTerminateModalVisible(true)}
-          >
-            Terminate Sessions
-          </Button>
-        </Space>
+          <Label htmlFor="show-system">Show system sessions</Label>
+        </div>
+      </div>
+
+      <Card className="gap-0 overflow-hidden py-0">
+        <Table className="table-fixed" style={{ minWidth }}>
+          <colgroup>
+            <col style={{ width: 110 }} />
+            {columns.map((c) => <col key={c.key} style={{ width: c.width }} />)}
+            <col style={{ width: 100 }} />
+          </colgroup>
+          <TableHeader>
+            <TableRow>
+              <TableHead className={cn(sticky, "left-0")}>Session ID</TableHead>
+              {columns.map((c) => (
+                <TableHead key={c.key} className={c.className?.replace("font-mono text-xs", "")}>
+                  {c.key === "totalRunningTimeSeconds" ? (
+                    <Button variant="ghost" size="sm" className="-mr-2.5" onClick={toggleSort}>
+                      {c.title}
+                      <SortIcon />
+                    </Button>
+                  ) : (
+                    c.title
+                  )}
+                </TableHead>
+              ))}
+              <TableHead className={cn(sticky, "right-0")} />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading && !data ? (
+              <TableSkeletonRows rows={8} columns={colCount} />
+            ) : rows.length === 0 ? (
+              <TableEmptyRow columns={colCount}>No sessions.</TableEmptyRow>
+            ) : (
+              rows.map((r) => {
+                const sessId = r.sessionKey?.sessId ?? "";
+                return (
+                  <TableRow key={`${sessId}-${r.sessionKey?.tmId ?? ""}`} className={cn("group", loading && "opacity-60")}>
+                    <TableCell className={cn(sticky, "left-0 font-mono group-hover:bg-muted")}>
+                      <Link to={`/session/${sessId}`} className="font-medium underline-offset-4 hover:underline">
+                        {sessId}
+                      </Link>
+                    </TableCell>
+                    {columns.map((c) => (
+                      <TableCell key={c.key} className={cn("truncate", c.className)}>
+                        {c.render(r)}
+                      </TableCell>
+                    ))}
+                    <TableCell className={cn(sticky, "right-0 group-hover:bg-muted")}>
+                      <Button variant="destructive" size="sm" onClick={() => setToKill(sessId || "0")}>
+                        <OctagonX />
+                        Kill
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
       </Card>
 
-      <Card>
-        <Table
-          loading={loading}
-          dataSource={data?.sessions ?? []}
-          columns={columns}
-          rowKey={(r) => `${r.sessionKey?.sessId ?? ""}-${r.sessionKey?.tmId ?? ""}`}
-          size="small"
-          pagination={{
-            current: page,
-            total: Number(data?.totalCount ?? 0),
-            pageSize: params.pageSize ?? 50,
-            showSizeChanger: true,
-            showTotal: (total) => `${total} sessions`,
-            onChange: (nextPage, nextPageSize) => {
-              if (nextPageSize !== (params.pageSize ?? 50)) {
-                setParams((p) => ({ ...p, pageSize: nextPageSize }));
-                resetPagination();
-                return;
-              }
-              if (nextPage === 1 || pageTokens[nextPage] !== undefined) {
-                setPage(nextPage);
-              } else {
-                message.info("Please move to pages sequentially.");
-              }
-            },
-          }}
-          scroll={{ x: 4000 }}
-        />
-      </Card>
-
-      <Modal
-        title="Terminate Multiple Sessions"
-        open={terminateModalVisible}
-        onOk={handleTerminateSessions}
-        onCancel={() => {
-          setTerminateModalVisible(false);
-          terminateForm.resetFields();
+      <TablePagination
+        total={total}
+        totalLabel="sessions"
+        page={page}
+        pageSize={pageSize}
+        canNext={pageTokens[page + 1] !== undefined && page < Math.ceil(total / pageSize)}
+        onPageChange={setPage}
+        onPageSizeChange={(n) => {
+          setParams((p) => ({ ...p, pageSize: n }));
+          resetPagination();
         }}
-        okText="Terminate"
-        okType="danger"
-        okButtonProps={{ loading: terminateLoading, icon: <DeleteOutlined /> }}
-        width={500}
+      />
+
+      <ConfirmDialog
+        open={toKill !== null}
+        onOpenChange={(o) => !o && setToKill(null)}
+        title="Terminate session?"
+        description={`Session ${toKill} will be terminated. This cannot be undone.`}
+        confirmText="Terminate"
+        destructive
+        onConfirm={confirmKill}
+      />
+
+      <Dialog
+        open={bulkOpen}
+        onOpenChange={(o) => {
+          setBulkOpen(o);
+          if (!o) resetBulkForm();
+        }}
       >
-        <Alert
-          message="This will terminate all sessions matching the specified filters."
-          description="At least one filter must be provided. Leave a field empty to not filter by it."
-          type="warning"
-          showIcon
-          style={{ marginBottom: 16 }}
-        />
-        <Form form={terminateForm} layout="vertical">
-          <Form.Item
-            name="database"
-            label="Database"
-            tooltip="Terminate sessions connected to this database"
-          >
-            <Input placeholder="e.g. mydb" allowClear />
-          </Form.Item>
-          <Form.Item
-            name="username"
-            label="Username"
-            tooltip="Terminate sessions belonging to this user"
-          >
-            <Input placeholder="e.g. gpadmin" allowClear />
-          </Form.Item>
-          <Form.Item
-            name="queryId"
-            label="Query ID"
-            tooltip="Terminate sessions running this normalized query ID"
-          >
-            <InputNumber
-              placeholder="e.g. 12345"
-              style={{ width: "100%" }}
-              min={0}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={submitBulk} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Terminate multiple sessions</DialogTitle>
+              <DialogDescription>Terminate every session that matches all of the filters below.</DialogDescription>
+            </DialogHeader>
+            <Alert>
+              <TriangleAlert />
+              <AlertTitle>This will terminate all matching sessions.</AlertTitle>
+              <AlertDescription>
+                At least one filter must be provided. Leave a field empty to not filter by it.
+              </AlertDescription>
+            </Alert>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="bulk-database">Database</FieldLabel>
+                <Input id="bulk-database" placeholder="e.g. mydb" value={bulkDatabase} onChange={(e) => setBulkDatabase(e.target.value)} />
+                <FieldDescription>Terminate sessions connected to this database.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="bulk-username">Username</FieldLabel>
+                <Input id="bulk-username" placeholder="e.g. gpadmin" value={bulkUsername} onChange={(e) => setBulkUsername(e.target.value)} />
+                <FieldDescription>Terminate sessions belonging to this user.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="bulk-query-id">Query ID</FieldLabel>
+                <Input
+                  id="bulk-query-id"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  placeholder="e.g. 12345"
+                  className="font-mono"
+                  value={bulkQueryId}
+                  onChange={(e) => setBulkQueryId(e.target.value)}
+                />
+                <FieldDescription>Terminate sessions running this normalized query ID.</FieldDescription>
+              </Field>
+            </FieldGroup>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => { setBulkOpen(false); resetBulkForm(); }}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive" disabled={terminateLoading}>
+                {terminateLoading ? <Spinner /> : <Trash2 />}
+                Terminate
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={bulkConfirm !== null}
+        onOpenChange={(o) => !o && setBulkConfirm(null)}
+        title="Confirm bulk terminate"
+        description={
+          <span className="grid gap-2">
+            <span>This will terminate all sessions matching:</span>
+            <span className="grid gap-1 pl-4">
+              {bulkConfirm?.database && (
+                <span>
+                  <span className="font-medium text-foreground">Database:</span> <span className="font-mono">{bulkConfirm.database}</span>
+                </span>
+              )}
+              {bulkConfirm?.username && (
+                <span>
+                  <span className="font-medium text-foreground">Username:</span> <span className="font-mono">{bulkConfirm.username}</span>
+                </span>
+              )}
+              {bulkConfirm !== null && bulkConfirm.queryId > 0 && (
+                <span>
+                  <span className="font-medium text-foreground">Query ID:</span> <span className="font-mono">{bulkConfirm.queryId}</span>
+                </span>
+              )}
+            </span>
+            <span className="font-medium text-destructive">This action cannot be undone.</span>
+          </span>
+        }
+        confirmText="Terminate all matching"
+        destructive
+        onConfirm={confirmBulk}
+      />
+    </>
   );
 }

@@ -84,6 +84,7 @@ impossible or wrong for the file, and document the reason next to it.
             <exclude>web/package.json</exclude>
             <exclude>web/package-lock.json</exclude>
             <exclude>web/tsconfig*.json</exclude>
+            <exclude>web/components.json</exclude>
             <exclude>web/public/vite.svg</exclude>
 
             <!-- Embedded Web UI assets: build output copied from web/dist by

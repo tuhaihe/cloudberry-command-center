@@ -16,21 +16,19 @@
  * permissions and limitations under the License.
  */
 
-import { Alert } from "antd";
+import { Info } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import ErrorAlert from "./ErrorAlert";
 
-export default function ResourceManagerNotice({ mode, error }: {
-  mode?: string;
-  error: Error | null;
-}) {
+export default function ResourceManagerNotice({ mode, error }: { mode?: string; error: Error | null }) {
   if (error) return <ErrorAlert error={error} />;
   if (mode !== "queue") return null;
   return (
-    <Alert
-      type="info"
-      showIcon
-      message="This cluster uses resource queues. Resource group fields and actions do not apply."
-      style={{ marginBottom: 16 }}
-    />
+    <Alert>
+      <Info />
+      <AlertDescription>
+        This cluster uses resource queues. Resource group fields and actions do not apply.
+      </AlertDescription>
+    </Alert>
   );
 }

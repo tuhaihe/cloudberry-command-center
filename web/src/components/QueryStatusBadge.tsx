@@ -16,18 +16,19 @@
  * permissions and limitations under the License.
  */
 
-import { Tag } from "antd";
-import { useTheme } from "../contexts/ThemeContext";
-import { getQueryStatusColors } from "../theme";
+import { Badge } from "@/components/ui/badge";
 
-interface Props {
-  status: string;
-}
+type Variant = "default" | "secondary" | "destructive" | "outline";
 
-export default function QueryStatusBadge({ status }: Props) {
-  const { mode } = useTheme();
-  const colors = getQueryStatusColors(mode);
+const variants: Record<string, Variant> = {
+  start: "default",
+  done: "secondary",
+  error: "destructive",
+  canceled: "outline",
+  idle: "secondary",
+};
+
+export default function QueryStatusBadge({ status }: { status: string }) {
   const normalized = status.toLowerCase().replace(/query_status_/i, "");
-  const color = colors[normalized] ?? colors["idle"];
-  return <Tag color={color}>{normalized || "unknown"}</Tag>;
+  return <Badge variant={variants[normalized] ?? "secondary"}>{normalized || "unknown"}</Badge>;
 }

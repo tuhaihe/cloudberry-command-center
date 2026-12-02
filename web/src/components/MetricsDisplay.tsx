@@ -16,13 +16,14 @@
  * permissions and limitations under the License.
  */
 
-import { Card, Descriptions, Collapse } from "antd";
-import type {
-  GPMetrics,
-  AggregatedMetrics,
-} from "../api/client";
-
-const { Panel } = Collapse;
+import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import type { GPMetrics, AggregatedMetrics } from "@/api/client";
+import { DescriptionItem, DescriptionList } from "@/components/DescriptionList";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Separator } from "@/components/ui/separator";
 
 /** Format a number: if it looks like a float show 2 decimals, otherwise show as-is. */
 function fmt(v: number | undefined | null): string {
@@ -39,6 +40,33 @@ function fmtBytes(v: number | undefined | null): string {
   return `${(v / Math.pow(1024, i)).toFixed(2)} ${units[i]}`;
 }
 
+/** A metric value rendered with tabular figures. */
+function M({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <DescriptionItem label={label}>
+      <span className="font-mono tabular-nums">{children}</span>
+    </DescriptionItem>
+  );
+}
+
+function SubHeading({ children }: { children: ReactNode }) {
+  return <h4 className="text-sm font-medium">{children}</h4>;
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Collapsible className="rounded-lg border">
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" className="group w-full justify-between px-3">
+          {title}
+          <ChevronDown className="transition-transform group-data-[state=open]:rotate-180" />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-4 border-t p-4">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function GPMetricsCard({
   title,
   metrics,
@@ -47,124 +75,140 @@ export function GPMetricsCard({
   metrics: GPMetrics | null | undefined;
 }) {
   if (!metrics) return null;
+  const s = metrics.systemStat;
+  const ins = metrics.instrumentation;
+  const sp = metrics.spill;
 
   return (
-    <Card title={title} style={{ marginBottom: 16 }}>
-      {/* Summary */}
-      <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small" title="Summary">
-        <Descriptions.Item label="CPU Usage (s)">{fmt(metrics.cpuUsage)}</Descriptions.Item>
-        <Descriptions.Item label="Memory (RSS)">{fmtBytes(metrics.memoryUsage)}</Descriptions.Item>
-        <Descriptions.Item label="Disk Read">{fmtBytes(metrics.diskRead)}</Descriptions.Item>
-        <Descriptions.Item label="Disk Write">{fmtBytes(metrics.diskWrite)}</Descriptions.Item>
-        <Descriptions.Item label="Network Sent">{fmtBytes(metrics.networkSent)}</Descriptions.Item>
-        <Descriptions.Item label="Network Received">{fmtBytes(metrics.networkReceived)}</Descriptions.Item>
-      </Descriptions>
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <DescriptionList columns={3}>
+          <M label="CPU usage (s)">{fmt(metrics.cpuUsage)}</M>
+          <M label="Memory (RSS)">{fmtBytes(metrics.memoryUsage)}</M>
+          <M label="Disk read">{fmtBytes(metrics.diskRead)}</M>
+          <M label="Disk write">{fmtBytes(metrics.diskWrite)}</M>
+          <M label="Network sent">{fmtBytes(metrics.networkSent)}</M>
+          <M label="Network received">{fmtBytes(metrics.networkReceived)}</M>
+        </DescriptionList>
 
-      <Collapse ghost style={{ marginTop: 12 }}>
-        {/* System Stat */}
-        {metrics.systemStat && (
-          <Panel header="System Statistics (procfs)" key="systemStat">
-            <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small">
-              <Descriptions.Item label="Running Time (s)">{fmt(metrics.systemStat.runningTimeSeconds)}</Descriptions.Item>
-              <Descriptions.Item label="User Time (s)">{fmt(metrics.systemStat.userTimeSeconds)}</Descriptions.Item>
-              <Descriptions.Item label="Kernel Time (s)">{fmt(metrics.systemStat.kernelTimeSeconds)}</Descriptions.Item>
-              <Descriptions.Item label="Virtual Memory">{fmtBytes(metrics.systemStat.vsize)}</Descriptions.Item>
-              <Descriptions.Item label="RSS">{fmtBytes(metrics.systemStat.rss)}</Descriptions.Item>
-              <Descriptions.Item label="VM Peak (KB)">{fmt(metrics.systemStat.vmPeakKb)}</Descriptions.Item>
-              <Descriptions.Item label="Read Chars">{fmtBytes(metrics.systemStat.rchar)}</Descriptions.Item>
-              <Descriptions.Item label="Write Chars">{fmtBytes(metrics.systemStat.wchar)}</Descriptions.Item>
-              <Descriptions.Item label="Read Syscalls">{fmt(metrics.systemStat.syscr)}</Descriptions.Item>
-              <Descriptions.Item label="Write Syscalls">{fmt(metrics.systemStat.syscw)}</Descriptions.Item>
-              <Descriptions.Item label="Read Bytes (disk)">{fmtBytes(metrics.systemStat.readBytes)}</Descriptions.Item>
-              <Descriptions.Item label="Write Bytes (disk)">{fmtBytes(metrics.systemStat.writeBytes)}</Descriptions.Item>
-              <Descriptions.Item label="Cancelled Write Bytes">{fmtBytes(metrics.systemStat.cancelledWriteBytes)}</Descriptions.Item>
-            </Descriptions>
-          </Panel>
-        )}
-
-        {/* Instrumentation */}
-        {metrics.instrumentation && (
-          <Panel header="Instrumentation (Plan Nodes)" key="instrumentation">
-            <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small">
-              <Descriptions.Item label="Tuples">{fmt(metrics.instrumentation.ntuples)}</Descriptions.Item>
-              <Descriptions.Item label="Loops">{fmt(metrics.instrumentation.nloops)}</Descriptions.Item>
-              <Descriptions.Item label="Tuple Count">{fmt(metrics.instrumentation.tuplecount)}</Descriptions.Item>
-              <Descriptions.Item label="First Tuple (s)">{fmt(metrics.instrumentation.firsttuple)}</Descriptions.Item>
-              <Descriptions.Item label="Startup (s)">{fmt(metrics.instrumentation.startup)}</Descriptions.Item>
-              <Descriptions.Item label="Total (s)">{fmt(metrics.instrumentation.total)}</Descriptions.Item>
-              <Descriptions.Item label="Startup Time (s)">{fmt(metrics.instrumentation.startupTime)}</Descriptions.Item>
-              <Descriptions.Item label="Inherited Calls">{fmt(metrics.instrumentation.inheritedCalls)}</Descriptions.Item>
-              <Descriptions.Item label="Inherited Time (s)">{fmt(metrics.instrumentation.inheritedTime)}</Descriptions.Item>
-            </Descriptions>
-
-            <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small" title="Block I/O" style={{ marginTop: 8 }}>
-              <Descriptions.Item label="Shared Blks Hit">{fmt(metrics.instrumentation.sharedBlksHit)}</Descriptions.Item>
-              <Descriptions.Item label="Shared Blks Read">{fmt(metrics.instrumentation.sharedBlksRead)}</Descriptions.Item>
-              <Descriptions.Item label="Shared Blks Dirtied">{fmt(metrics.instrumentation.sharedBlksDirtied)}</Descriptions.Item>
-              <Descriptions.Item label="Shared Blks Written">{fmt(metrics.instrumentation.sharedBlksWritten)}</Descriptions.Item>
-              <Descriptions.Item label="Local Blks Hit">{fmt(metrics.instrumentation.localBlksHit)}</Descriptions.Item>
-              <Descriptions.Item label="Local Blks Read">{fmt(metrics.instrumentation.localBlksRead)}</Descriptions.Item>
-              <Descriptions.Item label="Local Blks Dirtied">{fmt(metrics.instrumentation.localBlksDirtied)}</Descriptions.Item>
-              <Descriptions.Item label="Local Blks Written">{fmt(metrics.instrumentation.localBlksWritten)}</Descriptions.Item>
-              <Descriptions.Item label="Temp Blks Read">{fmt(metrics.instrumentation.tempBlksRead)}</Descriptions.Item>
-              <Descriptions.Item label="Temp Blks Written">{fmt(metrics.instrumentation.tempBlksWritten)}</Descriptions.Item>
-              <Descriptions.Item label="Blk Read Time (s)">{fmt(metrics.instrumentation.blkReadTime)}</Descriptions.Item>
-              <Descriptions.Item label="Blk Write Time (s)">{fmt(metrics.instrumentation.blkWriteTime)}</Descriptions.Item>
-            </Descriptions>
-
-            {(metrics.instrumentation.sent || metrics.instrumentation.received) && (
-              <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small" title="Network" style={{ marginTop: 8 }}>
-                {metrics.instrumentation.sent && (
-                  <>
-                    <Descriptions.Item label="Sent Total Bytes">{fmtBytes(metrics.instrumentation.sent.totalBytes)}</Descriptions.Item>
-                    <Descriptions.Item label="Sent Tuple Bytes">{fmtBytes(metrics.instrumentation.sent.tupleBytes)}</Descriptions.Item>
-                    <Descriptions.Item label="Sent Chunks">{fmt(metrics.instrumentation.sent.chunks)}</Descriptions.Item>
-                  </>
-                )}
-                {metrics.instrumentation.received && (
-                  <>
-                    <Descriptions.Item label="Recv Total Bytes">{fmtBytes(metrics.instrumentation.received.totalBytes)}</Descriptions.Item>
-                    <Descriptions.Item label="Recv Tuple Bytes">{fmtBytes(metrics.instrumentation.received.tupleBytes)}</Descriptions.Item>
-                    <Descriptions.Item label="Recv Chunks">{fmt(metrics.instrumentation.received.chunks)}</Descriptions.Item>
-                  </>
-                )}
-              </Descriptions>
+        {(s || ins || sp) && (
+          <div className="space-y-2">
+            {s && (
+              <Section title="System statistics (procfs)">
+                <DescriptionList columns={3}>
+                  <M label="Running time (s)">{fmt(s.runningTimeSeconds)}</M>
+                  <M label="User time (s)">{fmt(s.userTimeSeconds)}</M>
+                  <M label="Kernel time (s)">{fmt(s.kernelTimeSeconds)}</M>
+                  <M label="Virtual memory">{fmtBytes(s.vsize)}</M>
+                  <M label="RSS">{fmtBytes(s.rss)}</M>
+                  <M label="VM peak (KB)">{fmt(s.vmPeakKb)}</M>
+                  <M label="Read chars">{fmtBytes(s.rchar)}</M>
+                  <M label="Write chars">{fmtBytes(s.wchar)}</M>
+                  <M label="Read syscalls">{fmt(s.syscr)}</M>
+                  <M label="Write syscalls">{fmt(s.syscw)}</M>
+                  <M label="Read bytes (disk)">{fmtBytes(s.readBytes)}</M>
+                  <M label="Write bytes (disk)">{fmtBytes(s.writeBytes)}</M>
+                  <M label="Cancelled write bytes">{fmtBytes(s.cancelledWriteBytes)}</M>
+                </DescriptionList>
+              </Section>
             )}
 
-            {metrics.instrumentation.interconnect && (
-              <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small" title="Interconnect" style={{ marginTop: 8 }}>
-                <Descriptions.Item label="Active Connections">{fmt(metrics.instrumentation.interconnect.activeConnectionsNum)}</Descriptions.Item>
-                <Descriptions.Item label="Retransmits">{fmt(metrics.instrumentation.interconnect.retransmits)}</Descriptions.Item>
-                <Descriptions.Item label="Send Packets">{fmt(metrics.instrumentation.interconnect.sndPktNum)}</Descriptions.Item>
-                <Descriptions.Item label="Recv Packets">{fmt(metrics.instrumentation.interconnect.recvPktNum)}</Descriptions.Item>
-                <Descriptions.Item label="Disordered Packets">{fmt(metrics.instrumentation.interconnect.disorderedPktNum)}</Descriptions.Item>
-                <Descriptions.Item label="Duplicated Packets">{fmt(metrics.instrumentation.interconnect.duplicatedPktNum)}</Descriptions.Item>
-                <Descriptions.Item label="CRC Errors">{fmt(metrics.instrumentation.interconnect.crcErrors)}</Descriptions.Item>
-                <Descriptions.Item label="Mismatch Count">{fmt(metrics.instrumentation.interconnect.mismatchNum)}</Descriptions.Item>
-                <Descriptions.Item label="Recv Ack Count">{fmt(metrics.instrumentation.interconnect.recvAckNum)}</Descriptions.Item>
-                <Descriptions.Item label="Status Query Msgs">{fmt(metrics.instrumentation.interconnect.statusQueryMsgNum)}</Descriptions.Item>
-                <Descriptions.Item label="Startup Cached Pkts">{fmt(metrics.instrumentation.interconnect.startupCachedPktNum)}</Descriptions.Item>
-                <Descriptions.Item label="Total Recv Queue Size">{fmt(metrics.instrumentation.interconnect.totalRecvQueueSize)}</Descriptions.Item>
-                <Descriptions.Item label="Recv Queue Counting Time">{fmt(metrics.instrumentation.interconnect.recvQueueSizeCountingTime)}</Descriptions.Item>
-                <Descriptions.Item label="Total Capacity">{fmt(metrics.instrumentation.interconnect.totalCapacity)}</Descriptions.Item>
-                <Descriptions.Item label="Capacity Counting Time">{fmt(metrics.instrumentation.interconnect.capacityCountingTime)}</Descriptions.Item>
-                <Descriptions.Item label="Total Buffers">{fmt(metrics.instrumentation.interconnect.totalBuffers)}</Descriptions.Item>
-                <Descriptions.Item label="Buffer Counting Time">{fmt(metrics.instrumentation.interconnect.bufferCountingTime)}</Descriptions.Item>
-              </Descriptions>
-            )}
-          </Panel>
-        )}
+            {ins && (
+              <Section title="Instrumentation (plan nodes)">
+                <DescriptionList columns={3}>
+                  <M label="Tuples">{fmt(ins.ntuples)}</M>
+                  <M label="Loops">{fmt(ins.nloops)}</M>
+                  <M label="Tuple count">{fmt(ins.tuplecount)}</M>
+                  <M label="First tuple (s)">{fmt(ins.firsttuple)}</M>
+                  <M label="Startup (s)">{fmt(ins.startup)}</M>
+                  <M label="Total (s)">{fmt(ins.total)}</M>
+                  <M label="Startup time (s)">{fmt(ins.startupTime)}</M>
+                  <M label="Inherited calls">{fmt(ins.inheritedCalls)}</M>
+                  <M label="Inherited time (s)">{fmt(ins.inheritedTime)}</M>
+                </DescriptionList>
 
-        {/* Spill */}
-        {metrics.spill && (
-          <Panel header="Spill Files" key="spill">
-            <Descriptions bordered column={{ xs: 1, sm: 2 }} size="small">
-              <Descriptions.Item label="File Count">{fmt(metrics.spill.fileCount)}</Descriptions.Item>
-              <Descriptions.Item label="Total Bytes">{fmtBytes(metrics.spill.totalBytes)}</Descriptions.Item>
-            </Descriptions>
-          </Panel>
+                <Separator />
+                <SubHeading>Block I/O</SubHeading>
+                <DescriptionList columns={3}>
+                  <M label="Shared blks hit">{fmt(ins.sharedBlksHit)}</M>
+                  <M label="Shared blks read">{fmt(ins.sharedBlksRead)}</M>
+                  <M label="Shared blks dirtied">{fmt(ins.sharedBlksDirtied)}</M>
+                  <M label="Shared blks written">{fmt(ins.sharedBlksWritten)}</M>
+                  <M label="Local blks hit">{fmt(ins.localBlksHit)}</M>
+                  <M label="Local blks read">{fmt(ins.localBlksRead)}</M>
+                  <M label="Local blks dirtied">{fmt(ins.localBlksDirtied)}</M>
+                  <M label="Local blks written">{fmt(ins.localBlksWritten)}</M>
+                  <M label="Temp blks read">{fmt(ins.tempBlksRead)}</M>
+                  <M label="Temp blks written">{fmt(ins.tempBlksWritten)}</M>
+                  <M label="Blk read time (s)">{fmt(ins.blkReadTime)}</M>
+                  <M label="Blk write time (s)">{fmt(ins.blkWriteTime)}</M>
+                </DescriptionList>
+
+                {(ins.sent || ins.received) && (
+                  <>
+                    <Separator />
+                    <SubHeading>Network</SubHeading>
+                    <DescriptionList columns={3}>
+                      {ins.sent && (
+                        <>
+                          <M label="Sent total bytes">{fmtBytes(ins.sent.totalBytes)}</M>
+                          <M label="Sent tuple bytes">{fmtBytes(ins.sent.tupleBytes)}</M>
+                          <M label="Sent chunks">{fmt(ins.sent.chunks)}</M>
+                        </>
+                      )}
+                      {ins.received && (
+                        <>
+                          <M label="Recv total bytes">{fmtBytes(ins.received.totalBytes)}</M>
+                          <M label="Recv tuple bytes">{fmtBytes(ins.received.tupleBytes)}</M>
+                          <M label="Recv chunks">{fmt(ins.received.chunks)}</M>
+                        </>
+                      )}
+                    </DescriptionList>
+                  </>
+                )}
+
+                {ins.interconnect && (
+                  <>
+                    <Separator />
+                    <SubHeading>Interconnect</SubHeading>
+                    <DescriptionList columns={3}>
+                      <M label="Active connections">{fmt(ins.interconnect.activeConnectionsNum)}</M>
+                      <M label="Retransmits">{fmt(ins.interconnect.retransmits)}</M>
+                      <M label="Send packets">{fmt(ins.interconnect.sndPktNum)}</M>
+                      <M label="Recv packets">{fmt(ins.interconnect.recvPktNum)}</M>
+                      <M label="Disordered packets">{fmt(ins.interconnect.disorderedPktNum)}</M>
+                      <M label="Duplicated packets">{fmt(ins.interconnect.duplicatedPktNum)}</M>
+                      <M label="CRC errors">{fmt(ins.interconnect.crcErrors)}</M>
+                      <M label="Mismatch count">{fmt(ins.interconnect.mismatchNum)}</M>
+                      <M label="Recv ack count">{fmt(ins.interconnect.recvAckNum)}</M>
+                      <M label="Status query msgs">{fmt(ins.interconnect.statusQueryMsgNum)}</M>
+                      <M label="Startup cached pkts">{fmt(ins.interconnect.startupCachedPktNum)}</M>
+                      <M label="Total recv queue size">{fmt(ins.interconnect.totalRecvQueueSize)}</M>
+                      <M label="Recv queue counting time">{fmt(ins.interconnect.recvQueueSizeCountingTime)}</M>
+                      <M label="Total capacity">{fmt(ins.interconnect.totalCapacity)}</M>
+                      <M label="Capacity counting time">{fmt(ins.interconnect.capacityCountingTime)}</M>
+                      <M label="Total buffers">{fmt(ins.interconnect.totalBuffers)}</M>
+                      <M label="Buffer counting time">{fmt(ins.interconnect.bufferCountingTime)}</M>
+                    </DescriptionList>
+                  </>
+                )}
+              </Section>
+            )}
+
+            {sp && (
+              <Section title="Spill files">
+                <DescriptionList columns={2}>
+                  <M label="File count">{fmt(sp.fileCount)}</M>
+                  <M label="Total bytes">{fmtBytes(sp.totalBytes)}</M>
+                </DescriptionList>
+              </Section>
+            )}
+          </div>
         )}
-      </Collapse>
+      </CardContent>
     </Card>
   );
 }
@@ -179,15 +223,20 @@ export function AggregatedMetricsCard({
   if (!metrics) return null;
 
   return (
-    <Card title={title} style={{ marginBottom: 16 }}>
-      <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small">
-        <Descriptions.Item label="Calls">{fmt(metrics.calls)}</Descriptions.Item>
-        <Descriptions.Item label="Total Time (s)">{fmt(metrics.totalTime)}</Descriptions.Item>
-        <Descriptions.Item label="Mean Time (s)">{fmt(metrics.meanTime)}</Descriptions.Item>
-        <Descriptions.Item label="Min Time (s)">{fmt(metrics.minTime)}</Descriptions.Item>
-        <Descriptions.Item label="Max Time (s)">{fmt(metrics.maxTime)}</Descriptions.Item>
-        <Descriptions.Item label="Stddev Time (s)">{fmt(metrics.stddevTime)}</Descriptions.Item>
-      </Descriptions>
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <DescriptionList columns={3}>
+          <M label="Calls">{fmt(metrics.calls)}</M>
+          <M label="Total time (s)">{fmt(metrics.totalTime)}</M>
+          <M label="Mean time (s)">{fmt(metrics.meanTime)}</M>
+          <M label="Min time (s)">{fmt(metrics.minTime)}</M>
+          <M label="Max time (s)">{fmt(metrics.maxTime)}</M>
+          <M label="Stddev time (s)">{fmt(metrics.stddevTime)}</M>
+        </DescriptionList>
+      </CardContent>
     </Card>
   );
 }

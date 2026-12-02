@@ -16,22 +16,16 @@
  * permissions and limitations under the License.
  */
 
-import { Alert } from "antd";
+import { AlertCircle } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
-interface Props {
-  error: Error | null;
-}
-
-export default function ErrorAlert({ error }: Props) {
+export default function ErrorAlert({ error, title = "Error" }: { error: Error | null; title?: string }) {
   if (!error) return null;
   return (
-    <Alert
-      type="error"
-      message="Error"
-      description={error.message}
-      showIcon
-      closable
-      style={{ marginBottom: 16 }}
-    />
+    <Alert variant="destructive">
+      <AlertCircle />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{error.message}</AlertDescription>
+    </Alert>
   );
 }

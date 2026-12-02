@@ -16,20 +16,18 @@
  * permissions and limitations under the License.
  */
 
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
-import type { ThemeMode } from "../theme";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
+export type ThemeMode = "light" | "dark";
 
 interface ThemeContextValue {
   mode: ThemeMode;
   toggle: () => void;
 }
 
-const ThemeContext = createContext<ThemeContextValue>({
-  mode: "dark",
-  toggle: () => {},
-});
+const ThemeContext = createContext<ThemeContextValue>({ mode: "light", toggle: () => {} });
 
-const STORAGE_KEY = "yagpcc-theme";
+const STORAGE_KEY = "cbcc-theme";
 
 function getInitialMode(): ThemeMode {
   try {
@@ -38,14 +36,15 @@ function getInitialMode(): ThemeMode {
   } catch {
     // localStorage may be unavailable
   }
-  return "dark";
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+/** Toggles the `.dark` class on <html>, which drives shadcn/ui's dark tokens. */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<ThemeMode>(getInitialMode);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", mode);
+    document.documentElement.classList.toggle("dark", mode === "dark");
     try {
       localStorage.setItem(STORAGE_KEY, mode);
     } catch {
@@ -55,11 +54,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const toggle = () => setMode((prev) => (prev === "dark" ? "light" : "dark"));
 
-  return (
-    <ThemeContext.Provider value={{ mode, toggle }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  return <ThemeContext.Provider value={{ mode, toggle }}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme(): ThemeContextValue {

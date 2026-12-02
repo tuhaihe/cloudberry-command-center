@@ -16,182 +16,123 @@
  * permissions and limitations under the License.
  */
 
-import { useState } from "react";
-import { Outlet, useNavigate, useLocation } from "react-router-dom";
-import { Layout as AntLayout, Menu, Button, Tooltip } from "antd";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  DashboardOutlined,
-  UserOutlined,
-  CodeOutlined,
-  ClusterOutlined,
-  AppstoreOutlined,
-  MenuFoldOutlined,
-  MenuUnfoldOutlined,
-  SunOutlined,
-  MoonOutlined,
-} from "@ant-design/icons";
-import { useTheme } from "../contexts/ThemeContext";
-import { getColors, SIDEBAR_WIDTH, SIDEBAR_COLLAPSED_WIDTH, FONT_MONO } from "../theme";
+  LayoutDashboard,
+  Users,
+  SquareTerminal,
+  Server,
+  Puzzle,
+  Sun,
+  Moon,
+} from "lucide-react";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { Separator } from "@/components/ui/separator";
+import { Button } from "@/components/ui/button";
+import { useTheme } from "@/contexts/ThemeContext";
 
-const { Sider, Content, Footer } = AntLayout;
-
-const menuItems = [
-  { key: "/", icon: <DashboardOutlined />, label: "Dashboard" },
-  { key: "/sessions", icon: <UserOutlined />, label: "Sessions" },
-  { key: "/queries", icon: <CodeOutlined />, label: "Queries" },
-  { key: "/hosts", icon: <ClusterOutlined />, label: "Hosts" },
-  { key: "/extensions", icon: <AppstoreOutlined />, label: "Extensions" },
+const navItems = [
+  { to: "/", icon: LayoutDashboard, label: "Dashboard", match: [] as string[] },
+  { to: "/sessions", icon: Users, label: "Sessions", match: ["/session/"] },
+  { to: "/queries", icon: SquareTerminal, label: "Queries", match: ["/query/"] },
+  { to: "/hosts", icon: Server, label: "Hosts", match: ["/procfs/"] },
+  { to: "/extensions", icon: Puzzle, label: "Extensions", match: [] as string[] },
 ];
 
-export default function Layout() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [collapsed, setCollapsed] = useState(false);
-  const { mode, toggle } = useTheme();
-  const c = getColors(mode);
+function isActive(pathname: string, item: (typeof navItems)[number]) {
+  if (item.to === "/") return pathname === "/";
+  return pathname.startsWith(item.to) || item.match.some((m) => pathname.startsWith(m));
+}
 
-  // Determine which menu item is active based on current path
-  const selectedKey =
-    menuItems.find(
-      (item) => item.key !== "/" && location.pathname.startsWith(item.key),
-    )?.key ?? "/";
+export default function Layout() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { mode, toggle } = useTheme();
+  const current = navItems.find((i) => isActive(pathname, i));
 
   return (
-    <AntLayout style={{ minHeight: "100vh" }}>
-      <Sider
-        width={SIDEBAR_WIDTH}
-        collapsedWidth={SIDEBAR_COLLAPSED_WIDTH}
-        collapsible
-        collapsed={collapsed}
-        onCollapse={setCollapsed}
-        trigger={null}
-        style={{
-          background: c.bgSidebar,
-          borderRight: `1px solid ${c.border}`,
-          overflow: "auto",
-          height: "100vh",
-          position: "fixed",
-          left: 0,
-          top: 0,
-          bottom: 0,
-          zIndex: 10,
-        }}
-      >
-        {/* Logo / Title */}
-        <div
-          style={{
-            padding: collapsed ? "20px 0" : "20px 16px",
-            textAlign: collapsed ? "center" : "left",
-            borderBottom: `1px solid ${c.border}`,
-            marginBottom: 8,
-            cursor: "pointer",
-          }}
-          onClick={() => navigate("/")}
-        >
-          <span
-            style={{
-              color: c.cyan,
-              fontSize: collapsed ? 20 : 16,
-              fontWeight: 700,
-              fontFamily: FONT_MONO,
-              whiteSpace: "nowrap",
-              letterSpacing: collapsed ? 0 : 1,
-            }}
-          >
-            {collapsed ? "🐘" : (
-              <>
-                <span style={{ display: "block" }}>Apache Cloudberry</span>
-                <span style={{ display: "block", fontSize: 12, letterSpacing: 0 }}>Command Center</span>
-              </>
-            )}
-          </span>
-        </div>
+    <SidebarProvider>
+      <Sidebar collapsible="icon">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton size="lg" onClick={() => navigate("/")} tooltip="Apache Cloudberry Command Center">
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                  🐘
+                </div>
+                <div className="grid flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-semibold">Apache Cloudberry</span>
+                  <span className="truncate text-xs text-muted-foreground">Command Center</span>
+                </div>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Monitoring</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {navItems.map((item) => (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton asChild isActive={isActive(pathname, item)} tooltip={item.label}>
+                      <NavLink to={item.to}>
+                        <item.icon />
+                        <span>{item.label}</span>
+                      </NavLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton onClick={toggle} tooltip="Toggle theme">
+                {mode === "dark" ? <Sun /> : <Moon />}
+                <span>{mode === "dark" ? "Light mode" : "Dark mode"}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
 
-        {/* Navigation menu */}
-        <Menu
-          theme={mode === "dark" ? "dark" : "light"}
-          mode="inline"
-          selectedKeys={[selectedKey]}
-          items={menuItems}
-          onClick={({ key }) => navigate(key)}
-          style={{
-            background: "transparent",
-            borderRight: "none",
-            fontFamily: FONT_MONO,
-          }}
-        />
-
-        {/* Bottom controls: theme toggle + collapse toggle */}
-        <div
-          style={{
-            position: "absolute",
-            bottom: 0,
-            width: "100%",
-            borderTop: `1px solid ${c.border}`,
-            padding: "8px 0",
-            textAlign: "center",
-            display: "flex",
-            flexDirection: collapsed ? "column" : "row",
-            justifyContent: "center",
-            gap: 4,
-          }}
-        >
-          <Tooltip title={mode === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
-            <Button
-              type="text"
-              icon={mode === "dark" ? <SunOutlined /> : <MoonOutlined />}
-              onClick={toggle}
-              style={{
-                color: c.textSecondary,
-                fontSize: 16,
-                flex: collapsed ? undefined : 1,
-              }}
-            />
-          </Tooltip>
-          <Button
-            type="text"
-            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setCollapsed(!collapsed)}
-            style={{
-              color: c.textSecondary,
-              fontSize: 16,
-              flex: collapsed ? undefined : 1,
-            }}
-          />
-        </div>
-      </Sider>
-
-      {/* Main content area */}
-      <AntLayout
-        style={{
-          marginLeft: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
-          transition: "margin-left 0.2s",
-          background: c.bgMain,
-        }}
-      >
-        <Content
-          style={{
-            padding: 24,
-            minHeight: "calc(100vh - 48px)",
-            background: c.bgMain,
-          }}
-        >
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+          <span className="text-sm font-medium">{current?.label ?? "Command Center"}</span>
+          <div className="ml-auto">
+            <Button variant="ghost" size="icon" onClick={toggle} aria-label="Toggle theme">
+              {mode === "dark" ? <Sun /> : <Moon />}
+            </Button>
+          </div>
+        </header>
+        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 md:p-6">
           <Outlet />
-        </Content>
-        <Footer
-          style={{
-            textAlign: "center",
-            color: c.textSecondary,
-            background: "transparent",
-            padding: "12px 24px",
-            fontFamily: FONT_MONO,
-            fontSize: 12,
-            borderTop: `1px solid ${c.border}`,
-          }}
-        >
+        </main>
+        <footer className="border-t px-6 py-3 text-center text-xs text-muted-foreground">
           Apache Cloudberry Command Center
-        </Footer>
-      </AntLayout>
-    </AntLayout>
+        </footer>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

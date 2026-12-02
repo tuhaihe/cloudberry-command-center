@@ -16,359 +16,324 @@
  * permissions and limitations under the License.
  */
 
-import { useResourceManager } from "../hooks/useResourceManager";
-import ResourceManagerNotice from "../components/ResourceManagerNotice";
-import { useParams, useNavigate } from "react-router-dom";
-import {
-  Card,
-  Descriptions,
-  Typography,
-  Spin,
-  Table,
-  Button,
-  Space,
-  Modal,
-  message,
-} from "antd";
-import { ArrowLeftOutlined, StopOutlined } from "@ant-design/icons";
-import { useApi } from "../hooks/useApi";
-import {
-  getSession,
-  terminateSession,
-  terminateQuery,
-  type QueryDesc,
-} from "../api/client";
-import ErrorAlert from "../components/ErrorAlert";
-import SessionStateBadge from "../components/SessionStateBadge";
-import QueryStatusBadge from "../components/QueryStatusBadge";
-import { GPMetricsCard, AggregatedMetricsCard } from "../components/MetricsDisplay";
-import { useTheme } from "../contexts/ThemeContext";
-import { getCodeBlockStyle } from "../theme";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
+import { ArrowLeft, OctagonX, RefreshCw } from "lucide-react";
+import { useApi } from "@/hooks/useApi";
+import { useResourceManager } from "@/hooks/useResourceManager";
+import { getSession, terminateSession, terminateQuery } from "@/api/client";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { DescriptionItem, DescriptionList } from "@/components/DescriptionList";
+import ErrorAlert from "@/components/ErrorAlert";
+import { GPMetricsCard, AggregatedMetricsCard } from "@/components/MetricsDisplay";
+import PageHeader from "@/components/PageHeader";
+import QueryStatusBadge from "@/components/QueryStatusBadge";
+import ResourceManagerNotice from "@/components/ResourceManagerNotice";
+import SessionStateBadge from "@/components/SessionStateBadge";
+import { TableEmptyRow } from "@/components/TableSkeleton";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 
-const { Title } = Typography;
+const codeBlock = "max-h-96 overflow-auto rounded-lg bg-muted p-4 font-mono text-xs";
 
 export default function SessionDetailPage() {
   const resourceManager = useResourceManager();
   const { usesResourceGroups } = resourceManager;
   const { sessId } = useParams<{ sessId: string }>();
-  const { mode } = useTheme();
-  const cbStyle = getCodeBlockStyle(mode);
   const navigate = useNavigate();
+  const [confirmSession, setConfirmSession] = useState(false);
+  const [queryToKill, setQueryToKill] = useState<{ ssid: number; ccnt: number } | null>(null);
 
-  const { data, loading, error, refresh } = useApi(
-    () => getSession(Number(sessId)),
-    [sessId],
-  );
+  const { data, loading, error, refresh } = useApi(() => getSession(Number(sessId)), [sessId]);
 
   const session = data?.session;
 
-  const handleTerminateSession = () => {
-    Modal.confirm({
-      title: "Terminate Session",
-      content: `Terminate session ${sessId}?`,
-      okText: "Terminate",
-      okType: "danger",
-      onOk: async () => {
-        try {
-          await terminateSession(Number(sessId));
-          message.success("Session terminated");
-          navigate("/sessions");
-        } catch (err) {
-          message.error(`Failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      },
-    });
+  const doTerminateSession = async () => {
+    setConfirmSession(false);
+    try {
+      await terminateSession(Number(sessId));
+      toast.success("Session terminated");
+      navigate("/sessions");
+    } catch (err) {
+      toast.error("Failed to terminate session", { description: err instanceof Error ? err.message : String(err) });
+    }
   };
 
-  const handleTerminateQuery = (ssid: number, ccnt: number) => {
-    Modal.confirm({
-      title: "Terminate Query",
-      content: `Terminate query ${ssid}/${ccnt}?`,
-      okText: "Terminate",
-      okType: "danger",
-      onOk: async () => {
-        try {
-          await terminateQuery(ssid, ccnt);
-          message.success("Query terminated");
-          refresh();
-        } catch (err) {
-          message.error(`Failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      },
-    });
+  const doTerminateQuery = async () => {
+    if (!queryToKill) return;
+    const { ssid, ccnt } = queryToKill;
+    setQueryToKill(null);
+    try {
+      await terminateQuery(ssid, ccnt);
+      toast.success("Query terminated");
+      refresh();
+    } catch (err) {
+      toast.error("Failed to terminate query", { description: err instanceof Error ? err.message : String(err) });
+    }
   };
+
+  const info = session?.runningQueryInfo;
+  const queries = session?.queries ?? [];
 
   return (
-    <div>
+    <>
       <ResourceManagerNotice mode={resourceManager.data?.resourceManager} error={resourceManager.error} />
-      <Space style={{ marginBottom: 16 }}>
-        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate("/sessions")}>
-          Back to Sessions
+      <div>
+        <Button variant="ghost" size="sm" className="-ml-2.5" asChild>
+          <Link to="/sessions">
+            <ArrowLeft />
+            Back to sessions
+          </Link>
         </Button>
-      </Space>
-
-      <Title level={3}>Session {sessId}</Title>
+      </div>
+      <PageHeader
+        title={
+          <>
+            Session <span className="font-mono">{sessId}</span>
+          </>
+        }
+        actions={
+          <>
+            <Button variant="outline" onClick={refresh} disabled={loading}>
+              <RefreshCw className={cn(loading && "animate-spin")} />
+              Refresh
+            </Button>
+            {session && (
+              <Button variant="destructive" onClick={() => setConfirmSession(true)}>
+                <OctagonX />
+                Terminate session
+              </Button>
+            )}
+          </>
+        }
+      />
       <ErrorAlert error={error} />
 
-      <Spin spinning={loading}>
-        {session && (
-          <>
-            <Card
-              title="Session Info"
-              extra={
-                <Button danger icon={<StopOutlined />} onClick={handleTerminateSession}>
-                  Terminate Session
-                </Button>
-              }
-              style={{ marginBottom: 16 }}
-            >
-              <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small">
-                <Descriptions.Item label="Session ID">
-                  <span className="mono">{session.sessionKey?.sessId}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label="TM ID">
-                  <span className="mono">{session.sessionKey?.tmId}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label="PID">
-                  <span className="mono">{session.pid}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label="State">
+      {loading && !session && (
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-5 w-32" />
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="space-y-2">
+                <Skeleton className="h-3 w-20" />
+                <Skeleton className="h-4 w-32" />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {session && (
+        <div className={cn("flex flex-col gap-4", loading && "opacity-60")}>
+          <Card>
+            <CardHeader>
+              <CardTitle>Session info</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <DescriptionList columns={3}>
+                <DescriptionItem label="Session ID">
+                  <span className="font-mono">{session.sessionKey?.sessId}</span>
+                </DescriptionItem>
+                <DescriptionItem label="TM ID">
+                  <span className="font-mono">{session.sessionKey?.tmId}</span>
+                </DescriptionItem>
+                <DescriptionItem label="PID">
+                  <span className="font-mono">{session.pid}</span>
+                </DescriptionItem>
+                <DescriptionItem label="State">
                   <SessionStateBadge state={session.state ?? ""} />
-                </Descriptions.Item>
-                <Descriptions.Item label="User">{session.user}</Descriptions.Item>
-                <Descriptions.Item label="Database">{session.database}</Descriptions.Item>
-                <Descriptions.Item label="Host">{session.host}</Descriptions.Item>
-                <Descriptions.Item label="Cluster ID">{session.clusterId}</Descriptions.Item>
-                <Descriptions.Item label="Collect Time">{session.collectTime}</Descriptions.Item>
-                <Descriptions.Item label="Application">
-                  {session.applicationName}
-                </Descriptions.Item>
-                <Descriptions.Item label="Client Address">
-                  {session.clientAddr}
-                </Descriptions.Item>
-                <Descriptions.Item label="Client Hostname">
-                  {session.clientHostname}
-                </Descriptions.Item>
-                <Descriptions.Item label="Client Port">
-                  {session.clientPort}
-                </Descriptions.Item>
-                {usesResourceGroups && (<Descriptions.Item label="Resource Group">
-                  {session.rsgName}
-                </Descriptions.Item>)}
-                {usesResourceGroups && (<Descriptions.Item label="Resource Group ID">
-                  {session.rsgId || ""}
-                </Descriptions.Item>)}
-                {usesResourceGroups && (<Descriptions.Item label="RSG Queue Duration">
-                  {session.rsgQueueDuration}
-                </Descriptions.Item>)}
-                <Descriptions.Item label="Wait Event Type">
-                  {session.waitEventType}
-                </Descriptions.Item>
-                <Descriptions.Item label="Wait Event">
-                  {session.waitEvent}
-                </Descriptions.Item>
-                <Descriptions.Item label="Waiting">
-                  {session.waiting ? "Yes" : "No"}
-                </Descriptions.Item>
-                <Descriptions.Item label="Waiting Reason">
-                  {session.waitingReason}
-                </Descriptions.Item>
-                <Descriptions.Item label="Running Time">
-                  {(session.totalRunningTimeSeconds ?? 0).toFixed(1)}s
-                </Descriptions.Item>
-                <Descriptions.Item label="Backend Start">
-                  {session.backendStart}
-                </Descriptions.Item>
-                <Descriptions.Item label="Transaction Start">
-                  {session.xactStart}
-                </Descriptions.Item>
-                <Descriptions.Item label="Query Start">
-                  {session.queryStart}
-                </Descriptions.Item>
-                <Descriptions.Item label="State Change">
-                  {session.stateChange}
-                </Descriptions.Item>
-                <Descriptions.Item label="Backend XID">
-                  {session.backendXid}
-                </Descriptions.Item>
-                <Descriptions.Item label="Backend XMIN">
-                  {session.backendXmin}
-                </Descriptions.Item>
-                <Descriptions.Item label="Blocked By Session">
+                </DescriptionItem>
+                <DescriptionItem label="User">{session.user}</DescriptionItem>
+                <DescriptionItem label="Database">{session.database}</DescriptionItem>
+                <DescriptionItem label="Host">{session.host}</DescriptionItem>
+                <DescriptionItem label="Cluster ID">{session.clusterId}</DescriptionItem>
+                <DescriptionItem label="Collect time">{session.collectTime}</DescriptionItem>
+                <DescriptionItem label="Application">{session.applicationName}</DescriptionItem>
+                <DescriptionItem label="Client address">{session.clientAddr}</DescriptionItem>
+                <DescriptionItem label="Client hostname">{session.clientHostname}</DescriptionItem>
+                <DescriptionItem label="Client port">{session.clientPort}</DescriptionItem>
+                {usesResourceGroups && <DescriptionItem label="Resource group">{session.rsgName}</DescriptionItem>}
+                {usesResourceGroups && <DescriptionItem label="Resource group ID">{session.rsgId || ""}</DescriptionItem>}
+                {usesResourceGroups && <DescriptionItem label="RSG queue duration">{session.rsgQueueDuration}</DescriptionItem>}
+                <DescriptionItem label="Wait event type">{session.waitEventType}</DescriptionItem>
+                <DescriptionItem label="Wait event">{session.waitEvent}</DescriptionItem>
+                <DescriptionItem label="Waiting">{session.waiting ? "Yes" : "No"}</DescriptionItem>
+                <DescriptionItem label="Waiting reason">{session.waitingReason}</DescriptionItem>
+                <DescriptionItem label="Running time">
+                  <span className="tabular-nums">{(session.totalRunningTimeSeconds ?? 0).toFixed(1)}s</span>
+                </DescriptionItem>
+                <DescriptionItem label="Backend start">{session.backendStart}</DescriptionItem>
+                <DescriptionItem label="Transaction start">{session.xactStart}</DescriptionItem>
+                <DescriptionItem label="Query start">{session.queryStart}</DescriptionItem>
+                <DescriptionItem label="State change">{session.stateChange}</DescriptionItem>
+                <DescriptionItem label="Backend XID">
+                  {session.backendXid ? <span className="font-mono">{session.backendXid}</span> : ""}
+                </DescriptionItem>
+                <DescriptionItem label="Backend XMIN">
+                  {session.backendXmin ? <span className="font-mono">{session.backendXmin}</span> : ""}
+                </DescriptionItem>
+                <DescriptionItem label="Blocked by session">
                   {session.blockedBySessId ? (
-                    <Button
-                      type="link"
-                      className="mono"
-                      onClick={() => navigate(`/session/${session.blockedBySessId}`)}
-                    >
+                    <Link to={`/session/${session.blockedBySessId}`} className="font-mono font-medium underline-offset-4 hover:underline">
                       {session.blockedBySessId}
-                    </Button>
+                    </Link>
                   ) : (
                     ""
                   )}
-                </Descriptions.Item>
-                <Descriptions.Item label="Wait Mode">
-                  {session.waitMode}
-                </Descriptions.Item>
-                <Descriptions.Item label="Locked Item">
-                  {session.lockedItem}
-                </Descriptions.Item>
-                <Descriptions.Item label="Locked Mode">
-                  {session.lockedMode}
-                </Descriptions.Item>
-                <Descriptions.Item label="Running Query Status">
-                  {session.runningQueryStatus}
-                </Descriptions.Item>
-                <Descriptions.Item label="Running Query Level">
-                  {session.runningQueryLevel}
-                </Descriptions.Item>
-                <Descriptions.Item label="Running Query Slices">
-                  {session.runningQuerySlices}
-                </Descriptions.Item>
-                <Descriptions.Item label="Running Query Error">
-                  {session.runningQueryError}
-                </Descriptions.Item>
-                <Descriptions.Item label="Blocked Session Level">
-                  {session.blockedSessionLevel || ""}
-                </Descriptions.Item>
-              </Descriptions>
+                </DescriptionItem>
+                <DescriptionItem label="Wait mode">{session.waitMode}</DescriptionItem>
+                <DescriptionItem label="Locked item">{session.lockedItem}</DescriptionItem>
+                <DescriptionItem label="Locked mode">{session.lockedMode}</DescriptionItem>
+                <DescriptionItem label="Running query status">{session.runningQueryStatus}</DescriptionItem>
+                <DescriptionItem label="Running query level">{session.runningQueryLevel}</DescriptionItem>
+                <DescriptionItem label="Running query slices">{session.runningQuerySlices}</DescriptionItem>
+                <DescriptionItem label="Running query error">{session.runningQueryError}</DescriptionItem>
+                <DescriptionItem label="Blocked session level">{session.blockedSessionLevel || ""}</DescriptionItem>
+              </DescriptionList>
+            </CardContent>
+          </Card>
+
+          {session.runningQueryText && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Running query text</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <pre className={codeBlock}>{session.runningQueryText}</pre>
+              </CardContent>
             </Card>
+          )}
 
-            {session.runningQueryText && (
-              <Card title="Running Query Text" style={{ marginBottom: 16 }}>
-                <pre style={cbStyle}>
-                  {session.runningQueryText}
-                </pre>
-              </Card>
-            )}
-
-            {session.runningQueryInfo && (
-              <Card title="Running Query Details" style={{ marginBottom: 16 }}>
-                <Descriptions bordered column={{ xs: 1, sm: 2, md: 3 }} size="small">
-                  <Descriptions.Item label="Generator">
-                    {session.runningQueryInfo.generator}
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Query ID">
-                    <span className="mono">{session.runningQueryInfo.queryId || ""}</span>
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Plan ID">
-                    <span className="mono">{session.runningQueryInfo.planId || ""}</span>
-                  </Descriptions.Item>
-                  <Descriptions.Item label="User">
-                    {session.runningQueryInfo.userName}
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Database">
-                    {session.runningQueryInfo.databaseName}
-                  </Descriptions.Item>
-                  {usesResourceGroups && (<Descriptions.Item label="Resource Group">
-                    {session.runningQueryInfo.rsgname}
-                  </Descriptions.Item>)}
-                  <Descriptions.Item label="Submit Time">
-                    {session.runningQueryInfo.submitTime}
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Start Time">
-                    {session.runningQueryInfo.startTime}
-                  </Descriptions.Item>
-                  <Descriptions.Item label="End Time">
-                    {session.runningQueryInfo.endTime}
-                  </Descriptions.Item>
-                </Descriptions>
-                {session.runningQueryInfo.planText && (
-                  <>
-                    <Typography.Title level={5} style={{ marginTop: 12 }}>
-                      Plan Text
-                    </Typography.Title>
-                    <pre style={cbStyle}>
-                      {session.runningQueryInfo.planText}
-                    </pre>
-                  </>
+          {info && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Running query details</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-6">
+                <DescriptionList columns={3}>
+                  <DescriptionItem label="Generator">{info.generator}</DescriptionItem>
+                  <DescriptionItem label="Query ID">
+                    {info.queryId ? <span className="font-mono">{info.queryId}</span> : ""}
+                  </DescriptionItem>
+                  <DescriptionItem label="Plan ID">
+                    {info.planId ? <span className="font-mono">{info.planId}</span> : ""}
+                  </DescriptionItem>
+                  <DescriptionItem label="User">{info.userName}</DescriptionItem>
+                  <DescriptionItem label="Database">{info.databaseName}</DescriptionItem>
+                  {usesResourceGroups && <DescriptionItem label="Resource group">{info.rsgname}</DescriptionItem>}
+                  <DescriptionItem label="Submit time">{info.submitTime}</DescriptionItem>
+                  <DescriptionItem label="Start time">{info.startTime}</DescriptionItem>
+                  <DescriptionItem label="End time">{info.endTime}</DescriptionItem>
+                </DescriptionList>
+                {info.planText && (
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-medium">Plan text</h3>
+                    <pre className={codeBlock}>{info.planText}</pre>
+                  </div>
                 )}
-                {session.runningQueryInfo.analyzeText && (
-                  <>
-                    <Typography.Title level={5} style={{ marginTop: 12 }}>
-                      Explain Analyze
-                    </Typography.Title>
-                    <pre style={cbStyle}>
-                      {session.runningQueryInfo.analyzeText}
-                    </pre>
-                  </>
+                {info.analyzeText && (
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-medium">Explain analyze</h3>
+                    <pre className={codeBlock}>{info.analyzeText}</pre>
+                  </div>
                 )}
-              </Card>
-            )}
-
-            <GPMetricsCard title="Query Metrics (Current Query)" metrics={session.queryMetrics} />
-            <GPMetricsCard title="Total Metrics (Session Lifetime)" metrics={session.totalMetrics} />
-            <GPMetricsCard title="Last Metrics (1h Window)" metrics={session.lastMetrics} />
-            <AggregatedMetricsCard title="Aggregated Metrics" metrics={session.aggregatedMetrics} />
-
-            <Card title={`Queries (${session.queries?.length ?? 0})`}>
-              <Table
-                dataSource={session.queries ?? []}
-                rowKey={(r) => `${r.queryKey?.ssid ?? 0}-${r.queryKey?.ccnt ?? 0}`}
-                size="small"
-                pagination={false}
-                columns={[
-                  {
-                    title: "SSID/CCNT",
-                    render: (_: unknown, r: QueryDesc) => (
-                      <Button
-                        type="link"
-                        className="mono"
-                        onClick={() =>
-                          navigate(`/query/${r.queryKey?.ssid ?? 0}/${r.queryKey?.ccnt ?? 0}`)
-                        }
-                      >
-                        {r.queryKey?.ssid}/{r.queryKey?.ccnt}
-                      </Button>
-                    ),
-                  },
-                  {
-                    title: "Query Text",
-                    dataIndex: "queryText",
-                    ellipsis: true,
-                    render: (v: string) => (
-                      <span className="mono truncate" title={v}>
-                        {v}
-                      </span>
-                    ),
-                  },
-                  {
-                    title: "Status",
-                    dataIndex: "status",
-                    render: (v: string) => <QueryStatusBadge status={v ?? ""} />,
-                  },
-                  {
-                    title: "Duration (s)",
-                    dataIndex: "queryDurationSeconds",
-                    render: (v: number) => (v ?? 0).toFixed(1),
-                  },
-                  {
-                    title: "Query Start",
-                    dataIndex: "queryStart",
-                    ellipsis: true,
-                  },
-                  {
-                    title: "Actions",
-                    key: "actions",
-                    render: (_: unknown, r: QueryDesc) => (
-                      <Button
-                        danger
-                        size="small"
-                        icon={<StopOutlined />}
-                        onClick={() =>
-                          handleTerminateQuery(r.queryKey?.ssid ?? 0, r.queryKey?.ccnt ?? 0)
-                        }
-                      >
-                        Kill
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
+              </CardContent>
             </Card>
-          </>
-        )}
-      </Spin>
-    </div>
+          )}
+
+          <GPMetricsCard title="Query Metrics (Current Query)" metrics={session.queryMetrics} />
+          <GPMetricsCard title="Total Metrics (Session Lifetime)" metrics={session.totalMetrics} />
+          <GPMetricsCard title="Last Metrics (1h Window)" metrics={session.lastMetrics} />
+          <AggregatedMetricsCard title="Aggregated Metrics" metrics={session.aggregatedMetrics} />
+
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b py-4">
+              <CardTitle>Queries</CardTitle>
+              <CardAction>
+                <span className="text-sm text-muted-foreground tabular-nums">{queries.length}</span>
+              </CardAction>
+            </CardHeader>
+            <Table className="table-fixed" style={{ minWidth: 900 }}>
+              <colgroup>
+                <col style={{ width: 130 }} />
+                <col />
+                <col style={{ width: 120 }} />
+                <col style={{ width: 120 }} />
+                <col style={{ width: 190 }} />
+                <col style={{ width: 100 }} />
+              </colgroup>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>SSID/CCNT</TableHead>
+                  <TableHead>Query text</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Duration (s)</TableHead>
+                  <TableHead>Query start</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {queries.length === 0 ? (
+                  <TableEmptyRow columns={6}>No queries.</TableEmptyRow>
+                ) : (
+                  queries.map((r) => {
+                    const ssid = r.queryKey?.ssid ?? 0;
+                    const ccnt = r.queryKey?.ccnt ?? 0;
+                    return (
+                      <TableRow key={`${ssid}-${ccnt}`}>
+                        <TableCell className="font-mono">
+                          <Link to={`/query/${ssid}/${ccnt}`} className="font-medium underline-offset-4 hover:underline">
+                            {r.queryKey?.ssid}/{r.queryKey?.ccnt}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="truncate font-mono text-xs" title={r.queryText}>
+                          {r.queryText || "—"}
+                        </TableCell>
+                        <TableCell>
+                          <QueryStatusBadge status={r.status ?? ""} />
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{(r.queryDurationSeconds ?? 0).toFixed(1)}</TableCell>
+                        <TableCell className="truncate">{r.queryStart || "—"}</TableCell>
+                        <TableCell>
+                          <Button variant="destructive" size="sm" onClick={() => setQueryToKill({ ssid, ccnt })}>
+                            <OctagonX />
+                            Kill
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </Card>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmSession}
+        onOpenChange={setConfirmSession}
+        title="Terminate session?"
+        description={`Session ${sessId} will be terminated. This cannot be undone.`}
+        confirmText="Terminate"
+        destructive
+        onConfirm={doTerminateSession}
+      />
+      <ConfirmDialog
+        open={queryToKill !== null}
+        onOpenChange={(o) => !o && setQueryToKill(null)}
+        title="Terminate query?"
+        description={`Query ${queryToKill?.ssid}/${queryToKill?.ccnt} will be cancelled. This cannot be undone.`}
+        confirmText="Terminate"
+        destructive
+        onConfirm={doTerminateQuery}
+      />
+    </>
   );
 }
