@@ -20,11 +20,6 @@ import { useState } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { Layout as AntLayout, Menu, Button, Tooltip } from "antd";
 import {
-  DashboardOutlined,
-  UserOutlined,
-  CodeOutlined,
-  ClusterOutlined,
-  AppstoreOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SunOutlined,
@@ -32,16 +27,9 @@ import {
 } from "@ant-design/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { getColors, SIDEBAR_WIDTH, SIDEBAR_COLLAPSED_WIDTH, FONT_MONO } from "../theme";
+import { navigationConfig, getAllNavigationItems, getActiveNavItem } from "../navigation";
 
 const { Sider, Content, Footer } = AntLayout;
-
-const menuItems = [
-  { key: "/", icon: <DashboardOutlined />, label: "Dashboard" },
-  { key: "/sessions", icon: <UserOutlined />, label: "Sessions" },
-  { key: "/queries", icon: <CodeOutlined />, label: "Queries" },
-  { key: "/hosts", icon: <ClusterOutlined />, label: "Hosts" },
-  { key: "/extensions", icon: <AppstoreOutlined />, label: "Extensions" },
-];
 
 export default function Layout() {
   const navigate = useNavigate();
@@ -50,11 +38,21 @@ export default function Layout() {
   const { mode, toggle } = useTheme();
   const c = getColors(mode);
 
-  // Determine which menu item is active based on current path
-  const selectedKey =
-    menuItems.find(
-      (item) => item.key !== "/" && location.pathname.startsWith(item.key),
-    )?.key ?? "/";
+  // Get active navigation item based on current path
+  const activeNavItem = getActiveNavItem(location.pathname);
+  const selectedKey = activeNavItem?.key ?? "dashboard";
+
+  // Build menu items from navigation config
+  const menuItems = navigationConfig.groups.map((group) => ({
+    type: "group" as const,
+    label: group.label,
+    children: group.items.map((item) => ({
+      key: item.key,
+      icon: item.icon,
+      label: item.label,
+      path: item.path,
+    })),
+  }));
 
   return (
     <AntLayout style={{ minHeight: "100vh" }}>
@@ -113,7 +111,12 @@ export default function Layout() {
           mode="inline"
           selectedKeys={[selectedKey]}
           items={menuItems}
-          onClick={({ key }) => navigate(key)}
+          onClick={({ key }) => {
+            const item = getAllNavigationItems().find((it) => it.key === key);
+            if (item) {
+              navigate(item.path);
+            }
+          }}
           style={{
             background: "transparent",
             borderRight: "none",
