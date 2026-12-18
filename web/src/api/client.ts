@@ -654,3 +654,50 @@ export interface TerminateResponses {
 export function getResourceManager() {
   return get<{ resourceManager: string }>("/api/resource-manager");
 }
+
+// ---------------------------------------------------------------------------
+// Cluster Health
+// ---------------------------------------------------------------------------
+
+export interface SegmentInfo {
+  dbid: number;
+  content: number;
+  role: string; // 'p' for primary, 'm' for mirror
+  preferredRole: string;
+  mode: string; // 'c' for synchronized, 'r' for not in sync
+  status: string; // 'u' for up, 'd' for down
+  port: number;
+  hostname: string;
+  address: string;
+  datadir: string;
+}
+
+export interface ClusterHealthResponse {
+  segments: SegmentInfo[];
+}
+
+export function getClusterHealth() {
+  return get<ClusterHealthResponse>("/api/cluster/health");
+}
+
+// ---------------------------------------------------------------------------
+// Configuration (pg_settings)
+// ---------------------------------------------------------------------------
+
+export interface GpSetting {
+  name: string;
+  setting: string;
+  unit: string;
+  category: string;
+  short_desc: string;
+  default_setting: string;
+  source: string;
+}
+
+export interface ConfigurationResponse {
+  settings: GpSetting[];
+}
+
+export function getConfiguration() {
+  return get<ConfigurationResponse>("/api/configuration");
+}

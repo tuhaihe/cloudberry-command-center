@@ -84,6 +84,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/hosts/running-queries", s.handleGetHostsRunningQueries)
 	mux.HandleFunc("/api/hosts/", s.handleGetHostRunningQueries)
 	mux.HandleFunc("/api/procfs/pid-proc-info", s.handleGetPidProcInfo)
+	mux.HandleFunc("/api/cluster/health", s.handleGetClusterHealth)
+	mux.HandleFunc("/api/configuration", s.handleGetConfiguration)
 
 	// JSON API — action endpoints
 	mux.HandleFunc("/api/action/terminate-session", s.handleTerminateSession)

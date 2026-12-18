@@ -26,6 +26,8 @@ import QueryDetailPage from "./pages/QueryDetailPage";
 import ExtensionsPage from "./pages/ExtensionsPage";
 import HostsPage from "./pages/HostsPage";
 import PidProcInfoPage from "./pages/PidProcInfoPage";
+import ClusterPage from "./pages/ClusterPage";
+import ConfigurationPage from "./pages/ConfigurationPage";
 
 export default function App() {
   return (
@@ -36,6 +38,8 @@ export default function App() {
         <Route path="/session/:sessId" element={<SessionDetailPage />} />
         <Route path="/queries" element={<QueriesPage />} />
         <Route path="/query/:ssid/:ccnt" element={<QueryDetailPage />} />
+        <Route path="/cluster" element={<ClusterPage />} />
+        <Route path="/configuration" element={<ConfigurationPage />} />
         <Route path="/hosts" element={<HostsPage />} />
         <Route path="/procfs/pid-proc-info" element={<PidProcInfoPage />} />
         <Route path="/extensions" element={<ExtensionsPage />} />
