@@ -35,6 +35,8 @@ function sourceLabel(source: string): string {
   if (source === "admin_roles") return "admin_roles";
   if (source === "operator_roles") return "operator_roles";
   if (source === "superuser") return "superuser";
+  if (source === "basic_roles") return "basic_roles";
+  if (source === "default_role") return "default: own work only";
   return "default read-only";
 }
 
@@ -75,6 +77,7 @@ function UsersRolesContent() {
   const loginRoles = roles.filter((role) => role.canLogin);
   const admins = loginRoles.filter((role) => role.effectiveRole === "admin");
   const operators = loginRoles.filter((role) => role.effectiveRole === "operator");
+  const selfs = loginRoles.filter((role) => role.effectiveRole === "self");
   const basics = loginRoles.filter((role) => role.effectiveRole === "basic");
 
   return (
@@ -95,9 +98,11 @@ function UsersRolesContent() {
           <div>
             <Paragraph style={{ marginBottom: 8 }}>
               Superusers are Admin. Members of <code>admin_roles</code> are Admin; members of{" "}
-              <code>operator_roles</code> are Operator; all other login roles are Basic (read-only).
+              <code>operator_roles</code> are Operator; all other login roles get{" "}
+              <code>default_role</code>: Basic (read-only), or Self (only their own queries and sessions).
+              With Self, members of <code>basic_roles</code> are still Basic.
               This page is a read-only overview — change role membership in the database, or edit{" "}
-              <code>auth.admin_roles</code> / <code>auth.operator_roles</code> in the config and restart.
+              the <code>auth</code> section of the config and restart.
             </Paragraph>
             <Space wrap size={[6, 4]}>
               <Text type="secondary">admin_roles:</Text>
@@ -108,6 +113,14 @@ function UsersRolesContent() {
               {(data?.operatorRoles ?? []).length === 0
                 ? <Text type="secondary">—</Text>
                 : data?.operatorRoles.map((name) => <Tag key={name} color="blue">{name}</Tag>)}
+              <Text type="secondary">default_role:</Text>
+              <Tag>{data?.defaultRole || "basic"}</Tag>
+              {(data?.basicRoles ?? []).length > 0 && (
+                <>
+                  <Text type="secondary">basic_roles:</Text>
+                  {data?.basicRoles?.map((name) => <Tag key={name}>{name}</Tag>)}
+                </>
+              )}
             </Space>
           </div>
         }
@@ -119,6 +132,7 @@ function UsersRolesContent() {
         <Stat label="Admin" value={admins.length} color="#d4a95a" />
         <Stat label="Operator" value={operators.length} color="#c2410c" />
         <Stat label="Basic (read-only)" value={basics.length} />
+        {selfs.length > 0 && <Stat label="Self (own work only)" value={selfs.length} />}
       </div>
 
       <Card>

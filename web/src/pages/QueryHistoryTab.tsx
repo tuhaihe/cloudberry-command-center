@@ -38,6 +38,7 @@ import {
 } from "antd";
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useApi } from "../hooks/useApi";
+import { useCan } from "../hooks/useCan";
 import {
   getQueryHistory,
   getQueryHistoryDetail,
@@ -259,6 +260,7 @@ export default function QueryHistoryTab() {
     () => [dayjs(globalRange.from), dayjs(globalRange.to)],
     [globalRange.from, globalRange.to],
   );
+  const canViewAll = useCan("viewAll");
   const [userFilter, setUserFilter] = useState("");
   const [databaseFilter, setDatabaseFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
@@ -400,14 +402,16 @@ export default function QueryHistoryTab() {
                 }}
                 style={{ width: 360 }}
               />
-              <Input
-                allowClear
-                placeholder="User contains"
-                value={userFilter}
-                onChange={(event) => setUserFilter(event.target.value)}
-                onPressEnter={handleSearch}
-                style={{ width: 150 }}
-              />
+              {canViewAll && (
+                <Input
+                  allowClear
+                  placeholder="User contains"
+                  value={userFilter}
+                  onChange={(event) => setUserFilter(event.target.value)}
+                  onPressEnter={handleSearch}
+                  style={{ width: 150 }}
+                />
+              )}
               <Input
                 allowClear
                 placeholder="Database contains"

@@ -27,7 +27,7 @@ import {
 } from "@ant-design/icons";
 import { useTheme } from "../contexts/ThemeContext";
 import { getColors, SIDEBAR_WIDTH, SIDEBAR_COLLAPSED_WIDTH, FONT_UI } from "../theme";
-import { navigationConfig, getAllNavigationItems, getActiveNavItem } from "../navigation";
+import { navigationConfig, getAllNavigationItems, getActiveNavItem, getVisibleGroups } from "../navigation";
 import TimeRangeSelector from "./TimeRangeSelector";
 import LiveUpdatesControl from "./LiveUpdatesControl";
 import UserMenu from "./UserMenu";
@@ -46,10 +46,14 @@ export default function Layout() {
   const { mode, toggle } = useTheme();
   const { enabled: authEnabled, user } = useAuth();
   const isAdmin = useCan("admin");
+  const canViewAll = useCan("viewAll");
   const c = getColors(mode);
   // The SQL editor can be turned off or limited to some roles; the meta
   // endpoint answers 403 when the current role may not use it.
-  const sqlMeta = useApi((signal) => getSqlMeta({ signal }), [user?.username, user?.role]);
+  const sqlMeta = useApi(
+    (signal) => (canViewAll ? getSqlMeta({ signal }) : Promise.resolve(null)),
+    [user?.username, user?.role],
+  );
   const sqlEditorVisible = (() => {
     if (sqlMeta.data) {
       const roles = sqlMeta.data.allowedRoles ?? [];
@@ -83,8 +87,7 @@ export default function Layout() {
   };
 
   // Build menu items from navigation config
-  const menuItems = navigationConfig.groups
-    .filter((group) => group.key !== "admin" || isAdmin)
+  const menuItems = getVisibleGroups({ viewAll: canViewAll, admin: isAdmin })
     .map((group) => ({
     type: "group" as const,
     label: group.label,

@@ -91,3 +91,7 @@ export function post<T>(url: string, body: unknown, options: RequestOptions = {}
     signal: options.signal,
   });
 }
+
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}

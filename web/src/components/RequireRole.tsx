@@ -21,6 +21,8 @@ import { useNavigate } from "react-router-dom";
 import { useCan, type Capability } from "../hooks/useCan";
 
 const DESCRIPTIONS: Record<Capability, string> = {
+  viewAll: "Your role can only see its own queries and sessions.",
+  cancel: "This page needs the operator or admin role.",
   operate: "This page needs the operator or admin role.",
   admin: "This page is available to admin users only.",
 };
@@ -28,6 +30,7 @@ const DESCRIPTIONS: Record<Capability, string> = {
 /** Route guard: render `children` only when the user has `role`. */
 export default function RequireRole({ role, children }: { role: Capability; children: ReactNode }) {
   const allowed = useCan(role);
+  const canViewAll = useCan("viewAll");
   const navigate = useNavigate();
   if (allowed) return <>{children}</>;
   return (
@@ -37,7 +40,7 @@ export default function RequireRole({ role, children }: { role: Capability; chil
       subTitle={DESCRIPTIONS[role]}
       extra={
         <Button type="primary" onClick={() => navigate("/")}>
-          Back to dashboard
+          {canViewAll ? "Back to dashboard" : "Back to my queries"}
         </Button>
       }
     />

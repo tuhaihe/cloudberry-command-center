@@ -47,6 +47,8 @@ export interface SettingsSecurityInfo {
   sessionTtlSeconds: number;
   adminRoles: string[];
   operatorRoles: string[];
+  defaultRole: string;
+  basicRoles: string[];
   auditLogLimit: number;
   uiTlsEnabled: boolean;
   grpcTlsEnabled: boolean;

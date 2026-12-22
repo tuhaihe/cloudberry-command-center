@@ -88,7 +88,8 @@ function RunningQueriesPage() {
   }, [params, filterUser, filterDatabase, filterRsg, activity, minDuration, minSpillMb, page, pageTokens]);
 
   const filtered = Boolean(filterUser || filterDatabase || filterRsg || activity || minDuration || minSpillMb);
-  const canOperate = useCan("operate");
+  const canCancel = useCan("cancel");
+  const canViewAll = useCan("viewAll");
   const { data, loading, error, refresh } = useApi(
     (signal) => getQueries(buildParams(), { signal }),
     [params, filterUser, filterDatabase, filterRsg, activity, minDuration, minSpillMb, page, pageTokens],
@@ -268,15 +269,17 @@ function RunningQueriesPage() {
 
       <Card style={{ marginBottom: 16 }}>
         <Space wrap>
-          <Search
-            placeholder="Filter by user"
-            allowClear
-            onSearch={(v) => {
-              setFilterUser(v);
-              resetPagination();
-            }}
-            style={{ width: 180 }}
-          />
+          {canViewAll && (
+            <Search
+              placeholder="Filter by user"
+              allowClear
+              onSearch={(v) => {
+                setFilterUser(v);
+                resetPagination();
+              }}
+              style={{ width: 180 }}
+            />
+          )}
           <Search
             placeholder="Filter by database"
             allowClear
@@ -336,7 +339,7 @@ function RunningQueriesPage() {
             Refresh
           </Button>
           <ExportButton urlFor={(format) => queriesExportUrl(buildParams(), format)} />
-          {canOperate && (
+          {canCancel && (
             <Button
               danger
               icon={<StopOutlined />}
@@ -353,9 +356,9 @@ function RunningQueriesPage() {
         <Table
           loading={loading}
           dataSource={data?.queries ?? []}
-          columns={canOperate ? columns : columns.filter((column) => column.key !== "actions")}
+          columns={canCancel ? columns : columns.filter((column) => column.key !== "actions")}
           rowKey={queryRowKey}
-          rowSelection={canOperate ? {
+          rowSelection={canCancel ? {
             selectedRowKeys: selectedQueries.map(queryRowKey),
             onChange: (keys) => setSelectedKeys(keys.map(String)),
             getCheckboxProps: (query) => ({ disabled: !query.queryKey || !isRunningQuery(query.status) }),

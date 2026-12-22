@@ -23,6 +23,7 @@ export {
   findNavItemByPath,
   findNavItemByKey,
   getActiveNavItem,
+  getVisibleGroups,
   getNavGroupForItem,
   convertToAntMenuItems,
 } from "./utils";

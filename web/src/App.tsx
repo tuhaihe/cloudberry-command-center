@@ -16,11 +16,12 @@
  * permissions and limitations under the License.
  */
 
-import { Navigate, Routes, Route } from "react-router-dom";
+import { Navigate, Outlet, Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { Button, Result, Spin } from "antd";
 import Layout from "./components/Layout";
 import RequireRole from "./components/RequireRole";
+import { useCan } from "./hooks/useCan";
 import { useAuth } from "./contexts/AuthContext";
 import { LiveUpdatesProvider } from "./contexts/LiveUpdatesContext";
 import LoginPage from "./pages/LoginPage";
@@ -53,6 +54,7 @@ const BackupsPage = lazy(() => import("./pages/BackupsPage"));
 // Pages load on demand so the first screen does not download every page.
 export default function App() {
   const { loading, user, error, retry } = useAuth();
+  const canViewAll = useCan("viewAll");
   if (loading) {
     return <FullPageSpin />;
   }
@@ -74,32 +76,34 @@ export default function App() {
       <Suspense fallback={<FullPageSpin />}>
       <Routes>
       <Route element={<Layout />}>
-        <Route path="/" element={<DashboardPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/session/:sessId" element={<SessionDetailPage />} />
-        <Route path="/locks" element={<LocksPage />} />
         <Route path="/queries" element={<QueriesPage />} />
         <Route path="/query/:ssid/:ccnt" element={<QueryDetailPage />} />
-        <Route path="/cluster" element={<ClusterPage />} />
-        <Route path="/maintenance" element={<MaintenancePage />} />
-        <Route path="/configuration" element={<ConfigurationPage />} />
-        <Route path="/storage" element={<StoragePage />} />
-        <Route path="/databases" element={<DatabasesPage />} />
-        <Route path="/recommendations" element={<RecommendationsPage />} />
-        <Route path="/config-advisor" element={<ConfigAdvisorPage />} />
-        <Route path="/backups" element={<BackupsPage />} />
-        <Route path="/audit-log" element={<RequireRole role="admin"><AuditLogPage /></RequireRole>} />
-        <Route path="/users" element={<RequireRole role="admin"><UsersRolesPage /></RequireRole>} />
-        <Route path="/settings" element={<RequireRole role="admin"><SettingsPage /></RequireRole>} />
-        <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/sql-editor" element={<SqlEditorPage />} />
-        <Route path="/resource-groups" element={<WorkloadPage />} />
-        <Route path="/workload-rules" element={<WorkloadRulesPage />} />
-        <Route path="/hosts" element={<HostsPage />} />
-        <Route path="/procfs/pid-proc-info" element={<PidProcInfoPage />} />
-        <Route path="/components" element={<Navigate to="/extensions" replace />} />
-        <Route path="/extensions" element={<ExtensionsPage />} />
-        <Route path="/pxf" element={<PXFPage />} />
+        <Route path="/" element={canViewAll ? <DashboardPage /> : <Navigate to="/queries" replace />} />
+        <Route element={<RequireRole role="viewAll"><Outlet /></RequireRole>}>
+          <Route path="/locks" element={<LocksPage />} />
+          <Route path="/cluster" element={<ClusterPage />} />
+          <Route path="/maintenance" element={<MaintenancePage />} />
+          <Route path="/configuration" element={<ConfigurationPage />} />
+          <Route path="/storage" element={<StoragePage />} />
+          <Route path="/databases" element={<DatabasesPage />} />
+          <Route path="/recommendations" element={<RecommendationsPage />} />
+          <Route path="/config-advisor" element={<ConfigAdvisorPage />} />
+          <Route path="/backups" element={<BackupsPage />} />
+          <Route path="/audit-log" element={<RequireRole role="admin"><AuditLogPage /></RequireRole>} />
+          <Route path="/users" element={<RequireRole role="admin"><UsersRolesPage /></RequireRole>} />
+          <Route path="/settings" element={<RequireRole role="admin"><SettingsPage /></RequireRole>} />
+          <Route path="/alerts" element={<AlertsPage />} />
+          <Route path="/sql-editor" element={<SqlEditorPage />} />
+          <Route path="/resource-groups" element={<WorkloadPage />} />
+          <Route path="/workload-rules" element={<WorkloadRulesPage />} />
+          <Route path="/hosts" element={<HostsPage />} />
+          <Route path="/procfs/pid-proc-info" element={<PidProcInfoPage />} />
+          <Route path="/components" element={<Navigate to="/extensions" replace />} />
+          <Route path="/extensions" element={<ExtensionsPage />} />
+          <Route path="/pxf" element={<PXFPage />} />
+        </Route>
         </Route>
       </Routes>
       </Suspense>

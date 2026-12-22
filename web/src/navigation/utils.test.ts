@@ -22,6 +22,7 @@ import {
   findNavItemByPath,
   getActiveNavItem,
   getAllNavigationItems,
+  getVisibleGroups,
   getNavGroupForItem,
 } from "./utils";
 
@@ -113,5 +114,21 @@ describe("getNavGroupForItem", () => {
     expect(getNavGroupForItem("dashboard")?.key).toBe("overview");
     expect(getNavGroupForItem("settings")?.key).toBe("admin");
     expect(getNavGroupForItem("nonexistent")).toBeNull();
+  });
+});
+
+describe("getVisibleGroups", () => {
+  const keys = (rights: { viewAll: boolean; admin: boolean }) =>
+    getVisibleGroups(rights).flatMap((group) => group.items.map((item) => item.key));
+
+  it("shows only own work to a user who may not view everything", () => {
+    expect(keys({ viewAll: false, admin: false })).toEqual(["queries", "sessions"]);
+    expect(getVisibleGroups({ viewAll: false, admin: false })).toHaveLength(1);
+  });
+
+  it("keeps the admin group for admins", () => {
+    expect(keys({ viewAll: true, admin: true })).toHaveLength(getAllNavigationItems().length);
+    expect(keys({ viewAll: true, admin: false })).not.toContain("audit-log");
+    expect(keys({ viewAll: true, admin: false })).toContain("dashboard");
   });
 });

@@ -49,6 +49,7 @@ import {
 } from "../api/client";
 import { reportCancelError } from "../cancelQuery";
 import { confirmWithReason } from "../components/confirmWithReason";
+import BlockedBy from "../components/BlockedBy";
 import ErrorAlert from "../components/ErrorAlert";
 import QueryStatusBadge from "../components/QueryStatusBadge";
 import { GPMetricsCard, AggregatedMetricsCard } from "../components/MetricsDisplay";
@@ -257,6 +258,7 @@ export default function QueryDetailPage() {
   const c = getColors(mode);
   const navigate = useNavigate();
   const canOperate = useCan("operate");
+  const canCancel = useCan("cancel");
   const [moveRsgVisible, setMoveRsgVisible] = useState(false);
   const [rsgName, setRsgName] = useState("");
 
@@ -333,15 +335,17 @@ export default function QueryDetailPage() {
             <Card
               title="Query Info"
               extra={
-                canOperate ? (
+                canCancel ? (
                   <Space>
-                    <Button
-                      disabled={!usesResourceGroups}
-                      icon={<SwapOutlined />}
-                      onClick={() => setMoveRsgVisible(true)}
-                    >
-                      Move to RSG
-                    </Button>
+                    {canOperate && (
+                      <Button
+                        disabled={!usesResourceGroups}
+                        icon={<SwapOutlined />}
+                        onClick={() => setMoveRsgVisible(true)}
+                      >
+                        Move to RSG
+                      </Button>
+                    )}
                     <Button danger icon={<StopOutlined />} onClick={handleTerminate}>
                       Cancel query
                     </Button>
@@ -406,17 +410,7 @@ export default function QueryDetailPage() {
                   {query.slices}
                 </Descriptions.Item>
                 <Descriptions.Item label="Blocked By Session">
-                  {query.blockedBySessId ? (
-                    <Button
-                      type="link"
-                      className="mono"
-                      onClick={() => navigate(`/session/${query.blockedBySessId}`)}
-                    >
-                      {query.blockedBySessId}
-                    </Button>
-                  ) : (
-                    ""
-                  )}
+                  <BlockedBy sessId={query.blockedBySessId} />
                 </Descriptions.Item>
                 <Descriptions.Item label="Wait Mode">
                   {query.waitMode}

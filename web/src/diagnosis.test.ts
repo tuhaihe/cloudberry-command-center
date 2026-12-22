@@ -60,6 +60,13 @@ const plan = [
 ].join("\n");
 
 describe("parseExpectedSegments", () => {
+  it("does not name a hidden blocking session", () => {
+    const report = diagnoseQuery(source({ blockedBySessId: -1 }), null);
+    const finding = report.findings.find((item) => item.id === "diagnosis-lock-wait");
+    expect(finding?.summary).toBe("The query is blocked by another session.");
+    expect(finding?.links).toEqual([]);
+  });
+
   it("takes the largest segment count, not the top Gather Motion", () => {
     expect(parseExpectedSegments(plan)).toBe(3);
   });

@@ -19,10 +19,10 @@ import type { AuthRole } from "../api/auth";
 import { useAuth } from "../contexts/AuthContext";
 
 /** What a role may do. Mirrors the backend role checks. */
-export type Capability = "operate" | "admin";
+export type Capability = "viewAll" | "cancel" | "operate" | "admin";
 
-const ROLE_RANK: Record<AuthRole, number> = { basic: 0, operator: 1, admin: 2 };
-const REQUIRED_RANK: Record<Capability, number> = { operate: 1, admin: 2 };
+const ROLE_RANK: Record<AuthRole, number> = { self: 0, basic: 1, operator: 2, admin: 3 };
+const REQUIRED_RANK: Record<Capability, number> = { viewAll: 1, cancel: 2, operate: 2, admin: 3 };
 
 /** True when `role` grants `capability`. With auth disabled everything is allowed. */
 export function roleCan(
@@ -32,12 +32,16 @@ export function roleCan(
 ): boolean {
   if (!authEnabled) return true;
   if (!role) return false;
+  // The server lets this role cancel its own queries, and it sees no others.
+  if (role === "self" && capability === "cancel") return true;
   return (ROLE_RANK[role] ?? -1) >= REQUIRED_RANK[capability];
 }
 
 /**
  * True when the signed-in user may perform `capability`:
- * "operate" (cancel/terminate, acknowledge, other actions) needs operator or
+ * "viewAll" (every page that is not about the user's own work) needs basic;
+ * "cancel" (cancel a query on screen) needs operator, admin or self;
+ * "operate" (terminate, acknowledge, other actions) needs operator or
  * admin; "admin" (settings, audit log, users & roles) needs admin.
  */
 export function useCan(capability: Capability): boolean {

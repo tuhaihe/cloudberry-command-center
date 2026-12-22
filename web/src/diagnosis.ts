@@ -338,6 +338,19 @@ function replayCPUSkewFinding(
 }
 
 function waitFinding(source: QueryDiagnosisSource): DiagnosisFinding | null {
+  // The server sends -1 when the user may not see the blocking session.
+  if (source.blockedBySessId === -1) {
+    return {
+      id: "diagnosis-lock-wait",
+      category: "wait",
+      severity: "warning",
+      title: "Blocked on a lock",
+      summary: "The query is blocked by another session.",
+      evidence: [`waitMode=${source.waitMode || "—"}, waitEvent=${source.waitEvent || "—"}`],
+      suggestion: "Wait for the other session, or ask an operator to look at the lock.",
+      links: [],
+    };
+  }
   if (source.blockedBySessId > 0) {
     return {
       id: "diagnosis-lock-wait",

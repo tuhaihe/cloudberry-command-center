@@ -31,6 +31,16 @@ describe("roleCan", () => {
     expect(roleCan("admin", "admin")).toBe(true);
   });
 
+  it("limits self to its own work", () => {
+    expect(roleCan("self", "viewAll")).toBe(false);
+    expect(roleCan("self", "cancel")).toBe(true);
+    expect(roleCan("self", "operate")).toBe(false);
+    expect(roleCan("self", "admin")).toBe(false);
+    expect(roleCan("basic", "viewAll")).toBe(true);
+    expect(roleCan("basic", "cancel")).toBe(false);
+    expect(roleCan("operator", "cancel")).toBe(true);
+  });
+
   it("denies a missing role and allows everything when auth is off", () => {
     expect(roleCan(null, "operate")).toBe(false);
     expect(roleCan(null, "admin", false)).toBe(true);

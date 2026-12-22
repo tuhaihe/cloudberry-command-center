@@ -18,7 +18,7 @@
 
 import { get, post, type RequestOptions } from "./http";
 
-export type AuthRole = "basic" | "operator" | "admin";
+export type AuthRole = "self" | "basic" | "operator" | "admin";
 
 export interface AuthUser {
   username: string;
@@ -81,6 +81,8 @@ export interface RolesResponse {
   roles: DatabaseRoleInfo[];
   adminRoles: string[];
   operatorRoles: string[];
+  defaultRole: string;
+  basicRoles: string[] | null;
 }
 
 export function getRoles(options: RequestOptions = {}) {

@@ -27,6 +27,7 @@ import {
 } from "@ant-design/icons";
 import { useApi } from "../hooks/useApi";
 import { getQueryRuntimeReplay, type RuntimeMetricsCell } from "../api/client";
+import { isNotFound } from "../api/http";
 import ErrorAlert from "./ErrorAlert";
 import { formatBytes } from "../format";
 
@@ -60,6 +61,7 @@ export default function PlanReplayPanel({
     [ssid, ccnt],
     completed ? 0 : 5000,
   );
+  const notFound = isNotFound(error);
   const frames = data?.frames ?? [];
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -177,9 +179,10 @@ export default function PlanReplayPanel({
         </Space>
       }
     >
-      <ErrorAlert error={error} />
+      {/* 404: an ended session, for a user who sees only their own work. */}
+      <ErrorAlert error={notFound ? null : error} />
       <Spin spinning={loading}>
-        {!data && !loading && !error && <Empty description="No replay data available" />}
+        {!data && !loading && (!error || notFound) && <Empty description="No replay data available" />}
         {data && frames.length === 0 && (
           <Empty
             description={

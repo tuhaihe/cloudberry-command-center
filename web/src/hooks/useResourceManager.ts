@@ -18,13 +18,19 @@
 
 import { getResourceManager } from "../api/client";
 import { useApi } from "./useApi";
+import { useCan } from "./useCan";
 
 export function useResourceManager() {
-  const result = useApi((signal) => getResourceManager({ signal }), []);
+  const canViewAll = useCan("viewAll");
+  const result = useApi(
+    (signal) => (canViewAll ? getResourceManager({ signal }) : Promise.resolve(null)),
+    [canViewAll],
+  );
   const mode = result.data?.resourceManager;
   return {
     ...result,
-    // Keep resource group fields while the mode is still loading or could
+    // Keep resource group fields while the mode is still loading, may not be
+    // read by this user or could
     // not be read, so resource group clusters do not flicker and a failed
     // lookup falls back to the previous view. The server also rejects
     // moving a query when the cluster does not use resource groups.

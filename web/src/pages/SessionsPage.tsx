@@ -47,6 +47,7 @@ import {
 } from "../api/client";
 import { compareNullsFirst, formatDuration } from "../format";
 import { confirmWithReason } from "../components/confirmWithReason";
+import { blockedByText } from "../components/BlockedBy";
 import ErrorAlert from "../components/ErrorAlert";
 import ExportButton from "../components/ExportButton";
 import SessionStateBadge from "../components/SessionStateBadge";
@@ -69,6 +70,7 @@ export default function SessionsPage() {
     sort: ["TOTAL_RUNNINGTIMESECONDS:DESC"],
   });
   const canOperate = useCan("operate");
+  const canViewAll = useCan("viewAll");
   const [filterUser, setFilterUser] = useState("");
   const [filterDatabase, setFilterDatabase] = useState("");
   const [filterState, setFilterState] = useState("");
@@ -254,7 +256,7 @@ export default function SessionsPage() {
       title: "Blocked By",
       dataIndex: "blockedBySessId",
       width: 110,
-      render: (v: number) => (v ? String(v) : ""),
+      render: (v: number) => blockedByText(v),
     },
     { title: "Wait Mode", dataIndex: "waitMode", width: 120, ellipsis: true },
     { title: "Locked Item", dataIndex: "lockedItem", width: 140, ellipsis: true },
@@ -313,15 +315,17 @@ export default function SessionsPage() {
 
       <Card style={{ marginBottom: 16 }}>
         <Space wrap>
-          <Search
-            placeholder="Filter by user"
-            allowClear
-            onSearch={(v) => {
-              setFilterUser(v);
-              resetPagination();
-            }}
-            style={{ width: 180 }}
-          />
+          {canViewAll && (
+            <Search
+              placeholder="Filter by user"
+              allowClear
+              onSearch={(v) => {
+                setFilterUser(v);
+                resetPagination();
+              }}
+              style={{ width: 180 }}
+            />
+          )}
           <Search
             placeholder="Filter by database"
             allowClear
@@ -349,15 +353,17 @@ export default function SessionsPage() {
               },
             ]}
           />
-          <Switch
-            checkedChildren="System"
-            unCheckedChildren="System"
-            checked={params.showSystem}
-            onChange={(v) => {
-              setParams((p) => ({ ...p, showSystem: v }));
-              resetPagination();
-            }}
-          />
+          {canViewAll && (
+            <Switch
+              checkedChildren="System"
+              unCheckedChildren="System"
+              checked={params.showSystem}
+              onChange={(v) => {
+                setParams((p) => ({ ...p, showSystem: v }));
+                resetPagination();
+              }}
+            />
+          )}
           <Button icon={<ReloadOutlined />} onClick={refresh}>
             Refresh
           </Button>

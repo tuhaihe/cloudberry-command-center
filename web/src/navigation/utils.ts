@@ -17,7 +17,7 @@
  */
 
 import { navigationConfig } from "./config";
-import { NavigationItem } from "./types";
+import type { NavigationGroup, NavigationItem } from "./types";
 
 // Detail pages do not share their list route's prefix (e.g. /query/:ssid/:ccnt
 // belongs to /queries). Keep the detail-root to navigation-key mapping here.
@@ -27,6 +27,22 @@ const DETAIL_ROUTE_KEYS: Record<string, string> = {
   // Per-process details are opened from a host's running queries.
   procfs: "hosts",
 };
+
+// The only pages for a user who may see nothing but their own work.
+const OWN_WORK_KEYS = new Set(["queries", "sessions"]);
+
+/**
+ * Get the navigation groups for the user's rights, without empty groups
+ */
+export function getVisibleGroups(rights: { viewAll: boolean; admin: boolean }): NavigationGroup[] {
+  return navigationConfig.groups
+    .filter((group) => group.key !== "admin" || rights.admin)
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => rights.viewAll || OWN_WORK_KEYS.has(item.key)),
+    }))
+    .filter((group) => group.items.length > 0);
+}
 
 /**
  * Get all navigation items in a flat list
