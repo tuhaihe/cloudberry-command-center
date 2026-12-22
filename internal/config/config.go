@@ -407,6 +407,9 @@ func (cfg *Config) Validate() error {
 	if err := cfg.Alerts.Validate(); err != nil {
 		return err
 	}
+	if err := cfg.Alerts.Notifications.NormalizeAndValidate(cfg.Alerts.RulesByID()); err != nil {
+		return err
+	}
 	if err := cfg.SQLEditor.NormalizeAndValidate(); err != nil {
 		return err
 	}

@@ -18,6 +18,12 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +32,9 @@ import (
 	pbm "github.com/apache/cloudberry-command-center/api/proto/agent_coordinator"
 	pbc "github.com/apache/cloudberry-command-center/api/proto/common"
 	"github.com/apache/cloudberry-command-center/internal/alerts"
+	"github.com/apache/cloudberry-command-center/internal/baseapp"
 	"github.com/apache/cloudberry-command-center/internal/config"
+	"github.com/apache/cloudberry-command-center/internal/gp"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 )
 
@@ -81,11 +89,25 @@ func TestHostAlertSampleIgnoresRSSWithoutMemAvailable(t *testing.T) {
 }
 
 type fakeAlertGRPC struct {
-	frame       *storage.MetricsTrendFrame
-	frameCalled int
+	queriesCalled int
+	frame         *storage.MetricsTrendFrame
+	frameCalled   int
+	sessions      []*gp.GpStatActivity
+	sessionsErr   error
+	disksAt       time.Time
+	disks         []*storage.HostFilesystemInfo
+}
+
+func (f *fakeAlertGRPC) ListStatActivity(context.Context) ([]*gp.GpStatActivity, error) {
+	return f.sessions, f.sessionsErr
+}
+
+func (f *fakeAlertGRPC) GetHostFilesystemsAt() (time.Time, []*storage.HostFilesystemInfo, error) {
+	return f.disksAt, f.disks, nil
 }
 
 func (f *fakeAlertGRPC) GetGPQueries(context.Context, *pbm.GetGPQueriesReq) (*pbm.GetGPSessionsResponse, error) {
+	f.queriesCalled++
 	return &pbm.GetGPSessionsResponse{}, nil
 }
 
@@ -99,7 +121,7 @@ func TestGatherAlertSnapshotUsesLatestFrame(t *testing.T) {
 	server := &fakeAlertGRPC{frame: &storage.MetricsTrendFrame{Hosts: []storage.HostMetricPoint{{
 		HostName: "sdw1", CPUUsage: 0.5, MemoryTotalBytes: 8 * gib, MemoryAvailableBytes: 2 * gib,
 	}}}}
-	snapshot, err := gatherAlertSnapshot(context.Background(), server)
+	snapshot, err := (&alertGatherer{server: server}).gather(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,11 +133,149 @@ func TestGatherAlertSnapshotUsesLatestFrame(t *testing.T) {
 	}
 
 	server.frame = nil
-	snapshot, err = gatherAlertSnapshot(context.Background(), server)
+	snapshot, err = (&alertGatherer{server: server}).gather(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(snapshot.Hosts) != 0 || snapshot.RuleSuppressed("host_cpu_high") {
 		t.Fatalf("empty ring should give no hosts and no data error: %+v", snapshot)
+	}
+}
+
+var errProbe = errors.New("cdw:5432: connection refused")
+
+func TestGatherSkipsDatabaseWhenCoordinatorIsUnreachable(t *testing.T) {
+	server := &fakeAlertGRPC{frame: &storage.MetricsTrendFrame{Hosts: []storage.HostMetricPoint{{HostName: "sdw1", CPUUsage: 0.5}}}}
+	gatherer := &alertGatherer{server: server, probe: func(context.Context) error { return errProbe }}
+	snapshot, err := gatherer.gather(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.queriesCalled != 0 || len(snapshot.DataErrors) != 0 {
+		t.Fatalf("database must not be read: calls=%d errors=%+v", server.queriesCalled, snapshot.DataErrors)
+	}
+	if snapshot.CoordinatorError != errProbe.Error() || len(snapshot.Hosts) != 1 {
+		t.Fatalf("unexpected snapshot: %+v", snapshot)
+	}
+	// Everything except the rules fed by host agents must be paused.
+	for id := range config.DefaultAlertsConfig().RulesByID() {
+		want := id != "coordinator_unreachable" && !strings.HasPrefix(id, "host_")
+		if got := snapshot.RuleSuppressed(id); got != want {
+			t.Errorf("RuleSuppressed(%s) = %v, want %v", id, got, want)
+		}
+	}
+}
+
+func outageTestApp(t *testing.T, webhookURL string) *AgentApp {
+	t.Helper()
+	base, err := baseapp.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Alerts: config.DefaultAlertsConfig()}
+	cfg.Alerts.EvaluationInterval = 20 * time.Millisecond
+	cfg.Alerts.CoordinatorUnreachable.For = 50 * time.Millisecond
+	if webhookURL != "" {
+		cfg.Alerts.Notifications.Channels = []config.NotificationChannelConfig{{Name: "oncall", Type: "webhook", URLEnv: "HOOK"}}
+	}
+	if err := cfg.Alerts.Notifications.NormalizeAndValidate(cfg.Alerts.RulesByID()); err != nil {
+		t.Fatal(err)
+	}
+	service := alerts.NewService(cfg.Alerts, base.L())
+	if err := service.ConfigureNotifications("prod", func(string) (string, bool) { return webhookURL, true }); err != nil {
+		t.Fatal(err)
+	}
+	return &AgentApp{App: base, Config: cfg, alertService: service}
+}
+
+func TestAwaitOutageNoticeWaitsForDelivery(t *testing.T) {
+	var delivered atomic.Bool
+	hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "coordinator_unreachable") {
+			delivered.Store(true)
+		}
+	}))
+	defer hook.Close()
+	app := outageTestApp(t, hook.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	probe := func(context.Context) error { return errProbe }
+	gatherer := &alertGatherer{server: &fakeAlertGRPC{}, probe: probe}
+	go app.alertService.Run(ctx, gatherer.gather)
+	app.awaitOutageNotice(ctx, probe)
+	if !delivered.Load() {
+		t.Fatal("returned before the outage alert was delivered")
+	}
+}
+
+func TestAwaitOutageNoticeReturnsAtOnceWhenPointless(t *testing.T) {
+	start := time.Now()
+	outageTestApp(t, "").awaitOutageNotice(context.Background(), func(context.Context) error {
+		t.Error("no channel: the probe is not needed")
+		return errProbe
+	})
+	outageTestApp(t, "http://127.0.0.1:1").awaitOutageNotice(context.Background(), func(context.Context) error { return nil })
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("waited %s", took)
+	}
+}
+
+func TestGatherDisks(t *testing.T) {
+	disks := []*storage.HostFilesystemInfo{{Hostname: "sdw1", Filesystems: []storage.HostFilesystem{
+		{MountPoint: "/data", TotalBytes: 100, UsedBytes: 80, FreeBytes: 20, AvailableBytes: 15},
+	}}}
+	gather := func(server *fakeAlertGRPC, probeErr error) alerts.Snapshot {
+		gatherer := &alertGatherer{server: server, maxHostDataAge: time.Minute}
+		snapshot := alerts.Snapshot{Time: time.Now()}
+		if probeErr != nil {
+			snapshot.CoordinatorError = probeErr.Error()
+		}
+		gatherer.gatherDisks(&snapshot)
+		return snapshot
+	}
+
+	fresh := gather(&fakeAlertGRPC{disksAt: time.Now(), disks: disks}, nil)
+	if len(fresh.Disks) != 1 || fresh.Disks[0].UsedBytes != 80 || fresh.Disks[0].AvailableBytes != 15 || len(fresh.DataErrors) != 0 {
+		t.Fatalf("unexpected snapshot: %+v", fresh)
+	}
+	stale := gather(&fakeAlertGRPC{disksAt: time.Now().Add(-time.Hour), disks: disks}, nil)
+	if len(stale.Disks) != 0 || len(stale.DataErrors) != 1 || !stale.RuleSuppressed("host_disk_critical") {
+		t.Fatalf("stale data must not be used: %+v", stale)
+	}
+	outage := gather(&fakeAlertGRPC{disksAt: time.Now().Add(-time.Hour), disks: disks}, errProbe)
+	if len(outage.DataErrors) != 0 || !outage.RuleSuppressed("host_disk_high") {
+		t.Fatalf("no extra data error during an outage: %+v", outage)
+	}
+	if none := gather(&fakeAlertGRPC{}, nil); len(none.Disks) != 0 || len(none.DataErrors) != 0 {
+		t.Fatalf("no data yet is not an error: %+v", none)
+	}
+}
+
+func TestGatherQueuedSessions(t *testing.T) {
+	ptr := func(s string) *string { return &s }
+	start := time.Now().Add(-20 * time.Minute)
+	// No query was reported by the collector (GetGPQueries is empty).
+	server := &fakeAlertGRPC{sessions: []*gp.GpStatActivity{
+		{SessID: 7, Usename: "etl", Datname: "dw", WaitingReason: ptr("resgroup"), Rsgname: ptr("batch"), QueryStart: &start, Query: ptr("select secret")},
+		{SessID: 8, WaitingReason: ptr("lock"), QueryStart: &start},
+		{SessID: 9, WaitingReason: ptr("resqueue")},
+		{SessID: 10, QueryStart: &start},
+		{SessID: 11, WaitingReason: ptr("resqueue"), QueryStart: &start},
+	}}
+	snapshot, err := (&alertGatherer{server: server}).gather(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Queued) != 2 || snapshot.Queued[0].SessID != 7 || snapshot.Queued[0].ResourceGroup != "batch" || snapshot.Queued[1].Reason != "resqueue" {
+		t.Fatalf("unexpected queued sessions: %+v", snapshot.Queued)
+	}
+
+	server.sessionsErr = errors.New("cached value is stale")
+	if snapshot, err = (&alertGatherer{server: server}).gather(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Queued) != 0 || !snapshot.RuleSuppressed("query_queued_long") {
+		t.Fatalf("stale sessions must pause the rule: %+v", snapshot)
 	}
 }

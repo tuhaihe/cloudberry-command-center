@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -57,6 +56,13 @@ type Service struct {
 	dirty     bool
 	touched   bool
 	lastSaved time.Time
+
+	// now is the clock for notifications; tests replace it.
+	now       func() time.Time
+	clusterID string
+	// channels is set once by ConfigureNotifications, before Run.
+	channels []*channel
+	notify   notifyState
 }
 
 // persistedState is the alert state file. Pending timers are not persisted:
@@ -68,6 +74,9 @@ type persistedState struct {
 	History []Alert              `json:"history"`
 	Pending map[string]time.Time `json:"pending,omitempty"`
 	NextID  uint64               `json:"nextId"`
+	// The notification fields are absent in files of older versions: alerts
+	// from such a file count as unknown to every channel and stay silent.
+	notifyState
 }
 
 func NewService(cfg config.AlertsConfig, logger *zap.SugaredLogger) *Service {
@@ -81,7 +90,9 @@ func NewService(cfg config.AlertsConfig, logger *zap.SugaredLogger) *Service {
 		history:  make([]Alert, 0),
 		pending:  make(map[string]time.Time),
 		clearing: make(map[string]time.Time),
+		now:      time.Now,
 	}
+	s.notify.init()
 	if err := s.load(); err != nil {
 		s.logger.Warnf("alerts: could not load state file %s: %v", cfg.StateFile, err)
 	}
@@ -111,6 +122,8 @@ func (s *Service) load() error {
 	// state.Pending is dropped on purpose: a condition must be seen again
 	// for the full For duration after a restart.
 	s.nextID = state.NextID
+	s.notify = state.notifyState
+	s.notify.init()
 	return nil
 }
 
@@ -123,6 +136,8 @@ func (s *Service) saveLocked() error {
 		Active:  make([]Alert, 0, len(s.active)),
 		History: append([]Alert{}, s.history...),
 		NextID:  s.nextID,
+
+		notifyState: s.notify,
 	}
 	for _, alert := range s.active {
 		state.Active = append(state.Active, *alert)
@@ -175,21 +190,22 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 
 	for _, fingerprint := range ordered {
 		finding := byFingerprint[fingerprint]
+		if higher := higherFingerprint(fingerprint); higher != "" && s.active[higher] != nil {
+			// The alert of the stricter rule covers this one.
+			delete(s.pending, fingerprint)
+			continue
+		}
 		if existing, ok := s.active[fingerprint]; ok {
 			delete(s.clearing, fingerprint)
+			escalated := existing.Severity != "critical" && finding.Severity == "critical"
 			if existing.Severity != finding.Severity {
 				s.dirty = true
 			}
 			s.touched = true
-			existing.RuleName = ruleCatalog[finding.RuleID].Name
-			existing.Severity = finding.Severity
-			existing.Title = finding.Title
-			existing.Detail = finding.Detail
-			existing.Target = finding.Target
-			existing.Value = finding.Value
-			existing.Threshold = finding.Threshold
-			existing.Unit = finding.Unit
-			existing.LastSeenAt = now
+			existing.apply(finding, now)
+			if escalated {
+				s.notifyActiveLocked(existing, eventEscalated)
+			}
 			continue
 		}
 		since, pending := s.pending[fingerprint]
@@ -200,26 +216,22 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 		if !hasElapsed(since, now, finding.For) {
 			continue
 		}
+		if existing := s.active[lowerFingerprint(fingerprint)]; existing != nil {
+			// The condition got worse: the active alert moves to the stricter
+			// rule instead of resolving next to a new one. Whoever acknowledged
+			// the milder condition has not seen this one.
+			s.moveLocked(existing, finding, now)
+			existing.AcknowledgedAt, existing.AcknowledgedBy = nil, ""
+			s.notifyActiveLocked(existing, eventEscalated)
+			continue
+		}
 
 		s.nextID++
-		alert := &Alert{
-			ID:          fmt.Sprintf("alert-%06d", s.nextID),
-			RuleID:      finding.RuleID,
-			RuleName:    ruleCatalog[finding.RuleID].Name,
-			Severity:    finding.Severity,
-			Fingerprint: fingerprint,
-			Title:       finding.Title,
-			Detail:      finding.Detail,
-			Target:      finding.Target,
-			Value:       finding.Value,
-			Threshold:   finding.Threshold,
-			Unit:        finding.Unit,
-			StartedAt:   since,
-			FiredAt:     now,
-			LastSeenAt:  now,
-		}
+		alert := &Alert{ID: fmt.Sprintf("alert-%06d", s.nextID), StartedAt: since, FiredAt: now}
+		alert.apply(finding, now)
 		s.active[fingerprint] = alert
 		delete(s.pending, fingerprint)
+		s.notifyActiveLocked(alert, eventFired)
 		s.dirty = true
 	}
 
@@ -227,7 +239,7 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 		if _, present := byFingerprint[fingerprint]; present {
 			continue
 		}
-		if snapshot.RuleSuppressed(alert.RuleID) {
+		if snapshot.unknown(fingerprint, s.cfg, alert.LastSeenAt, now) {
 			continue
 		}
 		clearSince, clearing := s.clearing[fingerprint]
@@ -238,9 +250,16 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 		if !hasElapsed(clearSince, now, s.cfg.ResolveFor) {
 			continue
 		}
+		if lower, stillPresent := byFingerprint[lowerFingerprint(fingerprint)]; stillPresent {
+			// Better, but not over: back to the milder rule. A resolved
+			// notification would be wrong here.
+			s.moveLocked(alert, lower, now)
+			continue
+		}
 		resolvedAt := now
 		alert.ResolvedAt = &resolvedAt
 		s.history = append(s.history, *alert)
+		s.notifyResolvedLocked(alert)
 		delete(s.active, fingerprint)
 		delete(s.pending, fingerprint)
 		delete(s.clearing, fingerprint)
@@ -252,13 +271,42 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 		}
 	}
 	for fingerprint := range s.pending {
-		ruleID, _, _ := strings.Cut(fingerprint, ":")
-		if _, present := byFingerprint[fingerprint]; !present && !snapshot.RuleSuppressed(ruleID) {
+		if _, present := byFingerprint[fingerprint]; !present && !snapshot.unknown(fingerprint, s.cfg, time.Time{}, now) {
 			delete(s.pending, fingerprint)
 		}
 	}
+	s.queueRepeatsLocked()
 	s.trimHistoryLocked()
 	return s.maybeSaveLocked(now)
+}
+
+// apply copies the current state of the condition into the alert.
+func (a *Alert) apply(finding Finding, now time.Time) {
+	a.RuleID = finding.RuleID
+	a.RuleName = ruleCatalog[finding.RuleID].Name
+	a.Severity = finding.Severity
+	a.Fingerprint = finding.Fingerprint
+	a.Title = finding.Title
+	a.Detail = finding.Detail
+	a.QueryText = finding.QueryText
+	a.Target = finding.Target
+	a.Value = finding.Value
+	a.Threshold = finding.Threshold
+	a.Unit = finding.Unit
+	a.LastSeenAt = now
+}
+
+// moveLocked turns an active alert into the alert of a related rule. It keeps
+// its id and history.
+func (s *Service) moveLocked(alert *Alert, finding Finding, now time.Time) {
+	for _, fingerprint := range []string{alert.Fingerprint, finding.Fingerprint} {
+		delete(s.active, fingerprint)
+		delete(s.pending, fingerprint)
+		delete(s.clearing, fingerprint)
+	}
+	alert.apply(finding, now)
+	s.active[alert.Fingerprint] = alert
+	s.dirty = true
 }
 
 // maybeSaveLocked writes the state file when the alert lifecycle changed, or
@@ -285,13 +333,18 @@ func (s *Service) trimHistoryLocked() {
 	s.history = append([]Alert(nil), s.history[len(s.history)-s.cfg.HistoryLimit:]...)
 }
 
-// Run evaluates alerts until ctx is cancelled. Each cycle collects one
+// Run evaluates alerts and delivers notifications until ctx is cancelled; it
+// returns after all deliveries have stopped. Each cycle collects one
 // snapshot; data-source failures are carried in the snapshot so available
 // rules still run and another attempt follows at the next interval.
 func (s *Service) Run(ctx context.Context, gather func(context.Context) (Snapshot, error)) {
 	if !s.cfg.Enabled {
 		return
 	}
+	var delivery sync.WaitGroup
+	delivery.Go(func() { s.runDelivery(ctx) })
+	defer delivery.Wait()
+
 	interval := s.cfg.EvaluationInterval
 	if interval <= 0 {
 		interval = 15 * time.Second
@@ -362,6 +415,7 @@ func (s *Service) Snapshot() View {
 		History:                   history,
 		Rules:                     RuleViews(s.cfg),
 		Summary:                   summary,
+		Notifications:             s.channelStatusesLocked(),
 	}
 }
 
@@ -376,6 +430,7 @@ func (s *Service) Acknowledge(id, user string) (Alert, error) {
 			now := time.Now()
 			alert.AcknowledgedAt = &now
 			alert.AcknowledgedBy = user
+			s.dropRepeatsLocked(alert.ID)
 			if err := s.saveLocked(); err != nil {
 				return Alert{}, err
 			}

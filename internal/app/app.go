@@ -366,6 +366,11 @@ func NewApp(
 		sqlEditorService:    sqleditor.NewService(config.SQLEditor, config.CoordinatorConnection, baseApp.L()),
 		workloadRuleService: workload.NewRuleService(config.WorkloadRules, baseApp.L()),
 	}
+	if config.Role == "coordinator" && config.Alerts.Enabled {
+		if err = agentApp.alertService.ConfigureNotifications(config.ClusterID, os.LookupEnv); err != nil {
+			return nil, err
+		}
+	}
 	if config.Role == "segment" {
 		agentApp.SetQIServer = &grpc.SetQueryInfoServer{Logger: baseApp.L(), LogWorkAmount: config.SegmentLogWorkAmount, RQStorage: backgroundStorage.RQStorage, SessionsStorage: backgroundStorage.SessionStorage}
 		pb.RegisterSetQueryInfoServer(s, agentApp.SetQIServer)
@@ -749,6 +754,7 @@ func Run(ctx context.Context, configFile string) error {
 		agentApp.RunAlerts(ctxC)
 		agentApp.RunWorkloadRules(ctxC)
 		if err = coordinator.InitBG(ctxC, logger, coordinatorSentinel, cfg, backgroundStorage); err != nil {
+			agentApp.awaitOutageNotice(ctxC, agentApp.probeCoordinator)
 			logger.Fatal(err.Error())
 			return err
 		}

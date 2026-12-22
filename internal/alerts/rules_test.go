@@ -19,6 +19,7 @@ package alerts
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/apache/cloudberry-command-center/internal/config"
@@ -166,9 +167,81 @@ func TestSegmentPairRulesSkipMirrorlessCluster(t *testing.T) {
 	}
 }
 
-func TestQueryDetailKeepsUTF8Valid(t *testing.T) {
-	detail := queryDetail(QuerySample{QueryText: strings.Repeat("a", 119) + "数据库"})
-	if !utf8.ValidString(detail) || strings.Contains(detail, `\x`) {
-		t.Fatalf("detail is not clean UTF-8: %q", detail)
+func TestShortQueryTextKeepsUTF8Valid(t *testing.T) {
+	text := shortQueryText(strings.Repeat("a", 119) + "数据库")
+	if !utf8.ValidString(text) || text != strings.Repeat("a", 119)+"…" {
+		t.Fatalf("text is not clean UTF-8: %q", text)
+	}
+}
+
+func TestQueryTextStaysOutOfOtherFields(t *testing.T) {
+	const secret = "select 'card-4111'"
+	findings := EvaluateSnapshot(Snapshot{Queries: []QuerySample{{
+		SessID: 10, SSID: 42, CCNT: 1, User: "alice", Database: "sales", QueryText: secret,
+		DurationSeconds: 7200, SpillBytes: 20 << 30, Waiting: true, BlockedBySessID: 7, WaitSeconds: 601,
+	}}}, config.DefaultAlertsConfig())
+	if len(findings) != 3 {
+		t.Fatalf("findings = %d, want 3 query findings: %+v", len(findings), findings)
+	}
+	for _, finding := range findings {
+		if finding.QueryText != secret {
+			t.Errorf("%s: QueryText = %q", finding.RuleID, finding.QueryText)
+		}
+		for _, field := range []string{finding.Title, finding.Detail, finding.Target, finding.Fingerprint} {
+			if strings.Contains(field, "card-4111") {
+				t.Errorf("%s: SQL text leaked into %q", finding.RuleID, field)
+			}
+		}
+		if !strings.Contains(finding.Detail, "user=alice database=sales") {
+			t.Errorf("%s: detail must name user and database: %q", finding.RuleID, finding.Detail)
+		}
+	}
+}
+
+func TestConnectionsHigh(t *testing.T) {
+	cfg := config.DefaultAlertsConfig()
+	for _, tc := range []struct {
+		sample *ConnectionSample
+		want   int
+	}{
+		{nil, 0},
+		{&ConnectionSample{Clients: 79, MaxConnections: 110, Reserved: 10}, 0},
+		{&ConnectionSample{Clients: 80, MaxConnections: 110, Reserved: 10}, 1}, // 73% of max_connections
+		{&ConnectionSample{Clients: 5, MaxConnections: 3, Reserved: 3}, 0},
+	} {
+		findings := EvaluateSnapshot(Snapshot{Connections: tc.sample}, cfg)
+		if len(findings) != tc.want {
+			t.Fatalf("%+v: got %+v", tc.sample, findings)
+		}
+		if tc.want == 1 && (findings[0].RuleID != "connections_high" || findings[0].Value != 80 || findings[0].For != time.Minute) {
+			t.Fatalf("unexpected finding: %+v", findings[0])
+		}
+	}
+}
+
+func TestQueryQueuedLong(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	queued := func(session int64, waited time.Duration, reason string) QueuedSample {
+		return QueuedSample{SessID: session, User: "etl", Database: "dw", ResourceGroup: "batch", Reason: reason, QueryStart: now.Add(-waited), QueryText: "select secret"}
+	}
+	findings := EvaluateSnapshot(Snapshot{Time: now, Queued: []QueuedSample{
+		queued(1, 599*time.Second, "resgroup"),
+		queued(2, 600*time.Second, "resgroup"),
+		queued(2, 700*time.Second, "resgroup"),
+		queued(3, time.Hour, "resqueue"),
+	}}, config.DefaultAlertsConfig())
+	if len(findings) != 3 {
+		t.Fatalf("unexpected findings: %+v", findings)
+	}
+	if findings[0].Fingerprint == findings[1].Fingerprint {
+		t.Fatal("two queries of one session must be two alerts")
+	}
+	if !strings.Contains(findings[0].Title, "resource group") || !strings.Contains(findings[2].Title, "resource queue") {
+		t.Fatalf("unexpected titles: %+v", findings)
+	}
+	for _, finding := range findings {
+		if strings.Contains(finding.Title+finding.Detail+finding.Target+finding.Fingerprint, "secret") || finding.QueryText != "select secret" {
+			t.Fatalf("SQL text must stay in QueryText: %+v", finding)
+		}
 	}
 }

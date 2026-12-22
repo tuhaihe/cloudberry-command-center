@@ -118,19 +118,7 @@ func copyStrings(values []string) []string {
 }
 
 func alertRuleCounts(cfg config.AlertsConfig) (total int, enabled int) {
-	rules := []config.AlertRuleConfig{
-		cfg.SegmentDown,
-		cfg.MirrorNotInSync,
-		cfg.XIDAgeHigh,
-		cfg.ReplicationLag,
-		cfg.ClusterUnbalanced,
-		cfg.QueryLongRunning,
-		cfg.QuerySpillLarge,
-		cfg.BlockedSession,
-		cfg.HostCPUHigh,
-		cfg.HostMemoryHigh,
-	}
-	for _, rule := range rules {
+	for _, rule := range cfg.RulesByID() {
 		total++
 		if rule.Enabled {
 			enabled++

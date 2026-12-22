@@ -19,7 +19,14 @@
 import { useState } from "react";
 import { Alert, Button, Card, Modal, Space, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
-import { ackAlert, getAlerts, type AlertItem, type AlertRuleView } from "../api/client";
+import {
+  ackAlert,
+  getAlerts,
+  testNotification,
+  type AlertItem,
+  type AlertRuleView,
+  type NotificationChannelStatus,
+} from "../api/client";
 import { useApi } from "../hooks/useApi";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import ErrorAlert from "../components/ErrorAlert";
@@ -62,9 +69,24 @@ function Stat({ label, value, color }: { label: string; value: number; color?: s
 
 export default function AlertsPage() {
   const canOperate = useCan("operate");
+  const canAdmin = useCan("admin");
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getAlerts({ signal }), []);
   useLiveRefresh(refresh);
   const [acking, setAcking] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+
+  const sendTest = async (channel: string) => {
+    setTesting(channel);
+    try {
+      await testNotification(channel);
+      message.success(`Test notification sent to ${channel}`);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTesting(null);
+      refresh();
+    }
+  };
 
   const acknowledge = (alert: AlertItem) => {
     Modal.confirm({
@@ -102,6 +124,7 @@ export default function AlertsPage() {
         <div>
           <Text strong>{value}</Text>
           {record.detail && <div><Text type="secondary" style={{ fontSize: 12 }}>{record.detail}</Text></div>}
+          {record.queryText && <div><Text type="secondary" className="mono" style={{ fontSize: 12 }}>{record.queryText}</Text></div>}
         </div>
       ),
     },
@@ -211,9 +234,63 @@ export default function AlertsPage() {
     },
   ];
 
+  const channelColumns = [
+    { title: "Channel", dataIndex: "name", key: "name", width: 180 },
+    {
+      title: "Type",
+      dataIndex: "type",
+      key: "type",
+      width: 100,
+      render: (value: string) => <Tag>{value}</Tag>,
+    },
+    {
+      title: "Last success",
+      dataIndex: "lastSuccessAt",
+      key: "lastSuccessAt",
+      width: 180,
+      render: (value?: string) => <span className="mono" style={{ fontSize: 12 }}>{formatTime(value)}</span>,
+    },
+    {
+      title: "Last error",
+      dataIndex: "lastError",
+      key: "lastError",
+      render: (value: string | undefined, record: NotificationChannelStatus) => value ? (
+        <div>
+          <Text type="danger">{value}</Text>
+          <div><Text type="secondary" style={{ fontSize: 12 }}>{formatTime(record.lastErrorAt)}</Text></div>
+        </div>
+      ) : "—",
+    },
+    { title: "Pending", dataIndex: "pending", key: "pending", width: 90 },
+    {
+      title: <Tooltip title="Events given up on: expired after 24 hours, rejected by the receiver, or removed from a full queue">Dropped</Tooltip>,
+      dataIndex: "dropped",
+      key: "dropped",
+      width: 90,
+    },
+    {
+      title: "",
+      key: "test",
+      width: 120,
+      render: (_: unknown, record: NotificationChannelStatus) => (
+        <Tooltip title={canAdmin ? undefined : "Admin role required"}>
+          <Button
+            size="small"
+            disabled={!canAdmin || (testing !== null && testing !== record.name)}
+            loading={testing === record.name}
+            onClick={() => void sendTest(record.name)}
+          >
+            Send test
+          </Button>
+        </Tooltip>
+      ),
+    },
+  ];
+
   const active = data?.active ?? [];
   const history = data?.history ?? [];
   const rules = data?.rules ?? [];
+  const channels = data?.notifications ?? [];
 
   return (
     <div>
@@ -286,7 +363,7 @@ export default function AlertsPage() {
                     showIcon
                     style={{ marginBottom: 12 }}
                     message="Built-in rules are configured in the alerts section"
-                    description="Enable, disable, or tune thresholds and duration (for) in cloudberry-command-center.yaml, then restart. Alerts are evaluated in the background from segment health, active queries, and host metrics."
+                    description="Enable, disable, or tune thresholds and duration (for) in cloudberry-command-center.yaml, then restart. Alerts are evaluated in the background from the coordinator connection, segment health, sessions and queries, and host metrics."
                   />
                   <Table
                     size="small"
@@ -298,6 +375,22 @@ export default function AlertsPage() {
                     columns={rulesColumns}
                   />
                 </>
+              ),
+            },
+            {
+              key: "notifications",
+              label: `Notification channels (${channels.length})`,
+              children: (
+                <Table
+                  size="small"
+                  dataSource={channels}
+                  rowKey="name"
+                  loading={loading}
+                  pagination={false}
+                  scroll={{ x: 1000 }}
+                  locale={{ emptyText: "No channels. Add them under alerts.notifications in the configuration and restart." }}
+                  columns={channelColumns}
+                />
               ),
             },
           ]}

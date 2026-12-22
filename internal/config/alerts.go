@@ -52,25 +52,67 @@ type AlertsConfig struct {
 	// DataCollectionError fires when a data source used by alert evaluation
 	// fails. It has no threshold.
 	DataCollectionError AlertRuleConfig `config:"data_collection_error" yaml:"data_collection_error" json:"dataCollectionError"`
+	// QueryQueuedLong watches queries that wait for a resource group or queue.
+	QueryQueuedLong AlertRuleConfig `config:"query_queued_long" yaml:"query_queued_long" json:"queryQueuedLong"`
+	// ConnectionsHigh compares client sessions with the connection slots open to
+	// normal users.
+	ConnectionsHigh AlertRuleConfig `config:"connections_high" yaml:"connections_high" json:"connectionsHigh"`
+	// HostDiskHigh and HostDiskCritical watch the same filesystems. A
+	// filesystem has at most one alert, which rises from the first rule to the
+	// second.
+	HostDiskHigh     AlertRuleConfig `config:"host_disk_high" yaml:"host_disk_high" json:"hostDiskHigh"`
+	HostDiskCritical AlertRuleConfig `config:"host_disk_critical" yaml:"host_disk_critical" json:"hostDiskCritical"`
+	// CoordinatorUnreachable fires when a separate SELECT 1 gets no answer.
+	CoordinatorUnreachable AlertRuleConfig `config:"coordinator_unreachable" yaml:"coordinator_unreachable" json:"coordinatorUnreachable"`
+	// Notifications delivers alert events by webhook and email.
+	Notifications NotificationsConfig `config:"notifications" yaml:"notifications" json:"notifications"`
 }
 
 func DefaultAlertsConfig() AlertsConfig {
 	return AlertsConfig{
-		Enabled:             true,
-		EvaluationInterval:  15 * time.Second,
-		HistoryLimit:        500,
-		ResolveFor:          30 * time.Second,
-		SegmentDown:         AlertRuleConfig{Enabled: true, Severity: "critical"},
-		MirrorNotInSync:     AlertRuleConfig{Enabled: true, Severity: "warning"},
-		XIDAgeHigh:          AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 50},
-		ReplicationLag:      AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 60},
-		ClusterUnbalanced:   AlertRuleConfig{Enabled: true, Severity: "warning"},
-		QueryLongRunning:    AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 3600},
-		QuerySpillLarge:     AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 10 * 1024 * 1024 * 1024},
-		BlockedSession:      AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 300},
-		HostCPUHigh:         AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 90, For: time.Minute},
-		HostMemoryHigh:      AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 90, For: time.Minute},
-		DataCollectionError: AlertRuleConfig{Enabled: true, Severity: "warning", For: time.Minute},
+		Enabled:                true,
+		EvaluationInterval:     15 * time.Second,
+		HistoryLimit:           500,
+		ResolveFor:             30 * time.Second,
+		SegmentDown:            AlertRuleConfig{Enabled: true, Severity: "critical"},
+		MirrorNotInSync:        AlertRuleConfig{Enabled: true, Severity: "warning"},
+		XIDAgeHigh:             AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 50},
+		ReplicationLag:         AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 60},
+		ClusterUnbalanced:      AlertRuleConfig{Enabled: true, Severity: "warning"},
+		QueryLongRunning:       AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 3600},
+		QuerySpillLarge:        AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 10 * 1024 * 1024 * 1024},
+		BlockedSession:         AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 300},
+		HostCPUHigh:            AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 90, For: time.Minute},
+		HostMemoryHigh:         AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 90, For: time.Minute},
+		DataCollectionError:    AlertRuleConfig{Enabled: true, Severity: "warning", For: time.Minute},
+		QueryQueuedLong:        AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 600},
+		ConnectionsHigh:        AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 80, For: time.Minute},
+		HostDiskHigh:           AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 85, For: 5 * time.Minute},
+		HostDiskCritical:       AlertRuleConfig{Enabled: true, Severity: "critical", Threshold: 95, For: time.Minute},
+		CoordinatorUnreachable: AlertRuleConfig{Enabled: true, Severity: "critical", For: 30 * time.Second},
+		Notifications:          DefaultNotificationsConfig(),
+	}
+}
+
+// RulesByID returns the configuration of every built-in rule.
+func (cfg AlertsConfig) RulesByID() map[string]AlertRuleConfig {
+	return map[string]AlertRuleConfig{
+		"segment_down":            cfg.SegmentDown,
+		"mirror_not_in_sync":      cfg.MirrorNotInSync,
+		"xid_age_high":            cfg.XIDAgeHigh,
+		"replication_lag":         cfg.ReplicationLag,
+		"cluster_unbalanced":      cfg.ClusterUnbalanced,
+		"query_long_running":      cfg.QueryLongRunning,
+		"query_spill_large":       cfg.QuerySpillLarge,
+		"blocked_session":         cfg.BlockedSession,
+		"host_cpu_high":           cfg.HostCPUHigh,
+		"host_memory_high":        cfg.HostMemoryHigh,
+		"query_queued_long":       cfg.QueryQueuedLong,
+		"connections_high":        cfg.ConnectionsHigh,
+		"host_disk_high":          cfg.HostDiskHigh,
+		"host_disk_critical":      cfg.HostDiskCritical,
+		"data_collection_error":   cfg.DataCollectionError,
+		"coordinator_unreachable": cfg.CoordinatorUnreachable,
 	}
 }
 
@@ -84,19 +126,7 @@ func (cfg AlertsConfig) Validate() error {
 	if cfg.ResolveFor < 0 {
 		return fmt.Errorf("alerts.resolve_for must be >= 0")
 	}
-	for name, rule := range map[string]AlertRuleConfig{
-		"segment_down":          cfg.SegmentDown,
-		"mirror_not_in_sync":    cfg.MirrorNotInSync,
-		"xid_age_high":          cfg.XIDAgeHigh,
-		"replication_lag":       cfg.ReplicationLag,
-		"cluster_unbalanced":    cfg.ClusterUnbalanced,
-		"query_long_running":    cfg.QueryLongRunning,
-		"query_spill_large":     cfg.QuerySpillLarge,
-		"blocked_session":       cfg.BlockedSession,
-		"host_cpu_high":         cfg.HostCPUHigh,
-		"host_memory_high":      cfg.HostMemoryHigh,
-		"data_collection_error": cfg.DataCollectionError,
-	} {
+	for name, rule := range cfg.RulesByID() {
 		if rule.Severity != "warning" && rule.Severity != "critical" {
 			return fmt.Errorf("alerts.%s.severity must be warning or critical", name)
 		}

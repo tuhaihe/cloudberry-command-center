@@ -1090,12 +1090,25 @@ func (p *ProcfsStorage) getHostsRunningQueriesBetween(first, last *ProcfsStatTyp
 // skipped; callers can compare this list with GetHostsRunningQueries to show
 // missing hosts.
 func (p *ProcfsStorage) GetHostFilesystems() ([]*HostFilesystemInfo, error) {
-	_, last, err := p.get5Min()
-	if err != nil {
+	if _, _, err := p.get5Min(); err != nil {
 		return nil, fmt.Errorf("fail in get 5 min: %w", err)
 	}
-	if last == nil || len(last.hostStat) == 0 {
-		return make([]*HostFilesystemInfo, 0), nil
+	_, filesystems, err := p.GetHostFilesystemsAt()
+	return filesystems, err
+}
+
+// GetHostFilesystemsAt is GetHostFilesystems plus the time of the snapshot,
+// which is zero when there is none yet.
+func (p *ProcfsStorage) GetHostFilesystemsAt() (time.Time, []*HostFilesystemInfo, error) {
+	p.mx.RLock()
+	empty := len(p.procfsStat) == 0
+	p.mx.RUnlock()
+	if empty {
+		return time.Time{}, make([]*HostFilesystemInfo, 0), nil
+	}
+	_, last, err := p.get5Min()
+	if err != nil {
+		return time.Time{}, nil, fmt.Errorf("fail in get 5 min: %w", err)
 	}
 
 	hostnames := make([]string, 0, len(last.hostStat))
@@ -1117,7 +1130,7 @@ func (p *ProcfsStorage) GetHostFilesystems() ([]*HostFilesystemInfo, error) {
 			Filesystems: copied,
 		})
 	}
-	return result, nil
+	return last.statTime, result, nil
 }
 
 // GetHostMemoryInfo returns the latest host memory and swap totals reported

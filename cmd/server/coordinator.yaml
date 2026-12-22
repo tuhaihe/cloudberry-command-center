@@ -41,3 +41,28 @@ app:
     # pprof and Prometheus /metrics endpoint.
     addr: "[::1]:1433"
   app_name: cloudberry-command-center
+
+# Alert notifications (see "Alert notifications" in README.md). The *_env
+# settings name environment variables; never put the secrets in this file.
+# alerts:
+#   state_file: /var/lib/cloudberry-command-center/alerts_state.json
+#   notifications:
+#     ui_base_url: "https://cc.example.com"
+#     group_wait: 30s
+#     repeat_interval: 4h
+#     include_query_text: false
+#     channels:
+#       - name: oncall
+#         type: webhook
+#         min_severity: warning
+#         url_env: CC_ALERT_WEBHOOK_URL
+#         token_env: CC_ALERT_WEBHOOK_TOKEN
+#       - name: dba-mail
+#         type: email
+#         min_severity: critical
+#         smtp_addr: "smtp.example.com:587"
+#         tls: starttls
+#         username_env: CC_SMTP_USER
+#         password_env: CC_SMTP_PASSWORD
+#         from: "cc@example.com"
+#         to: ["dba@example.com"]

@@ -543,6 +543,15 @@ func describeActionTarget(action string, body []byte) string {
 		if json.Unmarshal(body, &request) == nil {
 			return "alert=" + request.ID
 		}
+	case "test-notification":
+		var request testNotificationRequest
+		if json.Unmarshal(body, &request) == nil {
+			// Anything else, such as a pasted address, stays out of the log.
+			if !config.ValidNotificationChannelName(request.Channel) {
+				return "channel=(invalid)"
+			}
+			return "channel=" + request.Channel
+		}
 	case "move-query-rsg":
 		var request moveQueryRSGRequest
 		if json.Unmarshal(body, &request) == nil {

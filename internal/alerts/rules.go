@@ -18,7 +18,9 @@ package alerts
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -32,6 +34,10 @@ type ruleMetadata struct {
 }
 
 var ruleCatalog = map[string]ruleMetadata{
+	"coordinator_unreachable": {
+		Name:        "Coordinator unreachable",
+		Description: "The coordinator does not accept a connection or does not answer SELECT 1 within 3 seconds. Rules that need the database are paused meanwhile.",
+	},
 	"segment_down": {
 		Name:        "Segment down",
 		Description: "A segment instance has status other than up in gp_segment_configuration.",
@@ -79,6 +85,26 @@ var ruleCatalog = map[string]ruleMetadata{
 		Description: "A host's latest memory usage is at or above the threshold percent.",
 		Unit:        "percent",
 	},
+	"query_queued_long": {
+		Name:        "Query queued for a long time",
+		Description: "A query has waited for its resource group or resource queue for the threshold seconds or longer.",
+		Unit:        "seconds",
+	},
+	"connections_high": {
+		Name:        "Connections near the limit",
+		Description: "Client sessions on the coordinator use the threshold percent or more of max_connections minus superuser_reserved_connections.",
+		Unit:        "percent",
+	},
+	"host_disk_high": {
+		Name:        "Host disk space low",
+		Description: "A filesystem on a host is filled to the threshold percent or more. One alert per host and mount point.",
+		Unit:        "percent",
+	},
+	"host_disk_critical": {
+		Name:        "Host disk almost full",
+		Description: "A filesystem on a host is filled to the threshold percent or more. Replaces the host_disk_high alert of the same filesystem.",
+		Unit:        "percent",
+	},
 	"data_collection_error": {
 		Name:        "Alert data collection failed",
 		Description: "A data source used by alert evaluation failed; other rules continue on the available sources.",
@@ -86,8 +112,10 @@ var ruleCatalog = map[string]ruleMetadata{
 }
 
 var ruleOrder = []string{
-	"segment_down", "mirror_not_in_sync", "xid_age_high", "replication_lag", "cluster_unbalanced", "query_long_running",
-	"query_spill_large", "blocked_session", "host_cpu_high", "host_memory_high", "data_collection_error",
+	"coordinator_unreachable", "segment_down", "mirror_not_in_sync", "xid_age_high", "replication_lag", "cluster_unbalanced", "query_long_running",
+	"query_spill_large", "blocked_session", "host_cpu_high", "host_memory_high",
+	"host_disk_high", "host_disk_critical", "connections_high",
+	"query_queued_long", "data_collection_error",
 }
 
 func ruleConfig(cfg config.AlertsConfig, id string) config.AlertRuleConfig {
@@ -114,6 +142,16 @@ func ruleConfig(cfg config.AlertsConfig, id string) config.AlertRuleConfig {
 		return cfg.HostMemoryHigh
 	case "data_collection_error":
 		return cfg.DataCollectionError
+	case "query_queued_long":
+		return cfg.QueryQueuedLong
+	case "connections_high":
+		return cfg.ConnectionsHigh
+	case "host_disk_high":
+		return cfg.HostDiskHigh
+	case "host_disk_critical":
+		return cfg.HostDiskCritical
+	case "coordinator_unreachable":
+		return cfg.CoordinatorUnreachable
 	}
 	return config.AlertRuleConfig{}
 }
@@ -139,6 +177,18 @@ func RuleViews(cfg config.AlertsConfig) []RuleView {
 
 func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 	findings := make([]Finding, 0)
+	if rule := cfg.CoordinatorUnreachable; rule.Enabled && snapshot.CoordinatorError != "" {
+		findings = append(findings, Finding{
+			RuleID:      "coordinator_unreachable",
+			Fingerprint: "coordinator_unreachable:",
+			Severity:    rule.Severity,
+			Title:       "Coordinator database is unreachable",
+			Detail:      snapshot.CoordinatorError,
+			Target:      "coordinator",
+			Value:       1,
+			For:         rule.For,
+		})
+	}
 	if rule := cfg.SegmentDown; rule.Enabled && !snapshot.RuleSuppressed("segment_down") {
 		for _, segment := range snapshot.Segments {
 			if segment.Status == "u" {
@@ -272,6 +322,7 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 				Severity:    rule.Severity,
 				Title:       fmt.Sprintf("Query %d/%d running for %s", query.SSID, query.CCNT, formatDuration(query.DurationSeconds)),
 				Detail:      queryDetail(query),
+				QueryText:   shortQueryText(query.QueryText),
 				Target:      fmt.Sprintf("ssid=%d ccnt=%d", query.SSID, query.CCNT),
 				Value:       query.DurationSeconds,
 				Threshold:   rule.Threshold,
@@ -292,6 +343,7 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 				Severity:    rule.Severity,
 				Title:       fmt.Sprintf("Query %d/%d spilled %s", query.SSID, query.CCNT, formatBytes(query.SpillBytes)),
 				Detail:      queryDetail(query),
+				QueryText:   shortQueryText(query.QueryText),
 				Target:      fmt.Sprintf("ssid=%d ccnt=%d", query.SSID, query.CCNT),
 				Value:       float64(query.SpillBytes),
 				Threshold:   rule.Threshold,
@@ -312,6 +364,7 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 				Severity:    rule.Severity,
 				Title:       fmt.Sprintf("Session %d blocked on lock for %s", query.SessID, formatDuration(query.WaitSeconds)),
 				Detail:      fmt.Sprintf("blocked by session %d; %s", query.BlockedBySessID, queryDetail(query)),
+				QueryText:   shortQueryText(query.QueryText),
 				Target:      fmt.Sprintf("session=%d blockedBy=%d", query.SessID, query.BlockedBySessID),
 				Value:       query.WaitSeconds,
 				Threshold:   rule.Threshold,
@@ -360,6 +413,59 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 			})
 		}
 	}
+	if rule := cfg.QueryQueuedLong; rule.Enabled && rule.Threshold > 0 {
+		for _, queued := range snapshot.Queued {
+			waited := snapshot.Time.Sub(queued.QueryStart).Seconds()
+			if waited < rule.Threshold {
+				continue
+			}
+			resource := "resource group"
+			if queued.Reason == "resqueue" {
+				resource = "resource queue"
+			}
+			detail := fmt.Sprintf("user=%s database=%s", queued.User, queued.Database)
+			if queued.ResourceGroup != "" {
+				detail += " resource_group=" + queued.ResourceGroup
+			}
+			findings = append(findings, Finding{
+				RuleID: "query_queued_long",
+				// The start time tells the queries of one session apart.
+				Fingerprint: fmt.Sprintf("query_queued_long:session=%d,start=%d", queued.SessID, queued.QueryStart.UnixMilli()),
+				Severity:    rule.Severity,
+				Title:       fmt.Sprintf("Session %d has waited %s for a %s", queued.SessID, formatDuration(waited), resource),
+				Detail:      detail,
+				QueryText:   shortQueryText(queued.QueryText),
+				Target:      fmt.Sprintf("session=%d", queued.SessID),
+				Value:       waited,
+				Threshold:   rule.Threshold,
+				Unit:        "seconds",
+				For:         rule.For,
+			})
+		}
+	}
+
+	if rule, usage := cfg.ConnectionsHigh, snapshot.Connections; rule.Enabled && rule.Threshold > 0 && usage != nil {
+		limit := usage.MaxConnections - usage.Reserved
+		if limit > 0 && float64(usage.Clients)/float64(limit)*100 >= rule.Threshold {
+			percent := float64(usage.Clients) / float64(limit) * 100
+			findings = append(findings, Finding{
+				RuleID:      "connections_high",
+				Fingerprint: "connections_high:",
+				Severity:    rule.Severity,
+				Title:       fmt.Sprintf("%.0f%% of the coordinator connections are in use", percent),
+				Detail:      fmt.Sprintf("%d client sessions, limit %d (max_connections %d minus %d reserved for superusers)", usage.Clients, limit, usage.MaxConnections, usage.Reserved),
+				Target:      "coordinator",
+				Value:       percent,
+				Threshold:   rule.Threshold,
+				Unit:        "percent",
+				For:         rule.For,
+			})
+		}
+	}
+	// The critical rule comes first so that Evaluate raises it before it looks
+	// at the lower rule of the same filesystem.
+	findings = append(findings, diskFindings(snapshot, "host_disk_critical", cfg.HostDiskCritical)...)
+	findings = append(findings, diskFindings(snapshot, "host_disk_high", cfg.HostDiskHigh)...)
 	if rule := cfg.DataCollectionError; rule.Enabled {
 		for _, dataErr := range snapshot.DataErrors {
 			findings = append(findings, Finding{
@@ -375,6 +481,95 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 		}
 	}
 	return findings
+}
+
+func diskFindings(snapshot Snapshot, ruleID string, rule config.AlertRuleConfig) []Finding {
+	if !rule.Enabled || rule.Threshold <= 0 || snapshot.RuleSuppressed(ruleID) {
+		return nil
+	}
+	var findings []Finding
+	for _, disk := range snapshot.Disks {
+		percent := disk.UsedPercent()
+		if percent < rule.Threshold {
+			continue
+		}
+		findings = append(findings, Finding{
+			RuleID:      ruleID,
+			Fingerprint: diskFingerprint(ruleID, disk.Hostname, disk.MountPoint),
+			Severity:    rule.Severity,
+			Title:       fmt.Sprintf("Host %s disk %s is %.1f%% full", disk.Hostname, disk.MountPoint, percent),
+			Detail:      fmt.Sprintf("used %s, available %s", formatBytes(int64(disk.UsedBytes)), formatBytes(int64(disk.AvailableBytes))),
+			Target:      fmt.Sprintf("host=%s mount=%s", disk.Hostname, disk.MountPoint),
+			Value:       percent,
+			Threshold:   rule.Threshold,
+			Unit:        "percent",
+			For:         rule.For,
+		})
+	}
+	return findings
+}
+
+func diskFingerprint(ruleID, hostname, mountPoint string) string {
+	return fmt.Sprintf("%s:host=%s,mount=%s", ruleID, hostname, mountPoint)
+}
+
+// lowerRules maps a rule to the milder rule for the same condition. Of the two,
+// at most one alert is active per object.
+var lowerRules = map[string]string{"host_disk_critical": "host_disk_high"}
+
+// lowerFingerprint returns the fingerprint of the milder rule's alert, or "".
+func lowerFingerprint(fingerprint string) string {
+	ruleID, object, _ := strings.Cut(fingerprint, ":")
+	if lower, ok := lowerRules[ruleID]; ok {
+		return lower + ":" + object
+	}
+	return ""
+}
+
+// higherFingerprint is the reverse of lowerFingerprint.
+func higherFingerprint(fingerprint string) string {
+	ruleID, object, _ := strings.Cut(fingerprint, ":")
+	for higher, lower := range lowerRules {
+		if lower == ruleID {
+			return higher + ":" + object
+		}
+	}
+	return ""
+}
+
+// missingMountGrace is how long a filesystem may be absent from the report of
+// its host before it counts as unmounted. The agent skips a filesystem that
+// does not answer, which is no sign of recovery.
+const missingMountGrace = 10 * time.Minute
+
+// unknown reports whether the snapshot cannot tell if the condition behind
+// fingerprint still holds, because the host sent no recent data. lastSeen is
+// when the condition was last seen.
+func (s Snapshot) unknown(fingerprint string, cfg config.AlertsConfig, lastSeen, now time.Time) bool {
+	ruleID, object, _ := strings.Cut(fingerprint, ":")
+	if s.RuleSuppressed(ruleID) {
+		return true
+	}
+	if (ruleID != "host_disk_high" && ruleID != "host_disk_critical") || !ruleConfig(cfg, ruleID).Enabled {
+		return false
+	}
+	hostname, mountPoint, _ := strings.Cut(strings.TrimPrefix(object, "host="), ",mount=")
+	reporting := false
+	for _, disk := range s.Disks {
+		if disk.Hostname != hostname {
+			continue
+		}
+		if disk.MountPoint == mountPoint {
+			return false
+		}
+		reporting = true
+	}
+	if reporting {
+		return now.Sub(lastSeen) < missingMountGrace
+	}
+	// The host does not report. Keep the alert unless the host left the cluster.
+	return len(s.Segments) == 0 ||
+		slices.ContainsFunc(s.Segments, func(segment SegmentSample) bool { return segment.Hostname == hostname })
 }
 
 // segmentPair is the acting primary and (optional) mirror of one content id.
@@ -447,17 +642,22 @@ func preferredPrimaryHost(pair segmentPair) string {
 	return pair.primary.Hostname
 }
 
+// queryDetail identifies the query's owner. The SQL text is kept apart in
+// Finding.QueryText.
 func queryDetail(query QuerySample) string {
-	text := query.QueryText
-	if len(text) > 120 {
-		// Cut on a character boundary so the detail stays valid UTF-8.
-		end := 120
-		for end > 0 && !utf8.RuneStart(text[end]) {
-			end--
-		}
-		text = text[:end] + "…"
+	return fmt.Sprintf("user=%s database=%s", query.User, query.Database)
+}
+
+func shortQueryText(text string) string {
+	if len(text) <= 120 {
+		return text
 	}
-	return fmt.Sprintf("user=%s database=%s text=%q", query.User, query.Database, text)
+	// Cut on a character boundary so the text stays valid UTF-8.
+	end := 120
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + "…"
 }
 
 func formatDuration(seconds float64) string {

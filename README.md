@@ -268,10 +268,11 @@ authentication is enabled for the CSV listener.
 
 The coordinator evaluates built-in alert rules in the background and keeps
 active alerts plus resolved history in `alerts.state_file` (in-memory history is
-kept when the path is empty). The **Alerts** page shows Active, History and Rules
-tabs; operators and admins can acknowledge an active alert. Every evaluation
-cycle reads segment health, active queries (duration and spill) and the latest
-host CPU/memory frame.
+kept when the path is empty). The **Alerts** page shows Active, History, Rules and
+Notification channels tabs; operators and admins can acknowledge an active alert. Every evaluation
+cycle checks the coordinator connection and reads segment health, sessions, active
+queries (duration and spill), connection use and the latest
+host CPU, memory and disk data.
 
 ```yaml
 alerts:
@@ -283,12 +284,25 @@ alerts:
   host_cpu_high:
     threshold: 90       # percent, 0-100
     for: 60s
+  host_disk_high:
+    threshold: 85       # percent used, as shown by df
+    for: 5m
+  host_disk_critical:
+    threshold: 95
+    for: 1m
+  connections_high:
+    threshold: 80       # percent of max_connections - superuser_reserved_connections
+    for: 1m
   query_long_running:
     threshold: 3600     # seconds
+  query_queued_long:
+    threshold: 600      # seconds waiting for a resource group or resource queue
   query_spill_large:
     threshold: 10737418240  # bytes (10 GiB)
   blocked_session:
     threshold: 300      # seconds
+  coordinator_unreachable:
+    for: 30s
   xid_age_high:
     threshold: 50       # percent of transaction ID (XID or MXID) wraparound limit
   replication_lag:
@@ -297,14 +311,41 @@ alerts:
 
 Every built-in rule accepts `enabled`, `severity` (`warning` or `critical`),
 `threshold`, and `for` (how long the condition must persist before firing).
-Rule IDs are `segment_down`, `mirror_not_in_sync`, `xid_age_high`,
+Rule IDs are `coordinator_unreachable`, `segment_down`, `mirror_not_in_sync`, `xid_age_high`,
 `replication_lag`, `cluster_unbalanced`, `query_long_running`, `query_spill_large`,
-`blocked_session`, `host_cpu_high`, `host_memory_high`, and `data_collection_error`. Defaults:
+`blocked_session`, `host_cpu_high`, `host_memory_high`,
+`host_disk_high`, `host_disk_critical`, `connections_high`,
+`query_queued_long`, and `data_collection_error`. Defaults:
 segment/mirror/unbalance rules are critical or warning without a numeric
 threshold; query long-running 3600s, spill 10 GiB, blocked 300s, transaction ID
 (XID or MXID) age 50% of the wraparound limit, replication lag 60s, host CPU/memory
 90% for 60s. Numeric thresholds `<= 0` skip that rule. XID/MXID ages are computed
 locally on the coordinator and every segment before taking the worst value.
+
+`coordinator_unreachable` (critical) opens its own connection in every evaluation
+cycle and runs `SELECT 1` with a 3 second limit. While it fails, the rules that need
+the database are paused: their active alerts neither resolve nor fire again.
+
+Command Center exits about 30 seconds after it loses the database. If a notification
+channel is configured, it first waits up to 2 minutes for the
+`coordinator_unreachable` alert to be sent; with the default settings this takes about
+one minute after the outage starts. No alert is sent when the database is already
+down at startup, so also monitor the Command Center process and its `/ping` endpoint
+from outside.
+
+`host_disk_high` (warning) and `host_disk_critical` (critical) raise one alert per
+host and mount point. A disk has at most one of the two: the alert moves to
+`host_disk_critical` when the disk fills up further and back when space is freed, and
+a resolved notification is sent only when the disk is below both thresholds. Percent
+used is used / (used + available), as in `df`. An alert stays active while its host
+sends no data. Only hosts with a primary segment or the coordinator are checked.
+
+`connections_high` (warning) counts client sessions on the coordinator, without
+background processes and WAL senders.
+
+`query_queued_long` (warning) covers queries that wait for a resource group or a
+resource queue. The wait is counted from the start of the query, and queries of
+superusers are included.
 
 If one alert data source fails (for example the XID or replication query), the
 remaining sources are still evaluated, the existing alerts for the unavailable
@@ -313,8 +354,91 @@ source are preserved, and a `data_collection_error` warning is raised (default
 `mirror_not_in_sync` and `cluster_unbalanced` raise one alert per content id, skip
 contents without a mirror, and `mirror_not_in_sync` is skipped for a content that
 already has a `segment_down` alert. Pending `for` timers are not kept across
-restarts. Notifications
-(webhook/email) are not implemented yet.
+restarts.
+
+#### Alert notifications
+
+Command Center can send alert events to webhooks and by email. An event is sent when
+an alert fires, when it rises from warning to critical, and when it resolves.
+
+```yaml
+alerts:
+  state_file: /var/lib/cloudberry-command-center/alerts_state.json
+  notifications:
+    ui_base_url: "https://cc.example.com"  # optional; used for links to the Alerts page
+    group_wait: 30s                        # events of one channel are collected this long
+    repeat_interval: 4h                    # reminder for unacknowledged critical alerts; 0 = off
+    include_query_text: false              # true adds the SQL text, which may hold business data
+    channels:
+      - name: oncall
+        type: webhook
+        min_severity: warning              # warning (default) or critical
+        rules: []                          # rule IDs; empty means all rules
+        send_resolved: true                # default true
+        url_env: CC_ALERT_WEBHOOK_URL
+        token_env: CC_ALERT_WEBHOOK_TOKEN  # optional; sent as "Authorization: Bearer <token>"
+        timeout: 10s                       # default 10s for webhook, 30s for email
+      - name: dba-mail
+        type: email
+        min_severity: critical
+        smtp_addr: "smtp.example.com:587"
+        tls: starttls                      # starttls (default), tls, or none
+        username_env: CC_SMTP_USER         # optional; set both or neither
+        password_env: CC_SMTP_PASSWORD
+        from: "cc@example.com"
+        to: ["dba@example.com"]
+```
+
+**Secrets.** The webhook URL, the token and the SMTP credentials are read only from
+the environment variables named by the `*_env` settings. The coordinator does not
+start when a named variable is missing. With `tls: none` credentials are not allowed,
+and with `tls: starttls` delivery fails when the server does not offer STARTTLS.
+
+**Delivery.** Events are saved in `alerts.state_file` together with the alert, so
+they survive a restart. Without `state_file` they are kept in memory only, and a
+warning is logged at startup. Delivery is at least once: a receiver may see the same
+event again and should drop an `eventId` it already knows.
+
+- The first critical event is sent at once. Other events wait up to `group_wait` and
+  are sent together, at most 100 per message.
+- A failed delivery is retried after 10 seconds, 30 seconds, 1 minute, 5 minutes, and
+  then every 15 minutes, for up to 24 hours. A new critical event shortens the wait
+  to 10 seconds.
+- HTTP 4xx responses, except 408 and 429, are not retried. Neither are SMTP 5xx
+  replies to the sender, recipients or message. Redirects are not followed.
+- An email is sent when the server accepts at least one recipient. Refused
+  recipients are reported in the channel status and are not retried.
+- Each channel holds up to 1000 waiting events. When it is full, the oldest resolved
+  events are dropped first, then the oldest warnings.
+- A new channel gets no events for alerts that were already active, except when such
+  an alert later becomes critical. The same is true after upgrading from a version
+  without notifications.
+
+The Alerts page shows the last success, the last error and the number of waiting
+events for each channel. Admins can send a test message from there.
+
+**Webhook format.** The body is JSON. To post to a chat tool that needs its own
+format, put a small adapter in between.
+
+```json
+{
+  "version": 1,
+  "clusterId": "prod",
+  "events": [{
+    "eventId": "alert-000123-lx2k9f3a:fired:1",
+    "type": "fired",
+    "alert": {
+      "id": "alert-000123", "ruleId": "host_cpu_high", "severity": "critical",
+      "title": "Host sdw3 CPU 97.0%", "detail": "threshold 90.00%", "target": "host=sdw3",
+      "value": 97, "threshold": 90, "unit": "percent", "firedAt": "2026-12-22T08:00:00Z"
+    },
+    "url": "https://cc.example.com/alerts"
+  }]
+}
+```
+
+`type` is `fired`, `escalated`, `resolved`, or `test`. A reminder is a `fired` event
+with `"repeat": true` and a new `eventId`. Resolved events have `resolvedAt`.
 
 ### SQL Editor
 

@@ -168,6 +168,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/action/terminate-sessions", s.withActionAudit("terminate-sessions", s.handleTerminateSessions))
 	mux.HandleFunc("/api/action/move-query-rsg", s.withActionAudit("move-query-rsg", s.handleMoveQueryToResourceGroup))
 	mux.HandleFunc("/api/alerts/ack", s.withActionAudit("ack-alert", s.handleAckAlert))
+	mux.HandleFunc("/api/alerts/test-notification", s.withActionAudit("test-notification", s.handleTestNotification))
 	mux.HandleFunc("/api/sql/meta", s.handleGetSQLMeta)
 	mux.HandleFunc("/api/sql/history", s.handleGetSQLHistory)
 	mux.HandleFunc("/api/sql/execute", s.handleSQLExecute)

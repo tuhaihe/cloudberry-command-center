@@ -32,35 +32,147 @@ func (app *AgentApp) RunAlerts(ctx context.Context) {
 	if app.alertService == nil || !app.Config.Alerts.Enabled {
 		return
 	}
-	go app.alertService.Run(ctx, func(evalCtx context.Context) (alerts.Snapshot, error) {
-		return gatherAlertSnapshot(evalCtx, app.getCoordinatorServer)
-	})
+	gatherer := &alertGatherer{server: app.getCoordinatorServer, maxHostDataAge: max(3*app.Config.ProcfsRefreshInterval, time.Minute)}
+	if app.Config.Alerts.CoordinatorUnreachable.Enabled {
+		gatherer.probe = app.probeCoordinator
+	}
+	go app.alertService.Run(ctx, gatherer.gather)
 }
 
-func gatherAlertSnapshot(ctx context.Context, grpcServer interface {
-	GetGPQueries(context.Context, *pbm.GetGPQueriesReq) (*pbm.GetGPSessionsResponse, error)
-	GetLatestMetricsFrame() (*storage.MetricsTrendFrame, error)
-}) (alerts.Snapshot, error) {
-	now := time.Now()
-	snapshot := alerts.Snapshot{
-		Time:        now,
-		Segments:    make([]alerts.SegmentSample, 0),
-		Queries:     make([]alerts.QuerySample, 0),
-		Hosts:       make([]alerts.HostSample, 0),
-		XIDAge:      make([]alerts.XIDAgeSample, 0),
-		Replication: make([]alerts.ReplicationSample, 0),
-	}
-	addDataError := func(source string, err error, ruleIDs ...string) {
-		snapshot.DataErrors = append(snapshot.DataErrors, alerts.DataError{
-			Source:  source,
-			Message: err.Error(),
-		})
-		snapshot.UnavailableRules = append(snapshot.UnavailableRules, ruleIDs...)
-	}
+func (app *AgentApp) probeCoordinator(ctx context.Context) error {
+	return gp.ProbeCoordinator(ctx, &app.Config.CoordinatorConnection)
+}
 
+// maxOutageNoticeWait caps awaitOutageNotice.
+const maxOutageNoticeWait = 2 * time.Minute
+
+// awaitOutageNotice delays the exit that follows a lost coordinator until the
+// coordinator_unreachable alert has been sent. Background collection gives up
+// about 30 seconds after the database goes away and the process then exits,
+// which is before the alert is due. It returns at once when the coordinator
+// answers or when there is nobody to notify.
+func (app *AgentApp) awaitOutageNotice(ctx context.Context, probe func(context.Context) error) {
+	cfg := app.Config.Alerts
+	if app.alertService == nil || !cfg.Enabled || !cfg.CoordinatorUnreachable.Enabled || !app.alertService.HasChannels() {
+		return
+	}
+	if probe(ctx) == nil {
+		return
+	}
+	// Two evaluations to see the outage and its duration, then one delivery.
+	limit := min(cfg.CoordinatorUnreachable.For+2*cfg.EvaluationInterval+30*time.Second, maxOutageNoticeWait)
+	app.L().Warnf("the coordinator is unreachable; waiting up to %s to send the alert before exiting", limit)
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	lastProbe := time.Now()
+	for !app.alertService.OutageReported() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+		if time.Since(lastProbe) >= 5*time.Second {
+			if probe(ctx) == nil {
+				return
+			}
+			lastProbe = time.Now()
+		}
+	}
+}
+
+// databaseRules need data read from the database. They are paused while the
+// coordinator is unreachable: their last results say nothing about now.
+// data_collection_error is included because the outage has its own alert.
+var databaseRules = []string{
+	"segment_down", "mirror_not_in_sync", "cluster_unbalanced", "xid_age_high", "replication_lag",
+	"query_long_running", "query_spill_large", "blocked_session", "query_queued_long",
+	"connections_high", "data_collection_error",
+}
+
+type alertDataServer interface {
+	GetGPQueries(context.Context, *pbm.GetGPQueriesReq) (*pbm.GetGPSessionsResponse, error)
+	ListStatActivity(context.Context) ([]*gp.GpStatActivity, error)
+	GetLatestMetricsFrame() (*storage.MetricsTrendFrame, error)
+	GetHostFilesystemsAt() (time.Time, []*storage.HostFilesystemInfo, error)
+}
+
+// alertGatherer collects the input of one alert evaluation.
+type alertGatherer struct {
+	server alertDataServer
+	// probe checks the coordinator; nil when coordinator_unreachable is off.
+	probe func(context.Context) error
+	// maxHostDataAge is the age after which host data says nothing about now.
+	maxHostDataAge time.Duration
+}
+
+func (g *alertGatherer) gather(ctx context.Context) (alerts.Snapshot, error) {
+	snapshot := alerts.Snapshot{Time: time.Now()}
+	if g.probe != nil {
+		if err := g.probe(ctx); err != nil {
+			snapshot.CoordinatorError = err.Error()
+		}
+	}
+	if snapshot.CoordinatorError == "" {
+		g.gatherDatabase(ctx, &snapshot)
+	} else {
+		snapshot.UnavailableRules = append(snapshot.UnavailableRules, databaseRules...)
+	}
+	g.gatherHosts(&snapshot)
+	return snapshot, nil
+}
+
+func addDataError(snapshot *alerts.Snapshot, source string, err error, ruleIDs ...string) {
+	snapshot.DataErrors = append(snapshot.DataErrors, alerts.DataError{Source: source, Message: err.Error()})
+	snapshot.UnavailableRules = append(snapshot.UnavailableRules, ruleIDs...)
+}
+
+// gatherHosts reads what the host agents reported; it needs no database.
+func (g *alertGatherer) gatherHosts(snapshot *alerts.Snapshot) {
+	latest, err := g.server.GetLatestMetricsFrame()
+	if err != nil {
+		addDataError(snapshot, "metrics_trend", fmt.Errorf("get latest metrics frame: %w", err),
+			"host_cpu_high", "host_memory_high")
+	} else if latest != nil {
+		for _, host := range latest.Hosts {
+			snapshot.Hosts = append(snapshot.Hosts, hostAlertSample(host))
+		}
+	}
+	g.gatherDisks(snapshot)
+}
+
+func (g *alertGatherer) gatherDisks(snapshot *alerts.Snapshot) {
+	collectedAt, hosts, err := g.server.GetHostFilesystemsAt()
+	if err == nil && !collectedAt.IsZero() {
+		if age := snapshot.Time.Sub(collectedAt); age > g.maxHostDataAge {
+			err = fmt.Errorf("the latest host data is %s old", age.Round(time.Second))
+		}
+	}
+	if err != nil {
+		if snapshot.CoordinatorError != "" {
+			// Collection stops with the database; the outage has its own alert.
+			snapshot.UnavailableRules = append(snapshot.UnavailableRules, "host_disk_high", "host_disk_critical")
+			return
+		}
+		addDataError(snapshot, "host_filesystems", fmt.Errorf("get host filesystems: %w", err), "host_disk_high", "host_disk_critical")
+		return
+	}
+	for _, host := range hosts {
+		for _, filesystem := range host.Filesystems {
+			snapshot.Disks = append(snapshot.Disks, alerts.DiskSample{
+				Hostname:       host.Hostname,
+				MountPoint:     filesystem.MountPoint,
+				UsedBytes:      filesystem.UsedBytes,
+				AvailableBytes: filesystem.AvailableBytes,
+			})
+		}
+	}
+}
+
+func (g *alertGatherer) gatherDatabase(ctx context.Context, snapshot *alerts.Snapshot) {
+	now := snapshot.Time
 	segmentConfig, err := gp.GetSegmentConfig(ctx, time.Minute)
 	if err != nil {
-		addDataError("segments", fmt.Errorf("get segment config: %w", err),
+		addDataError(snapshot, "segments", fmt.Errorf("get segment config: %w", err),
 			"segment_down", "mirror_not_in_sync", "cluster_unbalanced")
 	} else {
 		for _, segment := range segmentConfig {
@@ -81,12 +193,12 @@ func gatherAlertSnapshot(ctx context.Context, grpcServer interface {
 	queriesAvailable := true
 	pageToken := ""
 	for page := 0; page < 1000; page++ {
-		response, queryErr := grpcServer.GetGPQueries(ctx, &pbm.GetGPQueriesReq{
+		response, queryErr := g.server.GetGPQueries(ctx, &pbm.GetGPQueriesReq{
 			PageSize:  500,
 			PageToken: pageToken,
 		})
 		if queryErr != nil {
-			addDataError("queries", fmt.Errorf("get running queries: %w", queryErr),
+			addDataError(snapshot, "queries", fmt.Errorf("get running queries: %w", queryErr),
 				"query_long_running", "query_spill_large", "blocked_session")
 			queriesAvailable = false
 			break
@@ -122,7 +234,7 @@ func gatherAlertSnapshot(ctx context.Context, grpcServer interface {
 			break
 		}
 		if response.NextPageToken == pageToken {
-			addDataError("queries", fmt.Errorf("get running queries: pagination did not advance"),
+			addDataError(snapshot, "queries", fmt.Errorf("get running queries: pagination did not advance"),
 				"query_long_running", "query_spill_large", "blocked_session")
 			queriesAvailable = false
 			break
@@ -133,19 +245,27 @@ func gatherAlertSnapshot(ctx context.Context, grpcServer interface {
 		snapshot.Queries = querySamples
 	}
 
-	latest, err := grpcServer.GetLatestMetricsFrame()
-	if err != nil {
-		addDataError("metrics_trend", fmt.Errorf("get latest metrics frame: %w", err),
-			"host_cpu_high", "host_memory_high")
-	} else if latest != nil {
-		for _, host := range latest.Hosts {
-			snapshot.Hosts = append(snapshot.Hosts, hostAlertSample(host))
+	// Queued queries come from the session list: the collector may not have
+	// reported a query that still waits for its resource group.
+	sessions, sessionErr := g.server.ListStatActivity(ctx)
+	if sessionErr != nil {
+		addDataError(snapshot, "sessions", fmt.Errorf("get sessions: %w", sessionErr), "query_queued_long")
+	} else {
+		snapshot.Queued = queuedSamples(sessions)
+	}
+
+	usage, usageErr := gp.GetConnectionUsage(ctx)
+	if usageErr != nil {
+		addDataError(snapshot, "connections", fmt.Errorf("get connection usage: %w", usageErr), "connections_high")
+	} else {
+		snapshot.Connections = &alerts.ConnectionSample{
+			Clients: usage.Clients, MaxConnections: usage.MaxConnections, Reserved: usage.Reserved,
 		}
 	}
 
 	xidReport, xidErr := gp.GetClusterXIDAge(ctx, 30*time.Second)
 	if xidErr != nil {
-		addDataError("xid_age", fmt.Errorf("get cluster XID age: %w", xidErr), "xid_age_high")
+		addDataError(snapshot, "xid_age", fmt.Errorf("get cluster XID age: %w", xidErr), "xid_age_high")
 	} else {
 		for _, database := range xidReport.Databases {
 			snapshot.XIDAge = append(snapshot.XIDAge, alerts.XIDAgeSample{
@@ -161,7 +281,7 @@ func gatherAlertSnapshot(ctx context.Context, grpcServer interface {
 
 	replication, replErr := gp.GetClusterReplication(ctx, 10*time.Second)
 	if replErr != nil {
-		addDataError("replication", fmt.Errorf("get cluster replication: %w", replErr), "replication_lag")
+		addDataError(snapshot, "replication", fmt.Errorf("get cluster replication: %w", replErr), "replication_lag")
 	} else {
 		for _, stream := range replication.Streams {
 			lag := 0.0
@@ -183,7 +303,34 @@ func gatherAlertSnapshot(ctx context.Context, grpcServer interface {
 			})
 		}
 	}
-	return snapshot, nil
+}
+
+func queuedSamples(sessions []*gp.GpStatActivity) []alerts.QueuedSample {
+	var queued []alerts.QueuedSample
+	for _, session := range sessions {
+		if session == nil || session.WaitingReason == nil || session.QueryStart == nil {
+			continue
+		}
+		reason := *session.WaitingReason
+		if reason != "resgroup" && reason != "resqueue" {
+			continue
+		}
+		sample := alerts.QueuedSample{
+			SessID:     int64(session.SessID),
+			User:       session.Usename,
+			Database:   session.Datname,
+			Reason:     reason,
+			QueryStart: *session.QueryStart,
+		}
+		if session.Rsgname != nil {
+			sample.ResourceGroup = *session.Rsgname
+		}
+		if session.Query != nil {
+			sample.QueryText = *session.Query
+		}
+		queued = append(queued, sample)
+	}
+	return queued
 }
 
 func alertableQueryStatus(status pbc.QueryStatus) bool {

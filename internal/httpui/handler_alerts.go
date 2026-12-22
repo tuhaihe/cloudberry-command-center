@@ -28,6 +28,12 @@ type ackAlertRequest struct {
 	ID string `json:"id"`
 }
 
+// testNotificationRequest names a configured channel. It has no address field
+// on purpose: a caller must not choose where the server connects to.
+type testNotificationRequest struct {
+	Channel string `json:"channel"`
+}
+
 func (s *Server) SetAlertsService(service *alerts.Service) {
 	s.alerts = service
 }
@@ -83,4 +89,43 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, alert)
+}
+
+// handleTestNotification handles POST /api/alerts/test-notification. It sends a
+// test message to one configured channel and reports the result.
+func (s *Server) handleTestNotification(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	// withActionAudit lets operators through; this endpoint is for admins.
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	if s.alerts == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "alerts service is not initialized")
+		return
+	}
+	if !validateActionRequest(w, r) {
+		return
+	}
+	var request testNotificationRequest
+	if !decodeJSONBodyStrict(w, r, &request) {
+		return
+	}
+	if request.Channel == "" {
+		writeJSONError(w, http.StatusBadRequest, "channel is required")
+		return
+	}
+	err := s.alerts.TestNotification(r.Context(), request.Channel)
+	if errors.Is(err, alerts.ErrChannelNotFound) {
+		writeJSONError(w, http.StatusNotFound, "notification channel not found")
+		return
+	}
+	if err != nil {
+		// Delivery errors hold no address or secret, see alerts.DeliveryError.
+		writeJSONError(w, http.StatusBadGateway, "test notification failed: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

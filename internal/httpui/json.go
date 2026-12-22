@@ -68,12 +68,25 @@ const maxJSONBodyBytes = 1 << 20
 // decodeJSONBody decodes the request body into the given value.
 // Returns false and writes an error response if decoding fails.
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSON(w, r, v, false)
+}
+
+// decodeJSONBodyStrict is decodeJSONBody, but unknown fields are an error.
+func decodeJSONBodyStrict(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeJSON(w, r, v, true)
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any, strict bool) bool {
 	if r.Body == nil {
 		writeJSONError(w, http.StatusBadRequest, "request body is required")
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	if strict {
+		decoder.DisallowUnknownFields()
+	}
+	if err := decoder.Decode(v); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeJSONError(w, http.StatusRequestEntityTooLarge, "request body too large")

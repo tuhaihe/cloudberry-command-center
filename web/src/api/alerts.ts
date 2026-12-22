@@ -26,6 +26,8 @@ export interface AlertItem {
   fingerprint: string;
   title: string;
   detail: string;
+  /** Shortened SQL text; only present for query alerts. */
+  queryText?: string;
   target: string;
   value?: number;
   threshold?: number;
@@ -56,6 +58,17 @@ export interface AlertsSummary {
   acknowledged: number;
 }
 
+export interface NotificationChannelStatus {
+  name: string;
+  type: "webhook" | "email";
+  lastSuccessAt?: string;
+  /** Sanitized by the server: never holds an address or a secret. */
+  lastError?: string;
+  lastErrorAt?: string;
+  pending: number;
+  dropped: number;
+}
+
 export interface AlertsResponse {
   generatedAt: string;
   enabled: boolean;
@@ -65,6 +78,7 @@ export interface AlertsResponse {
   history: AlertItem[];
   rules: AlertRuleView[];
   summary: AlertsSummary;
+  notifications: NotificationChannelStatus[];
 }
 
 export function getAlerts(options: RequestOptions = {}) {
@@ -73,4 +87,9 @@ export function getAlerts(options: RequestOptions = {}) {
 
 export function ackAlert(id: string, options: RequestOptions = {}) {
   return post<AlertItem>("/api/alerts/ack", { id }, options);
+}
+
+/** Send a test message to a configured channel. Rejects when delivery fails. */
+export function testNotification(channel: string, options: RequestOptions = {}) {
+  return post<{ ok: boolean }>("/api/alerts/test-notification", { channel }, options);
 }

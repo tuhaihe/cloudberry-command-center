@@ -339,3 +339,36 @@ func TestDataCollectionErrorRespectsConfig(t *testing.T) {
 		t.Fatal("data_collection_error missing from RuleViews")
 	}
 }
+
+func TestCoordinatorOutageRaisesOneAlertAndKeepsOthers(t *testing.T) {
+	h := newHarness(t, notifyConfig(t, webhookChannel("a")), nil)
+	h.cfg.CoordinatorUnreachable = config.AlertRuleConfig{Enabled: true, Severity: "critical", For: 30 * time.Second}
+	h.evaluate(t, clusterState{segmentsDown: []int32{1}})
+	h.deliver()
+	h.fakes["a"].take()
+
+	for range 5 {
+		h.clock.Advance(15 * time.Second)
+		if err := h.Evaluate(Snapshot{
+			Time: h.clock.Now(), CoordinatorError: "connection refused",
+			UnavailableRules: []string{"segment_down", "data_collection_error"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.deliver()
+	if got := h.fakes["a"].take(); len(got) != 1 || len(got[0]) != 1 || got[0][0] != "fired coordinator_unreachable" {
+		t.Fatalf("expected only the outage alert, got %v", got)
+	}
+	if view := h.Snapshot(); len(view.Active) != 2 {
+		t.Fatalf("segment_down must stay active: %+v", view.Active)
+	}
+
+	h.clock.Advance(15 * time.Second)
+	h.evaluate(t, clusterState{segmentsDown: []int32{1}})
+	h.clock.Advance(time.Minute)
+	h.deliver()
+	if got := h.fakes["a"].take(); len(got) != 1 || len(got[0]) != 1 || got[0][0] != "resolved coordinator_unreachable" {
+		t.Fatalf("expected the outage to resolve, got %v", got)
+	}
+}

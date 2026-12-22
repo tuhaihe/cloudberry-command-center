@@ -617,6 +617,13 @@ func (bs *BackgroundStorage) SubscribeProcfsUpdates() (<-chan time.Time, func(),
 	return updates, cancel, nil
 }
 
+func (bs *BackgroundStorage) GetHostFilesystemsAt() (time.Time, []*storage.HostFilesystemInfo, error) {
+	if bs.procfsStorage == nil {
+		return time.Time{}, nil, fmt.Errorf("procfs storage is not initialized")
+	}
+	return bs.procfsStorage.GetHostFilesystemsAt()
+}
+
 func (bs *BackgroundStorage) GetHostFilesystems() ([]*storage.HostFilesystemInfo, error) {
 	if bs.procfsStorage == nil {
 		return nil, fmt.Errorf("procfs storage is nil")
@@ -708,6 +715,15 @@ func (bs *BackgroundStorage) GetGpPidProcInfo(filter storage.ProcInfoFilter) ([]
 		return nil, fmt.Errorf("procfs storage is nil")
 	}
 	return bs.procfsStorage.GetGpPidProcInfoRows(filter)
+}
+
+// ListStatActivity returns the latest pg_stat_activity rows of the
+// coordinator, or an error when they are too old.
+func (bs *BackgroundStorage) ListStatActivity(ctx context.Context) ([]*gp.GpStatActivity, error) {
+	if bs.statActivityLister == nil {
+		return nil, fmt.Errorf("session collection is not running")
+	}
+	return bs.statActivityLister.List(ctx)
 }
 
 func (bs *BackgroundStorage) TryRefreshSessionsFromGP(

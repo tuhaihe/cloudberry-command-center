@@ -871,8 +871,8 @@ key file paths.
     "alertsEnabled": true,
     "alertEvaluationSeconds": 15,
     "alertHistoryLimit": 500,
-    "alertRuleCount": 10,
-    "enabledAlertRuleCount": 10,
+    "alertRuleCount": 16,
+    "enabledAlertRuleCount": 16,
     "workloadRulesEnabled": true,
     "workloadRuleEvaluationSeconds": 15,
     "workloadRuleHistoryLimit": 200,
@@ -937,6 +937,14 @@ A history export has at most the newest 10000 rows. When more rows match, the re
 has the header `X-Truncated: true`, and JSON has `"truncated": true`. When an export
 fails after it has started, the server aborts the connection, so an incomplete download
 is reported as failed.
+
+### Alert Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/alerts` | Active alerts, history, rules and `notifications[]`, the state of each notification channel: `name`, `type`, `lastSuccessAt`, `lastError` and `lastErrorAt` (the last failure, cleared by a success; never holds an address or a secret), `pending` (events waiting) and `dropped` (events given up on). Query alerts carry the shortened SQL in `queryText`. |
+| `POST` | `/api/alerts/ack` | Acknowledge an active alert: `{"id": "alert-000123"}`. Requires operator or admin. |
+| `POST` | `/api/alerts/test-notification` | Send a test message: `{"channel": "oncall"}`. Requires admin and is audited. Only a configured channel name is accepted; other fields return HTTP 400. Returns `{"ok": true}`, HTTP 404 for an unknown channel, or HTTP 502 when delivery fails. |
 
 ### Action Endpoints
 
