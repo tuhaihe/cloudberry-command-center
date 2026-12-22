@@ -51,6 +51,13 @@ additional information as necessary (as much as you can provide):
 - Any known mitigations
 - (Optional) Suggested fix
 
+## Limiting What Users See
+
+By default every database role that can log in to the Web UI sees the SQL text of all
+users. Set `auth.default_role: self` where users should not see each other's SQL. See
+[Web UI authentication](README.md#web-ui-authentication), also for the interfaces that
+this setting does not cover, such as gRPC.
+
 ## Public Discussion
 
 For general security questions or discussions, please use the development

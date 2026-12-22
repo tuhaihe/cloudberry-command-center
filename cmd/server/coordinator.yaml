@@ -42,6 +42,12 @@ app:
     addr: "[::1]:1433"
   app_name: cloudberry-command-center
 
+# Who may see what in the Web UI (see "Web UI authentication" in README.md).
+# By default every database role that can log in sees the SQL of all users.
+# auth:
+#   default_role: self          # only the user's own queries and sessions
+#   basic_roles: [cc_viewers]   # members still see everything
+
 # Alert notifications (see "Alert notifications" in README.md). The *_env
 # settings name environment variables; never put the secrets in this file.
 # alerts:
