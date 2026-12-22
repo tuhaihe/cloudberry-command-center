@@ -47,6 +47,7 @@ func TestEvaluateSnapshotBuiltInRules(t *testing.T) {
 		Replication: []ReplicationSample{{Content: 2, PrimaryHost: "sdw3", MirrorHost: "sdw4",
 			State: "streaming", SyncState: "sync", LagSeconds: 90, HasLag: true}},
 	}
+	snapshot.Statements = snapshot.Queries
 	findings := EvaluateSnapshot(snapshot, cfg)
 	got := make(map[string]int)
 	for _, finding := range findings {
@@ -176,10 +177,11 @@ func TestShortQueryTextKeepsUTF8Valid(t *testing.T) {
 
 func TestQueryTextStaysOutOfOtherFields(t *testing.T) {
 	const secret = "select 'card-4111'"
-	findings := EvaluateSnapshot(Snapshot{Queries: []QuerySample{{
+	queries := []QuerySample{{
 		SessID: 10, SSID: 42, CCNT: 1, User: "alice", Database: "sales", QueryText: secret,
 		DurationSeconds: 7200, SpillBytes: 20 << 30, Waiting: true, BlockedBySessID: 7, WaitSeconds: 601,
-	}}}, config.DefaultAlertsConfig())
+	}}
+	findings := EvaluateSnapshot(Snapshot{Queries: queries, Statements: queries}, config.DefaultAlertsConfig())
 	if len(findings) != 3 {
 		t.Fatalf("findings = %d, want 3 query findings: %+v", len(findings), findings)
 	}
@@ -243,5 +245,29 @@ func TestQueryQueuedLong(t *testing.T) {
 		if strings.Contains(finding.Title+finding.Detail+finding.Target+finding.Fingerprint, "secret") || finding.QueryText != "select secret" {
 			t.Fatalf("SQL text must stay in QueryText: %+v", finding)
 		}
+	}
+}
+
+func TestLongQueryAlertKeepsItsIdentityWithoutCcnt(t *testing.T) {
+	query := QuerySample{SessID: 42, SSID: 42, CCNT: 3, Start: time.Unix(1700000000, 0), DurationSeconds: 7200}
+	evaluate := func(query QuerySample) Finding {
+		findings := EvaluateSnapshot(Snapshot{Statements: []QuerySample{query}}, config.DefaultAlertsConfig())
+		if len(findings) != 1 {
+			t.Fatalf("findings = %+v, want one", findings)
+		}
+		return findings[0]
+	}
+	before := evaluate(query)
+	query.CCNT = 0 // the collector's data is lost in a restart
+	after := evaluate(query)
+	if before.Fingerprint != after.Fingerprint {
+		t.Errorf("a restart changes the alert: %q, %q", before.Fingerprint, after.Fingerprint)
+	}
+	if before.Target != "ssid=42 ccnt=3" || after.Target != "session=42" {
+		t.Errorf("targets = %q, %q", before.Target, after.Target)
+	}
+	query.Start = query.Start.Add(time.Minute)
+	if next := evaluate(query); next.Fingerprint == after.Fingerprint {
+		t.Error("the next statement of the session needs its own alert")
 	}
 }

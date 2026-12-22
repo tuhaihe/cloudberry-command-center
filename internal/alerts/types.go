@@ -19,9 +19,15 @@ package alerts
 import "time"
 
 type Snapshot struct {
-	Time        time.Time
-	Segments    []SegmentSample
-	Queries     []QuerySample
+	Time     time.Time
+	Segments []SegmentSample
+	// Queries holds the queries the collector reported. Command Center keeps
+	// them in memory, so they are gone after a restart.
+	Queries []QuerySample
+	// Statements holds what the sessions run now, read from the database. It
+	// also has statements the collector does not report, such as one that
+	// waits for a lock before it starts.
+	Statements  []QuerySample
 	Hosts       []HostSample
 	XIDAge      []XIDAgeSample
 	Replication []ReplicationSample
@@ -66,9 +72,12 @@ type SegmentSample struct {
 }
 
 type QuerySample struct {
-	SessID          int64
-	SSID            int32
-	CCNT            int32
+	SessID int64
+	SSID   int32
+	// CCNT is 0 in a statement that the collector did not report.
+	CCNT int32
+	// Start identifies a statement within its session, also after a restart.
+	Start           time.Time
 	User            string
 	Database        string
 	QueryText       string

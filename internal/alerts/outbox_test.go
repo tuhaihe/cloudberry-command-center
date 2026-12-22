@@ -534,7 +534,7 @@ func TestMissingStateFileWarnsAtStartup(t *testing.T) {
 
 func TestQueryTextIsOmittedByDefault(t *testing.T) {
 	const sql = "select 'card-4111'"
-	query := Snapshot{Queries: []QuerySample{{SSID: 42, CCNT: 1, User: "alice", Database: "sales", QueryText: sql, DurationSeconds: 7200}}}
+	query := Snapshot{Statements: []QuerySample{{SSID: 42, CCNT: 1, User: "alice", Database: "sales", QueryText: sql, DurationSeconds: 7200}}}
 	for _, include := range []bool{false, true} {
 		cfg := notifyConfig(t, webhookChannel("a"))
 		cfg.QueryLongRunning.Enabled = true

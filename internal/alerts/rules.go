@@ -312,18 +312,24 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 	}
 
 	if rule := cfg.QueryLongRunning; rule.Enabled && rule.Threshold > 0 && !snapshot.RuleSuppressed("query_long_running") {
-		for _, query := range snapshot.Queries {
+		for _, query := range snapshot.Statements {
 			if query.DurationSeconds < rule.Threshold {
 				continue
 			}
+			title, target := fmt.Sprintf("Query %d/%d", query.SSID, query.CCNT), fmt.Sprintf("ssid=%d ccnt=%d", query.SSID, query.CCNT)
+			if query.CCNT == 0 {
+				title, target = fmt.Sprintf("Query of session %d", query.SessID), fmt.Sprintf("session=%d", query.SessID)
+			}
 			findings = append(findings, Finding{
-				RuleID:      "query_long_running",
-				Fingerprint: fmt.Sprintf("query_long_running:ssid=%d,ccnt=%d", query.SSID, query.CCNT),
+				RuleID: "query_long_running",
+				// Not the ccnt: it is unknown after a restart, and the alert must
+				// stay the same.
+				Fingerprint: fmt.Sprintf("query_long_running:session=%d,start=%d", query.SessID, query.Start.UnixMilli()),
 				Severity:    rule.Severity,
-				Title:       fmt.Sprintf("Query %d/%d running for %s", query.SSID, query.CCNT, formatDuration(query.DurationSeconds)),
+				Title:       title + " running for " + formatDuration(query.DurationSeconds),
 				Detail:      queryDetail(query),
 				QueryText:   shortQueryText(query.QueryText),
-				Target:      fmt.Sprintf("ssid=%d ccnt=%d", query.SSID, query.CCNT),
+				Target:      target,
 				Value:       query.DurationSeconds,
 				Threshold:   rule.Threshold,
 				Unit:        "seconds",
@@ -354,7 +360,7 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 	}
 
 	if rule := cfg.BlockedSession; rule.Enabled && rule.Threshold > 0 && !snapshot.RuleSuppressed("blocked_session") {
-		for _, query := range snapshot.Queries {
+		for _, query := range snapshot.Statements {
 			if !query.Waiting || query.BlockedBySessID == 0 || query.WaitSeconds < rule.Threshold {
 				continue
 			}

@@ -343,6 +343,12 @@ sends no data. Only hosts with a primary segment or the coordinator are checked.
 `connections_high` (warning) counts client sessions on the coordinator, without
 background processes and WAL senders.
 
+`query_long_running` and `blocked_session` read what the sessions of the database run
+now. They therefore include maintenance statements such as `VACUUM` and statements
+that wait for a lock before they start, and their alerts stay active when Command
+Center restarts. `query_spill_large` uses data that Command Center keeps in memory, so
+a restart resolves its alerts.
+
 `query_queued_long` (warning) covers queries that wait for a resource group or a
 resource queue. The wait is counted from the start of the query, and queries of
 superusers are included.

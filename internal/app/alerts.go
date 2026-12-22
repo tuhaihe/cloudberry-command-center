@@ -17,8 +17,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	pbm "github.com/apache/cloudberry-command-center/api/proto/agent_coordinator"
@@ -199,7 +201,7 @@ func (g *alertGatherer) gatherDatabase(ctx context.Context, snapshot *alerts.Sna
 		})
 		if queryErr != nil {
 			addDataError(snapshot, "queries", fmt.Errorf("get running queries: %w", queryErr),
-				"query_long_running", "query_spill_large", "blocked_session")
+				"query_spill_large")
 			queriesAvailable = false
 			break
 		}
@@ -212,6 +214,7 @@ func (g *alertGatherer) gatherDatabase(ctx context.Context, snapshot *alerts.Sna
 				SessID:          session.SessionKey.GetSessId(),
 				SSID:            session.RunningQuery.GetSsid(),
 				CCNT:            session.RunningQuery.GetCcnt(),
+				Start:           queryStart(session),
 				DurationSeconds: duration,
 				SpillBytes:      session.GetQueryMetrics().GetSpill().GetTotalBytes(),
 				Status:          session.RunningQueryStatus.String(),
@@ -235,7 +238,7 @@ func (g *alertGatherer) gatherDatabase(ctx context.Context, snapshot *alerts.Sna
 		}
 		if response.NextPageToken == pageToken {
 			addDataError(snapshot, "queries", fmt.Errorf("get running queries: pagination did not advance"),
-				"query_long_running", "query_spill_large", "blocked_session")
+				"query_spill_large")
 			queriesAvailable = false
 			break
 		}
@@ -245,13 +248,16 @@ func (g *alertGatherer) gatherDatabase(ctx context.Context, snapshot *alerts.Sna
 		snapshot.Queries = querySamples
 	}
 
-	// Queued queries come from the session list: the collector may not have
-	// reported a query that still waits for its resource group.
+	// These rules read the session list. The collector does not report a query
+	// that still waits for a lock or its resource group, and what it reported
+	// before a restart is lost.
 	sessions, sessionErr := g.server.ListStatActivity(ctx)
 	if sessionErr != nil {
-		addDataError(snapshot, "sessions", fmt.Errorf("get sessions: %w", sessionErr), "query_queued_long")
+		addDataError(snapshot, "sessions", fmt.Errorf("get sessions: %w", sessionErr),
+			"query_long_running", "blocked_session", "query_queued_long")
 	} else {
 		snapshot.Queued = queuedSamples(sessions)
+		snapshot.Statements = statementSamples(sessions, querySamples, now)
 	}
 
 	usage, usageErr := gp.GetConnectionUsage(ctx)
@@ -305,6 +311,77 @@ func (g *alertGatherer) gatherDatabase(ctx context.Context, snapshot *alerts.Sna
 	}
 }
 
+// statementSamples returns the statements that client sessions run now. The
+// collector's queries add the ccnt and the full SQL text where they match.
+func statementSamples(sessions []*gp.GpStatActivity, reported []alerts.QuerySample, now time.Time) []alerts.QuerySample {
+	bySession := make(map[int64][]alerts.QuerySample, len(reported))
+	for _, query := range reported {
+		bySession[int64(query.SSID)] = append(bySession[int64(query.SSID)], query)
+	}
+	// A session can own more backends than its dispatcher, such as a reader on
+	// the coordinator. The dispatcher is the oldest one.
+	dispatchers := make(map[int]*gp.GpStatActivity, len(sessions))
+	for _, session := range sessions {
+		if session == nil {
+			continue
+		}
+		if known, ok := dispatchers[session.SessID]; !ok || session.BackendStart != nil && known.BackendStart != nil && session.BackendStart.Before(*known.BackendStart) {
+			dispatchers[session.SessID] = session
+		}
+	}
+	var statements []alerts.QuerySample
+	for _, session := range sessions {
+		if session == nil || dispatchers[session.SessID] != session || session.SessID <= 0 || (session.BackendType != "" && session.BackendType != "client backend") {
+			continue
+		}
+		if session.State == nil && session.QueryStart == nil {
+			// The agent's role may not see what this session runs.
+			statements = append(statements, bySession[int64(session.SessID)]...)
+			continue
+		}
+		// On GP6 "idle" may also have a suffix, as in "idle in transaction".
+		if session.QueryStart == nil || session.State == nil || strings.HasPrefix(*session.State, "idle") || *session.State == "disabled" {
+			continue
+		}
+		statement := alerts.QuerySample{
+			SessID:          int64(session.SessID),
+			SSID:            int32(session.SessID),
+			User:            session.Usename,
+			Database:        session.Datname,
+			Start:           *session.QueryStart,
+			DurationSeconds: max(now.Sub(*session.QueryStart).Seconds(), 0),
+			Waiting:         session.Waiting != nil && *session.Waiting,
+		}
+		if session.Query != nil {
+			statement.QueryText = *session.Query
+		}
+		if statement.Waiting && session.BlockedBySessID != nil && *session.BlockedBySessID > 0 {
+			statement.BlockedBySessID = int64(*session.BlockedBySessID)
+			waitStart := session.QueryStart
+			if session.StateChange != nil {
+				waitStart = session.StateChange
+			}
+			statement.WaitSeconds = max(now.Sub(*waitStart).Seconds(), 0)
+		}
+		for _, query := range bySession[statement.SessID] {
+			// A finished query can still be listed, so take the newest match.
+			if query.CCNT > statement.CCNT && sameStatement(query.QueryText, *cmp.Or(session.Query, new(string))) {
+				statement.CCNT = query.CCNT
+				statement.QueryText = query.QueryText
+			}
+		}
+		statements = append(statements, statement)
+	}
+	return statements
+}
+
+// sameStatement compares the collector's text with the one of pg_stat_activity,
+// which the server cuts to track_activity_query_size.
+func sameStatement(reported, activity string) bool {
+	reported, activity = strings.TrimSpace(reported), strings.TrimSpace(activity)
+	return activity != "" && strings.HasPrefix(reported, strings.TrimSuffix(activity, ";"))
+}
+
 func queuedSamples(sessions []*gp.GpStatActivity) []alerts.QueuedSample {
 	var queued []alerts.QueuedSample
 	for _, session := range sessions {
@@ -344,13 +421,19 @@ func alertableQueryStatus(status pbc.QueryStatus) bool {
 	}
 }
 
-func queryDurationSeconds(session *pbc.SessionState, now time.Time) float64 {
-	var started time.Time
-	if info := session.SessionInfo; info != nil && info.QueryStart != nil && info.QueryStart.Seconds > 0 {
-		started = info.QueryStart.AsTime()
-	} else if info := session.RunningQueryInfo; info != nil && info.SubmitTime != nil && info.SubmitTime.Seconds > 0 {
-		started = info.SubmitTime.AsTime()
+// queryStart is zero when the start is unknown.
+func queryStart(session *pbc.SessionState) time.Time {
+	if start := session.GetSessionInfo().GetQueryStart(); start.GetSeconds() > 0 {
+		return start.AsTime()
 	}
+	if submit := session.GetRunningQueryInfo().GetSubmitTime(); submit.GetSeconds() > 0 {
+		return submit.AsTime()
+	}
+	return time.Time{}
+}
+
+func queryDurationSeconds(session *pbc.SessionState, now time.Time) float64 {
+	started := queryStart(session)
 	if started.IsZero() {
 		return 0
 	}
