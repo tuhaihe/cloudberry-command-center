@@ -88,33 +88,33 @@ func TestProbeCoordinator(t *testing.T) {
 	ready := append(pgMessage('R', "\x00\x00\x00\x00"), pgMessage('Z', "I")...)
 	healthy := startFakePostgres(t, ready)
 	hung := startFakePostgres(t, nil)
-	probe := func(timeout time.Duration, addrs ...string) (error, time.Duration) {
+	probe := func(timeout time.Duration, addrs ...string) (time.Duration, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		start := time.Now()
 		err := ProbeCoordinator(ctx, &config.PGConfig{Addrs: addrs, User: "cc", Password: "SECRET", DB: "postgres", SSLMode: "disable"})
-		return err, time.Since(start)
+		return time.Since(start), err
 	}
 
-	err, _ := probe(5*time.Second, healthy)
+	_, err := probe(5*time.Second, healthy)
 	assert.NoError(t, err)
 
 	// A hung first address does not hide a healthy second one.
-	err, took := probe(5*time.Second, hung, healthy)
+	took, err := probe(5*time.Second, hung, healthy)
 	assert.NoError(t, err)
 	assert.Less(t, took, 2*time.Second)
 
-	err, took = probe(200*time.Millisecond, hung)
+	took, err = probe(200*time.Millisecond, hung)
 	assert.Error(t, err)
 	assert.Less(t, took, 2*time.Second)
 
-	err, _ = probe(5*time.Second, startFakePostgres(t, pgError("57P03")))
+	_, err = probe(5*time.Second, startFakePostgres(t, pgError("57P03")))
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
 
-	err, _ = probe(5*time.Second, startFakePostgres(t, pgError("53300")))
+	_, err = probe(5*time.Second, startFakePostgres(t, pgError("53300")))
 	assert.NoError(t, err, "a server that is out of connections is up")
 
-	err, _ = probe(5 * time.Second)
+	_, err = probe(5 * time.Second)
 	assert.Error(t, err)
 }

@@ -74,7 +74,7 @@ func (s *Service) Export(ctx context.Context, p SearchParams, limit int) (*Expor
 	args = append(args, limit+1)
 
 	var countRows []countRow
-	if err := conn.Select(ctx, &countRows,
+	if err = conn.Select(ctx, &countRows,
 		fmt.Sprintf("SELECT count() AS total FROM (SELECT 1 FROM %s %s LIMIT ?)", table, where), args...); err != nil {
 		return nil, fmt.Errorf("count statements: %w", err)
 	}
