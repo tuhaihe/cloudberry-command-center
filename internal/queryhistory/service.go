@@ -111,8 +111,11 @@ type SearchParams struct {
 	MinDiskWriteBytes  *uint64
 	MinPlanCost        *float64
 	ShowSystem         bool
-	Page               int
-	PageSize           int
+	// Owner limits the result to one user, compared exactly. User is then
+	// ignored: it matches a part of the name.
+	Owner    string
+	Page     int
+	PageSize int
 }
 
 // QuerySummary is one row in the historical query list. QueryID and PlanID are
@@ -195,6 +198,8 @@ type DetailParams struct {
 	QueryID     string
 	PlanID      string
 	StatKind    string
+	// Owner limits the lookup to one user, as in SearchParams.
+	Owner string
 }
 
 type tableExistsRow struct {
@@ -336,7 +341,10 @@ func buildWhere(p SearchParams) (string, []any) {
 		clauses = append(clauses, "ifNull(start_time, collect_time) <= ?")
 		args = append(args, p.To)
 	}
-	if p.User != "" {
+	if p.Owner != "" {
+		clauses = append(clauses, "user_name = ?")
+		args = append(args, p.Owner)
+	} else if p.User != "" {
 		clauses = append(clauses, "positionCaseInsensitive(user_name, ?) > 0")
 		args = append(args, p.User)
 	}
@@ -465,12 +473,7 @@ func (s *Service) Detail(ctx context.Context, p DetailParams) (*QueryDetail, err
 		return nil, err
 	}
 
-	where := `WHERE sess_id = ? AND tm_id = ? AND ccnt = ? AND collect_time = ? AND toString(query_id) = ? AND toString(plan_id) = ?`
-	args := []any{p.SessID, p.TmID, p.Ccnt, p.CollectTime, p.QueryID, p.PlanID}
-	if p.StatKind != "" {
-		where += " AND ifNull(stat_kind, '') = ?"
-		args = append(args, p.StatKind)
-	}
+	where, args := buildDetailWhere(p)
 	query := fmt.Sprintf("SELECT %s, %s FROM %s %s LIMIT 1", summarySelectColumns, detailSelectColumns, table, where)
 	rows := make([]QueryDetail, 0, 1)
 	if err := conn.Select(ctx, &rows, query, args...); err != nil {
@@ -480,4 +483,18 @@ func (s *Service) Detail(ctx context.Context, p DetailParams) (*QueryDetail, err
 		return nil, ErrNotFound
 	}
 	return &rows[0], nil
+}
+
+func buildDetailWhere(p DetailParams) (string, []any) {
+	where := `WHERE sess_id = ? AND tm_id = ? AND ccnt = ? AND collect_time = ? AND toString(query_id) = ? AND toString(plan_id) = ?`
+	args := []any{p.SessID, p.TmID, p.Ccnt, p.CollectTime, p.QueryID, p.PlanID}
+	if p.StatKind != "" {
+		where += " AND ifNull(stat_kind, '') = ?"
+		args = append(args, p.StatKind)
+	}
+	if p.Owner != "" {
+		where += " AND user_name = ?"
+		args = append(args, p.Owner)
+	}
+	return where, args
 }

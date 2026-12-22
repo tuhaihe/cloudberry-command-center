@@ -18,6 +18,7 @@ package queryhistory
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,4 +130,20 @@ func TestNormalizeSearchParams(t *testing.T) {
 	assert.True(t, p.From.IsZero(), "an explicit bound turns off the default window")
 	assert.Equal(t, to, p.To)
 	assert.Equal(t, defaultPageSize, p.PageSize)
+}
+
+func TestOwnerIsExactAndReplacesTheUserFilter(t *testing.T) {
+	where, args := buildWhere(SearchParams{Owner: "Bob", User: "ali", ShowSystem: true})
+	assert.Equal(t, "WHERE user_name = ?", where)
+	assert.Equal(t, []any{"Bob"}, args)
+
+	params := DetailParams{SessID: 1, StatKind: "x"}
+	where, args = buildDetailWhere(params)
+	assert.NotContains(t, where, "user_name")
+	assert.Len(t, args, 7)
+	params.Owner = "Bob"
+	where, args = buildDetailWhere(params)
+	assert.Contains(t, where, " AND user_name = ?")
+	assert.Equal(t, "Bob", args[7])
+	assert.Equal(t, len(args), strings.Count(where, "?"))
 }
