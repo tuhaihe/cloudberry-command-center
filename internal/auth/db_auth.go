@@ -55,12 +55,14 @@ func AuthenticateDatabase(ctx context.Context, pg config.PGConfig, authConfig co
 		return nil, fmt.Errorf("read database role: %w", err)
 	}
 
-	role := RoleBasic
-	if isSuper || databaseRoleMember(ctx, conn, authConfig.AdminRoles) {
-		role = RoleAdmin
-	} else if databaseRoleMember(ctx, conn, authConfig.OperatorRoles) {
-		role = RoleOperator
-	}
+	// A membership that cannot be read counts as none, so an error never gives
+	// more rights.
+	role, _ := effectiveRole(roleMembership{
+		superuser: isSuper,
+		admin:     databaseRoleMember(ctx, conn, authConfig.AdminRoles),
+		operator:  databaseRoleMember(ctx, conn, authConfig.OperatorRoles),
+		basic:     databaseRoleMember(ctx, conn, authConfig.BasicRoles),
+	}, authConfig.DefaultRole)
 	return &Identity{Username: username, Role: role}, nil
 }
 
@@ -103,7 +105,8 @@ func LookupDatabaseRole(ctx context.Context, pg config.PGConfig, authConfig conf
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	var canLogin, expired, superuser, adminMember, operatorMember bool
+	var canLogin, expired bool
+	var member roleMembership
 	err = conn.QueryRow(ctx, `
 SELECT r.rolcanlogin,
        COALESCE(r.rolvaliduntil < now(), false),
@@ -117,10 +120,15 @@ SELECT r.rolcanlogin,
           SELECT 1 FROM pg_roles o
           WHERE o.rolname = ANY($3::text[])
             AND (o.rolname = r.rolname OR pg_has_role(r.oid, o.oid, 'member'))
+       ),
+       EXISTS (
+          SELECT 1 FROM pg_roles b
+          WHERE b.rolname = ANY($4::text[])
+            AND (b.rolname = r.rolname OR pg_has_role(r.oid, b.oid, 'member'))
        )
 FROM pg_roles r
-WHERE r.rolname = $1`, username, authConfig.AdminRoles, authConfig.OperatorRoles).
-		Scan(&canLogin, &expired, &superuser, &adminMember, &operatorMember)
+WHERE r.rolname = $1`, username, authConfig.AdminRoles, authConfig.OperatorRoles, authConfig.BasicRoles).
+		Scan(&canLogin, &expired, &member.superuser, &member.admin, &member.operator, &member.basic)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RoleState{}, ErrRoleRevoked
 	}
@@ -131,7 +139,7 @@ WHERE r.rolname = $1`, username, authConfig.AdminRoles, authConfig.OperatorRoles
 		return RoleState{}, ErrRoleRevoked
 	}
 	state := RoleState{}
-	state.Role, _ = effectiveRole(superuser, adminMember, operatorMember)
+	state.Role, _ = effectiveRole(member, authConfig.DefaultRole)
 
 	// pg_authid is readable only by superusers. A permission error here is
 	// expected for an unprivileged service account and only disables

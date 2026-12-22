@@ -38,7 +38,7 @@ type DatabaseRole struct {
 }
 
 // ListDatabaseRoles returns non-system PostgreSQL roles and the UI permission
-// that each role would receive after the configured admin/operator mapping.
+// that each role would receive with the configured role lists.
 func ListDatabaseRoles(ctx context.Context, pg config.PGConfig, authConfig config.AuthConfig) ([]DatabaseRole, error) {
 	conn, err := ConnectCoordinator(ctx, pg, nil)
 	if err != nil {
@@ -58,6 +58,11 @@ SELECT r.rolname, r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.r
           WHERE o.rolname = ANY($2::text[])
             AND (o.rolname = r.rolname OR pg_has_role(r.oid, o.oid, 'member'))
        ) AS operator_member,
+       EXISTS (
+          SELECT 1 FROM pg_roles b
+          WHERE b.rolname = ANY($3::text[])
+            AND (b.rolname = r.rolname OR pg_has_role(r.oid, b.oid, 'member'))
+       ) AS basic_member,
        COALESCE((
           SELECT array_agg(m.rolname::text ORDER BY m.rolname::text)
           FROM pg_auth_members am
@@ -66,7 +71,7 @@ SELECT r.rolname, r.rolcanlogin, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.r
        ), '{}'::text[]) AS member_of
 FROM pg_roles r
 WHERE r.rolname !~ '^pg_'
-ORDER BY r.rolcanlogin DESC, r.rolname`, authConfig.AdminRoles, authConfig.OperatorRoles)
+ORDER BY r.rolcanlogin DESC, r.rolname`, authConfig.AdminRoles, authConfig.OperatorRoles, authConfig.BasicRoles)
 	if err != nil {
 		return nil, fmt.Errorf("query database roles: %w", err)
 	}
@@ -75,14 +80,15 @@ ORDER BY r.rolcanlogin DESC, r.rolname`, authConfig.AdminRoles, authConfig.Opera
 	roles := make([]DatabaseRole, 0)
 	for rows.Next() {
 		var role DatabaseRole
-		var adminMember, operatorMember bool
+		var member roleMembership
 		if err := rows.Scan(
 			&role.Name, &role.CanLogin, &role.Superuser, &role.CreateDB, &role.CreateRole,
-			&role.Inherit, &role.ValidUntil, &adminMember, &operatorMember, &role.MemberOf,
+			&role.Inherit, &role.ValidUntil, &member.admin, &member.operator, &member.basic, &role.MemberOf,
 		); err != nil {
 			return nil, fmt.Errorf("scan database role: %w", err)
 		}
-		role.EffectiveRole, role.RoleSource = effectiveRole(role.Superuser, adminMember, operatorMember)
+		member.superuser = role.Superuser
+		role.EffectiveRole, role.RoleSource = effectiveRole(member, authConfig.DefaultRole)
 		roles = append(roles, role)
 	}
 	if err := rows.Err(); err != nil {
@@ -91,15 +97,26 @@ ORDER BY r.rolcanlogin DESC, r.rolname`, authConfig.AdminRoles, authConfig.Opera
 	return roles, nil
 }
 
-func effectiveRole(superuser, adminMember, operatorMember bool) (Role, string) {
-	if superuser {
+// roleMembership says in which of the configured lists a database role is,
+// directly or as a member.
+type roleMembership struct {
+	superuser, admin, operator, basic bool
+}
+
+// effectiveRole returns the UI role and the setting it comes from.
+func effectiveRole(member roleMembership, defaultRole string) (Role, string) {
+	switch {
+	case member.superuser:
 		return RoleAdmin, "superuser"
-	}
-	if adminMember {
+	case member.admin:
 		return RoleAdmin, "admin_roles"
-	}
-	if operatorMember {
+	case member.operator:
 		return RoleOperator, "operator_roles"
+	case defaultRole != config.DefaultRoleSelf:
+		return RoleBasic, "basic"
+	case member.basic:
+		return RoleBasic, "basic_roles"
+	default:
+		return RoleSelf, "default_role"
 	}
-	return RoleBasic, "basic"
 }

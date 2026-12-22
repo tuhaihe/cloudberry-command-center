@@ -28,6 +28,8 @@ type rolesResponse struct {
 	Roles         []authn.DatabaseRole `json:"roles"`
 	AdminRoles    []string             `json:"adminRoles"`
 	OperatorRoles []string             `json:"operatorRoles"`
+	DefaultRole   string               `json:"defaultRole"`
+	BasicRoles    []string             `json:"basicRoles"`
 }
 
 func (s *Server) handleGetRoles(w http.ResponseWriter, r *http.Request) {
@@ -47,5 +49,7 @@ func (s *Server) handleGetRoles(w http.ResponseWriter, r *http.Request) {
 		Roles:         roles,
 		AdminRoles:    s.authConfig.AdminRoles,
 		OperatorRoles: s.authConfig.OperatorRoles,
+		DefaultRole:   s.authConfig.DefaultRole,
+		BasicRoles:    s.authConfig.BasicRoles,
 	})
 }

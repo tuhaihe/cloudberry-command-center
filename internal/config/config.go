@@ -427,6 +427,9 @@ func (cfg *Config) Validate() error {
 			return fmt.Errorf("grpc_tls.cert_file, grpc_tls.key_file and grpc_tls.ca_file are required when grpc_tls.enabled")
 		}
 	}
+	if err := cfg.Auth.normalizeDefaultRole(); err != nil {
+		return err
+	}
 	if cfg.Auth.Enabled {
 		if cfg.Auth.SessionTTL <= 0 {
 			return fmt.Errorf("auth.session_ttl must be > 0, got %v", cfg.Auth.SessionTTL)

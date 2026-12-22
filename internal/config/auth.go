@@ -33,6 +33,12 @@ const (
 // is re-checked when auth.session_revalidate_interval is not set.
 const DefaultSessionRevalidateInterval = 5 * time.Minute
 
+// Values of auth.default_role. They are also the names of the UI roles.
+const (
+	DefaultRoleBasic = "basic"
+	DefaultRoleSelf  = "self"
+)
+
 // AuthConfig controls the first authentication/authorization slice. Users log
 // in with a Cloudberry database role; role membership maps to UI permissions.
 type AuthConfig struct {
@@ -50,8 +56,13 @@ type AuthConfig struct {
 	SessionRevalidateInterval time.Duration `config:"session_revalidate_interval" yaml:"session_revalidate_interval" json:"sessionRevalidateInterval"`
 	AdminRoles                []string      `config:"admin_roles" yaml:"admin_roles" json:"adminRoles"`
 	OperatorRoles             []string      `config:"operator_roles" yaml:"operator_roles" json:"operatorRoles"`
-	AuditLogFile              string        `config:"audit_log_file" yaml:"audit_log_file" json:"-"`
-	AuditLogLimit             int           `config:"audit_log_limit" yaml:"audit_log_limit" json:"auditLogLimit"`
+	// DefaultRole is the UI role of a database role that is in none of the
+	// lists: "basic" or "self". BasicRoles is only for "self": its members are
+	// still "basic".
+	DefaultRole   string   `config:"default_role" yaml:"default_role" json:"defaultRole"`
+	BasicRoles    []string `config:"basic_roles" yaml:"basic_roles" json:"basicRoles"`
+	AuditLogFile  string   `config:"audit_log_file" yaml:"audit_log_file" json:"-"`
+	AuditLogLimit int      `config:"audit_log_limit" yaml:"audit_log_limit" json:"auditLogLimit"`
 }
 
 func DefaultAuthConfig() AuthConfig {
@@ -63,8 +74,26 @@ func DefaultAuthConfig() AuthConfig {
 		SessionRevalidateInterval: DefaultSessionRevalidateInterval,
 		AdminRoles:                []string{"gpadmin"},
 		OperatorRoles:             nil,
+		DefaultRole:               DefaultRoleBasic,
 		AuditLogLimit:             1000,
 	}
+}
+
+// normalizeDefaultRole checks default_role. "self" without authentication is an
+// error: everyone would have full access while the configuration says otherwise.
+func (c *AuthConfig) normalizeDefaultRole() error {
+	switch role := strings.ToLower(strings.TrimSpace(c.DefaultRole)); role {
+	case "", DefaultRoleBasic:
+		c.DefaultRole = DefaultRoleBasic
+	case DefaultRoleSelf:
+		if !c.Enabled {
+			return fmt.Errorf("auth.default_role: self needs auth.enabled: true")
+		}
+		c.DefaultRole = DefaultRoleSelf
+	default:
+		return fmt.Errorf("auth.default_role must be basic or self, got %q", c.DefaultRole)
+	}
+	return nil
 }
 
 // NormalizeCookieSecure returns the canonical cookie_secure mode. An empty

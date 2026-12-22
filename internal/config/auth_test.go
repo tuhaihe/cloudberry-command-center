@@ -17,6 +17,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,4 +33,36 @@ func TestNormalizeCookieSecure(t *testing.T) {
 	}
 	_, err := NormalizeCookieSecure("sometimes")
 	assert.Error(t, err)
+}
+
+func TestDefaultRole(t *testing.T) {
+	for input, want := range map[string]string{"": "basic", "basic": "basic", "Self": "self"} {
+		cfg := AuthConfig{Enabled: true, DefaultRole: input + " "}
+		require.NoError(t, cfg.normalizeDefaultRole())
+		assert.Equal(t, want, cfg.DefaultRole)
+	}
+	for _, role := range []string{"operator", "admin", "none"} {
+		cfg := AuthConfig{Enabled: true, DefaultRole: role}
+		assert.ErrorContains(t, cfg.normalizeDefaultRole(), "auth.default_role must be basic or self")
+	}
+	assert.Equal(t, "basic", DefaultAuthConfig().DefaultRole)
+}
+
+func TestSelfNeedsAuthentication(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	read := func(auth string) (*Config, error) {
+		require.NoError(t, os.WriteFile(path, []byte(auth), 0o600))
+		return ReadFromFile(path)
+	}
+	_, err := read("auth:\n  enabled: false\n  default_role: self\n")
+	require.ErrorContains(t, err, "auth.default_role: self needs auth.enabled: true")
+
+	cfg, err := read("auth:\n  enabled: true\n  default_role: self\n  basic_roles: [analysts]\n")
+	require.NoError(t, err)
+	assert.Equal(t, "self", cfg.Auth.DefaultRole)
+	assert.Equal(t, []string{"analysts"}, cfg.Auth.BasicRoles)
+
+	cfg, err = read("auth:\n  enabled: false\n")
+	require.NoError(t, err)
+	assert.Equal(t, "basic", cfg.Auth.DefaultRole)
 }

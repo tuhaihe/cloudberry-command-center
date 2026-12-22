@@ -29,25 +29,27 @@ import (
 )
 
 func TestEffectiveRole(t *testing.T) {
-	tests := []struct {
-		name     string
-		super    bool
-		admin    bool
-		operator bool
-		wantRole Role
-		wantSrc  string
+	everyList := roleMembership{superuser: true, admin: true, operator: true, basic: true}
+	for _, test := range []struct {
+		name        string
+		member      roleMembership
+		defaultRole string
+		wantRole    Role
+		wantSource  string
 	}{
-		{name: "superuser", super: true, wantRole: RoleAdmin, wantSrc: "superuser"},
-		{name: "admin membership", admin: true, operator: true, wantRole: RoleAdmin, wantSrc: "admin_roles"},
-		{name: "operator membership", operator: true, wantRole: RoleOperator, wantSrc: "operator_roles"},
-		{name: "basic", wantRole: RoleBasic, wantSrc: "basic"},
-	}
-	for _, test := range tests {
+		{"superuser", everyList, "self", RoleAdmin, "superuser"},
+		{"admin membership", roleMembership{admin: true, operator: true, basic: true}, "self", RoleAdmin, "admin_roles"},
+		{"operator membership", roleMembership{operator: true, basic: true}, "self", RoleOperator, "operator_roles"},
+		{"basic membership", roleMembership{basic: true}, "self", RoleBasic, "basic_roles"},
+		{"no membership, default self", roleMembership{}, "self", RoleSelf, "default_role"},
+		{"no membership, default basic", roleMembership{}, "basic", RoleBasic, "basic"},
+		{"no membership, no default", roleMembership{}, "", RoleBasic, "basic"},
+		{"basic_roles means nothing without self", roleMembership{basic: true}, "basic", RoleBasic, "basic"},
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			role, source := effectiveRole(test.super, test.admin, test.operator)
-			if role != test.wantRole || source != test.wantSrc {
-				t.Fatalf("effectiveRole = %s/%s, want %s/%s", role, source, test.wantRole, test.wantSrc)
-			}
+			role, source := effectiveRole(test.member, test.defaultRole)
+			assert.Equal(t, test.wantRole, role)
+			assert.Equal(t, test.wantSource, source)
 		})
 	}
 }

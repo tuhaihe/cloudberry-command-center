@@ -83,7 +83,8 @@ func (s *Server) ConfigureAuth(authConfig config.AuthConfig, pgConfig config.PGC
 		if cookieSecure == config.CookieSecureNever {
 			s.logger.Warnf("auth.cookie_secure is never; session cookies are sent without the Secure attribute")
 		}
-		s.logger.Infof("UI authentication enabled with database role login (admin_roles=%v, operator_roles=%v)", authConfig.AdminRoles, authConfig.OperatorRoles)
+		s.logger.Infof("UI authentication enabled with database role login (admin_roles=%v, operator_roles=%v, default_role=%s, basic_roles=%v)",
+			authConfig.AdminRoles, authConfig.OperatorRoles, authConfig.DefaultRole, authConfig.BasicRoles)
 	} else {
 		s.logger.Warnf("UI authentication is DISABLED; anyone who can reach the UI can perform management actions")
 	}

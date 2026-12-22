@@ -52,6 +52,8 @@ type settingsSecurityResponse struct {
 	SessionTTLSeconds      float64  `json:"sessionTtlSeconds"`
 	AdminRoles             []string `json:"adminRoles"`
 	OperatorRoles          []string `json:"operatorRoles"`
+	DefaultRole            string   `json:"defaultRole"`
+	BasicRoles             []string `json:"basicRoles"`
 	AuditLogLimit          int      `json:"auditLogLimit"`
 	UITLSEnabled           bool     `json:"uiTlsEnabled"`
 	GRPCTLSEnabled         bool     `json:"grpcTlsEnabled"`
@@ -158,6 +160,8 @@ func buildSettingsSnapshot(cfg *config.Config) *settingsSnapshot {
 			SessionTTLSeconds:      cfg.Auth.SessionTTL.Seconds(),
 			AdminRoles:             copyStrings(cfg.Auth.AdminRoles),
 			OperatorRoles:          copyStrings(cfg.Auth.OperatorRoles),
+			DefaultRole:            cfg.Auth.DefaultRole,
+			BasicRoles:             copyStrings(cfg.Auth.BasicRoles),
 			AuditLogLimit:          cfg.Auth.AuditLogLimit,
 			UITLSEnabled:           cfg.UITLS.Enabled,
 			GRPCTLSEnabled:         cfg.GRPCTLS.Enabled,

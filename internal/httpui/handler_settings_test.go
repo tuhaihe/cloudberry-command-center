@@ -108,6 +108,8 @@ func TestGetSettingsReturnsSafeSnapshot(t *testing.T) {
 	assert.Equal(t, 12*time.Hour.Seconds(), got.Security.SessionTTLSeconds)
 	assert.Equal(t, []string{"gpadmin"}, got.Security.AdminRoles)
 	assert.Equal(t, []string{"cc_operator"}, got.Security.OperatorRoles)
+	assert.Equal(t, "basic", got.Security.DefaultRole)
+	assert.Empty(t, got.Security.BasicRoles)
 	assert.Equal(t, 1500, got.Security.AuditLogLimit)
 	assert.True(t, got.Security.UITLSEnabled)
 	assert.True(t, got.Security.GRPCTLSEnabled)
