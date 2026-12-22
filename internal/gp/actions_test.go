@@ -143,7 +143,7 @@ func TestCancelQueryMatchesOnlyTheSeenStatement(t *testing.T) {
 
 	fake := &fakeCoordinator{columns: []string{"Pid", "QueryStart"}, rows: [][]driver.Value{{int64(100), start}}}
 	useFakeCoordinator(t, fake)
-	backend, err := GetSessionBackend(context.Background(), 7)
+	backend, err := GetSessionBackend(context.Background(), 7, "")
 	require.NoError(t, err)
 	require.Equal(t, SessionBackend{Pid: 100, QueryStart: &start}, backend)
 
@@ -167,6 +167,30 @@ func TestCancelQueryMatchesOnlyTheSeenStatement(t *testing.T) {
 	require.Nil(t, fake.args[3].Value)
 }
 
+func TestCancelQueryOfOneUser(t *testing.T) {
+	// Any name is data: it is bound, never quoted into the statement.
+	const owner = `O'Neil "x"; --`
+	fake := &fakeCoordinator{columns: []string{"Pid", "QueryStart"}, rows: [][]driver.Value{{int64(100), nil}}}
+	useFakeCoordinator(t, fake)
+	backend, err := GetSessionBackend(context.Background(), 7, owner)
+	require.NoError(t, err)
+	require.Equal(t, SessionBackend{Pid: 100, Owner: owner}, backend)
+	require.Regexp(t, `sess_id = \$1\s+AND CAST\(usename AS text\) = CAST\(\$2 AS text\)\s+ORDER BY`, fake.query)
+	require.Len(t, fake.args, 2)
+	require.Equal(t, owner, fake.args[1].Value)
+
+	fake.columns, fake.rows = []string{"Result"}, [][]driver.Value{{true}}
+	require.NoError(t, CancelQuery(context.Background(), 7, backend, "x"))
+	require.Contains(t, fake.query, "query_start IS NOT DISTINCT FROM CAST($4 AS timestamptz)")
+	require.Regexp(t, `AND CAST\(usename AS text\) = CAST\(\$5 AS text\)\s*$`, fake.query)
+	require.Len(t, fake.args, 5)
+	require.Equal(t, owner, fake.args[4].Value)
+
+	fake.rows = nil
+	_, err = GetSessionBackend(context.Background(), 7, owner)
+	require.EqualError(t, err, "session not found: 7", "the same as for a missing session")
+}
+
 func TestTerminateSessionHasNoQueryGuard(t *testing.T) {
 	fake := &fakeCoordinator{columns: []string{"Result"}, rows: [][]driver.Value{{true}}}
 	useFakeCoordinator(t, fake)
@@ -178,6 +202,6 @@ func TestTerminateSessionHasNoQueryGuard(t *testing.T) {
 
 	fake.rows = nil
 	require.ErrorIs(t, TerminateSession(context.Background(), 7, "it's over"), ErrSessionNotFound)
-	_, err := GetSessionBackend(context.Background(), 7)
+	_, err := GetSessionBackend(context.Background(), 7, "")
 	require.ErrorIs(t, err, ErrSessionNotFound)
 }

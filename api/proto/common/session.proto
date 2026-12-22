@@ -123,6 +123,7 @@ message SessionInfo {
 
     // blocked_by_sess_id: identifier of a session that blocks the current session.
     // Same as pg_stat_activity.sess_id and pg_locks.mppsessionid.
+    // -1 means that the session is blocked but the caller may not see by whom.
     int64 blocked_by_sess_id                = 20;
 
     // wait_mode: name of the lock mode desired by the current session.

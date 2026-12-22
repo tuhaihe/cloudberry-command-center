@@ -143,6 +143,8 @@ message GetGPHostRunningQueriesResponse {
 }
 
 message GetTotalSessionsReq {
+    // Count only sessions of this user, compared exactly. Empty means all.
+    string owner = 1;
 }
 
 message GetGPQueriesReq {
@@ -155,6 +157,10 @@ message GetGPQueriesReq {
     bool running_only                               =  5;
     // Extra conditions, all of which must hold. Applied before pagination.
     RunningQueryFilter running_filter               =  6;
+    // Return only data of this user, compared exactly. A SESSION_FILTER_USER
+    // filter is then ignored and the blocking session is hidden. Empty means
+    // all users. The caller chooses the value: this is not access control.
+    string owner                                    =  7;
 }
 
 enum QueryActivity
@@ -204,6 +210,10 @@ message GetGPSessionsReq {
     string page_token                               =  5;
     bool hide_empty_queries                         =  6;
     RunningQueryType show_query_type                =  7;
+    // Return only data of this user, compared exactly. A SESSION_FILTER_USER
+    // filter is then ignored and the blocking session is hidden. Empty means
+    // all users. The caller chooses the value: this is not access control.
+    string owner                                    =  8;
 }
 
 message GetGPSessionsResponse {
@@ -213,6 +223,8 @@ message GetGPSessionsResponse {
 
 message GetGPQueryReq {
     QueryKey query_key  = 1;
+    // When set, a query of another user gives an empty response.
+    string owner        = 2;
 }
 
 message GetGPQueryResponse {
@@ -221,6 +233,9 @@ message GetGPQueryResponse {
 
 message GetGPSessionReq {
     SessionKey session_key  = 1;
+    // When set, a session of another user gives an empty response, as if it
+    // did not exist.
+    string owner            = 2;
 }
 
 message GetGPSessionResponse {

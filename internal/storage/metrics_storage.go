@@ -516,6 +516,25 @@ func (rQ *RunningQuery) runningOnCoordinator() bool {
 	return running
 }
 
+// belongsToOtherUser reports whether the coordinator named a user other than
+// userName for the query.
+func (rQ *RunningQuery) belongsToOtherUser(userName string) bool {
+	rQ.QueryLock.RLock()
+	defer rQ.QueryLock.RUnlock()
+	for node, data := range rQ.QueriesData {
+		if node.SKey.Segindex != -1 {
+			continue
+		}
+		data.QueryDataLock.RLock()
+		other := data.QueryInfo.GetUserName()
+		data.QueryDataLock.RUnlock()
+		if other != "" && userName != "" && other != userName {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *RunningQueriesStorage) ClearRunningQueries() {
 	s.mx.Lock()
 	defer s.mx.Unlock()
@@ -576,6 +595,15 @@ func (s *RunningQueriesStorage) StoreInfoInStorage(
 			newQuery = true
 			rQ = s.newQuery(&nKey.QKey, status, mQTimes)
 		}
+		s.mx.Unlock()
+	} else if status == int32(pbc.QueryStatus_QUERY_STATUS_SUBMIT) && nKey.SKey.Segindex == -1 &&
+		rQ.belongsToOtherUser(queryInfo.GetUserName()) {
+		// After a database restart, session and command numbers start again. A
+		// query that was running then never gets an end event, so its record
+		// can still be here. Do not mix the texts and plans of two users.
+		s.mx.Lock()
+		newQuery = true
+		rQ = s.newQuery(&nKey.QKey, status, mQTimes)
 		s.mx.Unlock()
 	}
 

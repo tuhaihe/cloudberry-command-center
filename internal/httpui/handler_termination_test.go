@@ -53,7 +53,7 @@ func TestSingleTerminationMissingSessionReturns404(t *testing.T) {
 	s.actionServer = &ygrpc.ActionsServer{
 		Logger: zap.NewNop().Sugar(), Timeout: time.Second,
 		BackgroundStorage: &coordinator.BackgroundStorage{RQStorage: storage.NewRunningQueriesStorage()},
-		SessionBackend: func(_ context.Context, ssid int) (gp.SessionBackend, error) {
+		SessionBackend: func(_ context.Context, ssid int, _ string) (gp.SessionBackend, error) {
 			return gp.SessionBackend{}, fmt.Errorf("%w: %d", gp.ErrSessionNotFound, ssid)
 		},
 		TerminateBackend: func(_ context.Context, ssid int, _ string) error {
@@ -78,7 +78,7 @@ func TestTerminateQueryNotRunningReturns409(t *testing.T) {
 	s.actionServer = &ygrpc.ActionsServer{
 		Logger: zap.NewNop().Sugar(), Timeout: time.Second,
 		BackgroundStorage: &coordinator.BackgroundStorage{RQStorage: storage.NewRunningQueriesStorage()},
-		SessionBackend: func(context.Context, int) (gp.SessionBackend, error) {
+		SessionBackend: func(context.Context, int, string) (gp.SessionBackend, error) {
 			return gp.SessionBackend{Pid: 100}, nil
 		},
 		CancelBackend: func(context.Context, int, gp.SessionBackend, string) error {

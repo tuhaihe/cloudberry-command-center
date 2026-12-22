@@ -46,6 +46,10 @@ message TerminateQueryRequest {
     // "CC <requested_by>: <reason>", cut to 127 bytes.
     string reason        = 2;
     string requested_by  = 3;
+
+    // Cancel only if this user owns the session, checked in the database. A
+    // session of another user is NOT_FOUND. Empty means any user.
+    string owner         = 4;
 }
 
 message TerminateResponse {

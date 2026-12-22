@@ -1014,3 +1014,30 @@ func TestGetSessInfoKeepsNotQueuedApartFromZero(t *testing.T) {
 	require.Nil(t, idle.QueuedSeconds)
 	require.Empty(t, idle.GetRsgqueueduration())
 }
+
+func TestLoginUserComesOnlyFromTheSessionList(t *testing.T) {
+	s := NewSessionsStorage(zap.NewNop().Sugar(), nil, nil)
+	refresh := func(sessions ...*GpStatActivity) {
+		require.NoError(t, s.RefreshSessionList(sessions, true))
+	}
+	login := func(sessID int) string {
+		info, ok := s.GetSession(SessionKey{SessID: sessID})
+		require.True(t, ok)
+		return info.SessionData.LoginUser
+	}
+
+	refresh(&GpStatActivity{SessID: 1, UsesysID: 16400, Usename: "bob"}, &GpStatActivity{SessID: 2, Usename: "system"})
+	assert.Equal(t, "bob", login(1))
+	assert.Empty(t, login(2), "a process without a user has no owner, whatever its label")
+
+	info, _ := s.GetSession(SessionKey{SessID: 1})
+	info.SessionData.GpStatInfo.Usename = "zoe" // what a query event can do
+	info.SessionData.TotalGPMetrics = &pbc.GPMetrics{Spill: &pbc.SpillInfo{TotalBytes: 5}}
+	assert.Equal(t, "bob", login(1))
+	refresh(&GpStatActivity{SessID: 1, UsesysID: 16400, Usename: "bob"})
+	assert.EqualValues(t, 5, info.SessionData.TotalGPMetrics.GetSpill().GetTotalBytes())
+
+	refresh(&GpStatActivity{SessID: 1, UsesysID: 16401, Usename: "bobby"})
+	assert.Equal(t, "bobby", login(1))
+	assert.Zero(t, info.SessionData.TotalGPMetrics.GetSpill().GetTotalBytes(), "totals of another user are dropped")
+}

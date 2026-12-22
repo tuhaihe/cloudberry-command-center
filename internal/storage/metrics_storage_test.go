@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pbc "github.com/apache/cloudberry-command-center/api/proto/common"
@@ -418,4 +419,30 @@ func TestIsCurrentQuery_SegmentEventsOnCoordinatorHost(t *testing.T) {
 	assert.True(t, s.IsCurrentQuery(QueryKey{Ssid: 1, Ccnt: 5}))
 	assert.True(t, s.IsCurrentQuery(QueryKey{Ssid: 1, Ccnt: 6}))
 	assert.False(t, s.IsCurrentQuery(QueryKey{Ssid: 2, Ccnt: 5}))
+}
+
+func TestSubmitOfAnotherUserStartsANewRecord(t *testing.T) {
+	const submit, done = pbc.QueryStatus_QUERY_STATUS_SUBMIT, pbc.QueryStatus_QUERY_STATUS_DONE
+	s := NewRunningQueriesStorage()
+	store := func(status pbc.QueryStatus, segindex int32, user, text string) {
+		_, err := s.StoreInfoInStorage(
+			NewQueryKey(&pbc.QueryKey{Ssid: 1, Ccnt: 2}, &pbc.SegmentKey{Dbid: 1, Segindex: segindex}, UnsetSliceId),
+			int32(status), MeasuredQueryTimes{}, &pbc.QueryInfo{UserName: user, QueryText: text},
+			&pbc.AdditionalQueryInfo{SliceId: UnsetSliceId}, &pbc.GPMetrics{})
+		require.NoError(t, err)
+	}
+	info := func() *pbc.QueryInfo {
+		data, err := s.GetQueryInfo(QueryKey{Ssid: 1, Ccnt: 2}, 0)
+		require.NoError(t, err)
+		return data.GetQueryStat().GetQueryInfo()
+	}
+
+	store(submit, -1, "bob", "select 'zzz of bob'")
+	store(submit, 0, "", "")
+	store(done, -1, "", "")
+	assert.Equal(t, "bob", info().GetUserName(), "an event without a user belongs to the same query")
+
+	store(submit, -1, "alice", "select 1")
+	assert.Equal(t, "alice", info().GetUserName())
+	assert.Equal(t, "select 1", info().GetQueryText(), "texts of two users are not merged")
 }

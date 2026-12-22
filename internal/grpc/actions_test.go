@@ -423,7 +423,7 @@ func TestTerminateQuery_ChecksCcnt(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(t, srv)
 			}
-			srv.SessionBackend = func(context.Context, int) (gp.SessionBackend, error) {
+			srv.SessionBackend = func(context.Context, int, string) (gp.SessionBackend, error) {
 				if tt.onRead != nil {
 					tt.onRead(t, srv)
 				}
@@ -626,7 +626,7 @@ func TestTerminateSession_Gpadmin_ReturnsForbiddenStatus(t *testing.T) {
 
 func TestSingleTermination_MissingSession_ReturnsNotFound(t *testing.T) {
 	srv := newTestActionsServer(t)
-	srv.SessionBackend = func(_ context.Context, ssid int) (gp.SessionBackend, error) {
+	srv.SessionBackend = func(_ context.Context, ssid int, _ string) (gp.SessionBackend, error) {
 		return gp.SessionBackend{}, fmt.Errorf("%w: %d", gp.ErrSessionNotFound, ssid)
 	}
 	srv.TerminateBackend = func(_ context.Context, ssid int, _ string) error {

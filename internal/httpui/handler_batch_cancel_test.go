@@ -74,7 +74,7 @@ func TestTerminateQueriesReportsAndAuditsEveryItem(t *testing.T) {
 	s.actionServer = &ygrpc.ActionsServer{
 		Logger: zap.NewNop().Sugar(), Timeout: time.Second,
 		BackgroundStorage: &coordinator.BackgroundStorage{RQStorage: rq},
-		SessionBackend: func(_ context.Context, ssid int) (gp.SessionBackend, error) {
+		SessionBackend: func(_ context.Context, ssid int, _ string) (gp.SessionBackend, error) {
 			if ssid == 3 {
 				return gp.SessionBackend{}, fmt.Errorf("%w: %d", gp.ErrSessionNotFound, ssid)
 			}
@@ -132,7 +132,7 @@ func TestTerminateQueriesLimitsConcurrency(t *testing.T) {
 	s.actionServer = &ygrpc.ActionsServer{
 		Logger: zap.NewNop().Sugar(), Timeout: time.Second,
 		BackgroundStorage: &coordinator.BackgroundStorage{RQStorage: rq},
-		SessionBackend:    func(context.Context, int) (gp.SessionBackend, error) { return gp.SessionBackend{}, nil },
+		SessionBackend:    func(context.Context, int, string) (gp.SessionBackend, error) { return gp.SessionBackend{}, nil },
 		CancelBackend: func(context.Context, int, gp.SessionBackend, string) error {
 			mu.Lock()
 			active++
@@ -181,7 +181,7 @@ func TestCancelNeedsOperatorAndNamesTheUser(t *testing.T) {
 	s.actionServer = &ygrpc.ActionsServer{
 		Logger: zap.NewNop().Sugar(), Timeout: time.Second,
 		BackgroundStorage: &coordinator.BackgroundStorage{RQStorage: rq},
-		SessionBackend:    func(context.Context, int) (gp.SessionBackend, error) { return gp.SessionBackend{}, nil },
+		SessionBackend:    func(context.Context, int, string) (gp.SessionBackend, error) { return gp.SessionBackend{}, nil },
 		CancelBackend: func(_ context.Context, _ int, _ gp.SessionBackend, message string) error {
 			messages = append(messages, message)
 			return nil

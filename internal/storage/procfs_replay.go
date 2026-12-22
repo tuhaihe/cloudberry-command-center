@@ -77,6 +77,13 @@ func replayTotalFromCells(cells []*ProcfsCellMetric) QueryReplayTotal {
 // GetQueryRuntimeReplay returns all retained procfs snapshots containing
 // runtime metrics for the query. Frames are ordered oldest to newest.
 func (p *ProcfsStorage) GetQueryRuntimeReplay(queryKey *pbc.QueryKey) (*QueryRuntimeReplay, error) {
+	return p.GetQueryRuntimeReplaySince(queryKey, time.Time{})
+}
+
+// GetQueryRuntimeReplaySince is GetQueryRuntimeReplay without the snapshots
+// taken before since. Session and command numbers start again when the database
+// restarts, so older snapshots can be of another session with the same number.
+func (p *ProcfsStorage) GetQueryRuntimeReplaySince(queryKey *pbc.QueryKey, since time.Time) (*QueryRuntimeReplay, error) {
 	if queryKey == nil {
 		return nil, fmt.Errorf("query key cannot be nil")
 	}
@@ -98,6 +105,9 @@ func (p *ProcfsStorage) GetQueryRuntimeReplay(queryKey *pbc.QueryKey) (*QueryRun
 
 	for i := range ring {
 		snapshot := &ring[i]
+		if snapshot.statTime.Before(since) {
+			continue
+		}
 		if snapshot.compact {
 			total, sliceIDs, ok := compactQueryReplayTotal(snapshot, int64(queryKey.Ssid), queryKey.Ccnt)
 			if !ok {

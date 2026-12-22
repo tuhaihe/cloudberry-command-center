@@ -97,6 +97,12 @@ type (
 		LongRunningGPMetrics *pbc.GPMetrics
 		QueryGPMetrics       *pbc.GPMetrics
 		AggregatedMetrics    *pbc.AggregatedMetrics
+
+		// LoginUser is the user who logged in to the session, as listed in
+		// pg_stat_activity. It is empty until the session is listed, and for
+		// processes without a user. Access checks use it and not
+		// GpStatInfo.Usename, which query events can change.
+		LoginUser string
 	}
 
 	SessionInfo struct {
@@ -321,6 +327,16 @@ func NotSystemSession(sessInfo *SessionInfo) bool {
 		return false
 	}
 	return true
+}
+
+// loginUser returns the name of the session's user, or "" for a process that
+// has none. The listing query names such a process "system", which can also be
+// the name of a real user, so the name alone is not enough.
+func loginUser(info *GpStatActivity) string {
+	if info == nil || info.UsesysID == 0 {
+		return ""
+	}
+	return info.Usename
 }
 
 func getRunningQKey(key *storage.QueryKey) *pbc.QueryKey {
@@ -700,6 +716,15 @@ func (s *SessionsStorage) RefreshSessionList(newList []*GpStatActivity, clearDel
 		if okS {
 			valS.SessionLock.Lock()
 			valS.SessionData.GpStatInfo = valN
+			if old := valS.SessionData.LoginUser; old != "" && old != loginUser(valN) {
+				// The database was restarted and gave the session ID to
+				// another user. The totals belong to the old session.
+				valS.SessionData.TotalGPMetrics = &pbc.GPMetrics{}
+				valS.SessionData.LongRunningGPMetrics = &pbc.GPMetrics{}
+				valS.SessionData.QueryGPMetrics = &pbc.GPMetrics{}
+				valS.SessionData.AggregatedMetrics = &pbc.AggregatedMetrics{}
+			}
+			valS.SessionData.LoginUser = loginUser(valN)
 			valS.SessionLock.Unlock()
 		} else {
 			newSessI := SessionInfo{
@@ -710,6 +735,7 @@ func (s *SessionsStorage) RefreshSessionList(newList []*GpStatActivity, clearDel
 					LongRunningGPMetrics: &pbc.GPMetrics{},
 					QueryGPMetrics:       &pbc.GPMetrics{},
 					AggregatedMetrics:    &pbc.AggregatedMetrics{},
+					LoginUser:            loginUser(valN),
 				},
 				RefCounter: 0,
 			}

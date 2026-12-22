@@ -46,7 +46,7 @@ type ActionsServer struct {
 	// SessionBackend reads what a session runs now, CancelBackend cancels
 	// exactly that statement, and TerminateBackend terminates the session.
 	// Nil means the functions in package gp; tests replace them.
-	SessionBackend   func(ctx context.Context, ssid int) (gp.SessionBackend, error)
+	SessionBackend   func(ctx context.Context, ssid int, owner string) (gp.SessionBackend, error)
 	CancelBackend    func(ctx context.Context, ssid int, backend gp.SessionBackend, message string) error
 	TerminateBackend func(ctx context.Context, ssid int, message string) error
 
@@ -55,11 +55,11 @@ type ActionsServer struct {
 	ResourceManager func(ctx context.Context) (string, error)
 }
 
-func (s *ActionsServer) sessionBackend(ctx context.Context, ssid int) (gp.SessionBackend, error) {
+func (s *ActionsServer) sessionBackend(ctx context.Context, ssid int, owner string) (gp.SessionBackend, error) {
 	if s.SessionBackend != nil {
-		return s.SessionBackend(ctx, ssid)
+		return s.SessionBackend(ctx, ssid, owner)
 	}
-	return gp.GetSessionBackend(ctx, ssid)
+	return gp.GetSessionBackend(ctx, ssid, owner)
 }
 
 func (s *ActionsServer) cancelBackend(ctx context.Context, ssid int, backend gp.SessionBackend, message string) error {
@@ -84,8 +84,10 @@ func (s *ActionsServer) terminateBackend(ctx context.Context, ssid int, message 
 // signal only if the process still runs the statement read in the first step.
 // The order matters: a statement that starts after the read has another
 // query_start, so the database does not match it.
-func (s *ActionsServer) cancelRunningQuery(ctx context.Context, key storage.QueryKey, message string) error {
-	backend, err := s.sessionBackend(ctx, int(key.Ssid))
+//
+// With an owner, the database looks only at that user's sessions, in both steps.
+func (s *ActionsServer) cancelRunningQuery(ctx context.Context, key storage.QueryKey, owner, message string) error {
+	backend, err := s.sessionBackend(ctx, int(key.Ssid), owner)
 	if err != nil {
 		return err
 	}
@@ -163,7 +165,7 @@ func (s *ActionsServer) TerminateQuery(ctx context.Context, in *pbm.TerminateQue
 		StatusCode: pbm.TerminateResponseStatusCode_TERMINATE_RESPONSE_STATUS_CODE_SUCCESS,
 		StatusText: "",
 	}
-	err = s.cancelRunningQuery(ctx, key, gp.SignalMessage(in.GetRequestedBy(), in.GetReason()))
+	err = s.cancelRunningQuery(ctx, key, in.GetOwner(), gp.SignalMessage(in.GetRequestedBy(), in.GetReason()))
 	if err != nil {
 		if errors.Is(err, gp.ErrQueryChanged) {
 			return nil, status.Errorf(codes.FailedPrecondition,

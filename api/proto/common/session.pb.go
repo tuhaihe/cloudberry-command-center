@@ -167,6 +167,7 @@ type SessionInfo struct {
 	Rsgqueueduration string `protobuf:"bytes,19,opt,name=rsgqueueduration,proto3" json:"rsgqueueduration,omitempty"`
 	// blocked_by_sess_id: identifier of a session that blocks the current session.
 	// Same as pg_stat_activity.sess_id and pg_locks.mppsessionid.
+	// -1 means that the session is blocked but the caller may not see by whom.
 	BlockedBySessId int64 `protobuf:"varint,20,opt,name=blocked_by_sess_id,json=blockedBySessId,proto3" json:"blocked_by_sess_id,omitempty"`
 	// wait_mode: name of the lock mode desired by the current session.
 	// Same as pg_lock.mode.

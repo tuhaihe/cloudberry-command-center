@@ -145,8 +145,11 @@ type TerminateQueryRequest struct {
 	QueryKey *common.QueryKey       `protobuf:"bytes,1,opt,name=query_key,json=queryKey,proto3" json:"query_key,omitempty"`
 	// Why, and who asked. Optional; shown to the session's client as
 	// "CC <requested_by>: <reason>", cut to 127 bytes.
-	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
-	RequestedBy   string `protobuf:"bytes,3,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
+	Reason      string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	RequestedBy string `protobuf:"bytes,3,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
+	// Cancel only if this user owns the session, checked in the database. A
+	// session of another user is NOT_FOUND. Empty means any user.
+	Owner         string `protobuf:"bytes,4,opt,name=owner,proto3" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -198,6 +201,13 @@ func (x *TerminateQueryRequest) GetReason() string {
 func (x *TerminateQueryRequest) GetRequestedBy() string {
 	if x != nil {
 		return x.RequestedBy
+	}
+	return ""
+}
+
+func (x *TerminateQueryRequest) GetOwner() string {
+	if x != nil {
+		return x.Owner
 	}
 	return ""
 }
@@ -445,11 +455,12 @@ const file_api_proto_agent_coordinator_action_service_proto_rawDesc = "" +
 	"0api/proto/agent_coordinator/action_service.proto\x12\"apache.cloudberry.commandcenter.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1eapi/proto/common/metrics.proto\x1a\x1eapi/proto/common/session.proto\"\x9c\x01\n" +
 	"\x1fMoveQueryToResourceGroupRequest\x12I\n" +
 	"\tquery_key\x18\x01 \x01(\v2,.apache.cloudberry.commandcenter.v1.QueryKeyR\bqueryKey\x12.\n" +
-	"\x13resource_group_name\x18\x02 \x01(\tR\x11resourceGroupName\"\x9d\x01\n" +
+	"\x13resource_group_name\x18\x02 \x01(\tR\x11resourceGroupName\"\xb3\x01\n" +
 	"\x15TerminateQueryRequest\x12I\n" +
 	"\tquery_key\x18\x01 \x01(\v2,.apache.cloudberry.commandcenter.v1.QueryKeyR\bqueryKey\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12!\n" +
-	"\frequested_by\x18\x03 \x01(\tR\vrequestedBy\"\x96\x01\n" +
+	"\frequested_by\x18\x03 \x01(\tR\vrequestedBy\x12\x14\n" +
+	"\x05owner\x18\x04 \x01(\tR\x05owner\"\x96\x01\n" +
 	"\x11TerminateResponse\x12`\n" +
 	"\vstatus_code\x18\x01 \x01(\x0e2?.apache.cloudberry.commandcenter.v1.TerminateResponseStatusCodeR\n" +
 	"statusCode\x12\x1f\n" +

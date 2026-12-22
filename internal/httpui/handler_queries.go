@@ -501,7 +501,7 @@ func (s *Server) handleGetQueryReplay(w http.ResponseWriter, r *http.Request, ss
 	}
 	// The storage copies what it needs under its read lock and returns; the
 	// response is built and encoded without holding any storage lock.
-	replay, err := s.grpcServer.GetQueryRuntimeReplay(&pbc.QueryKey{Ssid: ssid, Ccnt: ccnt})
+	replay, err := s.grpcServer.GetQueryRuntimeReplay(&pbc.QueryKey{Ssid: ssid, Ccnt: ccnt}, time.Time{})
 	if err != nil {
 		s.logger.Errorf("UI GetQueryRuntimeReplay error: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, err.Error())

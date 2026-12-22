@@ -1943,7 +1943,9 @@ func (x *GetGPHostRunningQueriesResponse) GetNextPageToken() string {
 }
 
 type GetTotalSessionsReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Count only sessions of this user, compared exactly. Empty means all.
+	Owner         string `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1978,6 +1980,13 @@ func (*GetTotalSessionsReq) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_coordinator_get_service_proto_rawDescGZIP(), []int{12}
 }
 
+func (x *GetTotalSessionsReq) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
 type GetGPQueriesReq struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Field     []*SessionFieldWrapper `protobuf:"bytes,1,rep,name=field,proto3" json:"field,omitempty"`
@@ -1989,6 +1998,10 @@ type GetGPQueriesReq struct {
 	RunningOnly bool `protobuf:"varint,5,opt,name=running_only,json=runningOnly,proto3" json:"running_only,omitempty"`
 	// Extra conditions, all of which must hold. Applied before pagination.
 	RunningFilter *RunningQueryFilter `protobuf:"bytes,6,opt,name=running_filter,json=runningFilter,proto3" json:"running_filter,omitempty"`
+	// Return only data of this user, compared exactly. A SESSION_FILTER_USER
+	// filter is then ignored and the blocking session is hidden. Empty means
+	// all users. The caller chooses the value: this is not access control.
+	Owner         string `protobuf:"bytes,7,opt,name=owner,proto3" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2063,6 +2076,13 @@ func (x *GetGPQueriesReq) GetRunningFilter() *RunningQueryFilter {
 		return x.RunningFilter
 	}
 	return nil
+}
+
+func (x *GetGPQueriesReq) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
 }
 
 // RunningQueryFilter has the conditions that SessionFilter, which only tests
@@ -2233,8 +2253,12 @@ type GetGPSessionsReq struct {
 	PageToken        string                 `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	HideEmptyQueries bool                   `protobuf:"varint,6,opt,name=hide_empty_queries,json=hideEmptyQueries,proto3" json:"hide_empty_queries,omitempty"`
 	ShowQueryType    RunningQueryType       `protobuf:"varint,7,opt,name=show_query_type,json=showQueryType,proto3,enum=apache.cloudberry.commandcenter.v1.RunningQueryType" json:"show_query_type,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Return only data of this user, compared exactly. A SESSION_FILTER_USER
+	// filter is then ignored and the blocking session is hidden. Empty means
+	// all users. The caller chooses the value: this is not access control.
+	Owner         string `protobuf:"bytes,8,opt,name=owner,proto3" json:"owner,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetGPSessionsReq) Reset() {
@@ -2316,6 +2340,13 @@ func (x *GetGPSessionsReq) GetShowQueryType() RunningQueryType {
 	return RunningQueryType_RQT_UNSPECIFIED
 }
 
+func (x *GetGPSessionsReq) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
 type GetGPSessionsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionsState []*common.SessionState `protobuf:"bytes,1,rep,name=sessions_state,json=sessionsState,proto3" json:"sessions_state,omitempty"`
@@ -2369,8 +2400,10 @@ func (x *GetGPSessionsResponse) GetNextPageToken() string {
 }
 
 type GetGPQueryReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	QueryKey      *common.QueryKey       `protobuf:"bytes,1,opt,name=query_key,json=queryKey,proto3" json:"query_key,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	QueryKey *common.QueryKey       `protobuf:"bytes,1,opt,name=query_key,json=queryKey,proto3" json:"query_key,omitempty"`
+	// When set, a query of another user gives an empty response.
+	Owner         string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2410,6 +2443,13 @@ func (x *GetGPQueryReq) GetQueryKey() *common.QueryKey {
 		return x.QueryKey
 	}
 	return nil
+}
+
+func (x *GetGPQueryReq) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
 }
 
 type GetGPQueryResponse struct {
@@ -2457,8 +2497,11 @@ func (x *GetGPQueryResponse) GetQueriesData() *TotalQueryData {
 }
 
 type GetGPSessionReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionKey    *common.SessionKey     `protobuf:"bytes,1,opt,name=session_key,json=sessionKey,proto3" json:"session_key,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	SessionKey *common.SessionKey     `protobuf:"bytes,1,opt,name=session_key,json=sessionKey,proto3" json:"session_key,omitempty"`
+	// When set, a session of another user gives an empty response, as if it
+	// did not exist.
+	Owner         string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2498,6 +2541,13 @@ func (x *GetGPSessionReq) GetSessionKey() *common.SessionKey {
 		return x.SessionKey
 	}
 	return nil
+}
+
+func (x *GetGPSessionReq) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
 }
 
 type GetGPSessionResponse struct {
@@ -3855,8 +3905,9 @@ const file_api_proto_agent_coordinator_get_service_proto_rawDesc = "" +
 	"\bsegindex\x18\x02 \x03(\x05R\bsegindex\x12N\n" +
 	"\aqueries\x18\x03 \x03(\v24.apache.cloudberry.commandcenter.v1.RunningQueryInfoR\aqueries\x12R\n" +
 	"\fdata_quality\x18\x04 \x01(\v2/.apache.cloudberry.commandcenter.v1.DataQualityR\vdataQuality\x12&\n" +
-	"\x0fnext_page_token\x18\x05 \x01(\tR\rnextPageToken\"\x15\n" +
-	"\x13GetTotalSessionsReq\"\xe9\x02\n" +
+	"\x0fnext_page_token\x18\x05 \x01(\tR\rnextPageToken\"+\n" +
+	"\x13GetTotalSessionsReq\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\"\xff\x02\n" +
 	"\x0fGetGPQueriesReq\x12M\n" +
 	"\x05field\x18\x01 \x03(\v27.apache.cloudberry.commandcenter.v1.SessionFieldWrapperR\x05field\x12I\n" +
 	"\x06filter\x18\x02 \x03(\v21.apache.cloudberry.commandcenter.v1.SessionFilterR\x06filter\x12\x1b\n" +
@@ -3864,7 +3915,8 @@ const file_api_proto_agent_coordinator_get_service_proto_rawDesc = "" +
 	"\n" +
 	"page_token\x18\x04 \x01(\tR\tpageToken\x12!\n" +
 	"\frunning_only\x18\x05 \x01(\bR\vrunningOnly\x12]\n" +
-	"\x0erunning_filter\x18\x06 \x01(\v26.apache.cloudberry.commandcenter.v1.RunningQueryFilterR\rrunningFilter\"\xbd\x01\n" +
+	"\x0erunning_filter\x18\x06 \x01(\v26.apache.cloudberry.commandcenter.v1.RunningQueryFilterR\rrunningFilter\x12\x14\n" +
+	"\x05owner\x18\a \x01(\tR\x05owner\"\xbd\x01\n" +
 	"\x12RunningQueryFilter\x12M\n" +
 	"\bactivity\x18\x01 \x01(\x0e21.apache.cloudberry.commandcenter.v1.QueryActivityR\bactivity\x120\n" +
 	"\x14min_duration_seconds\x18\x02 \x01(\x01R\x12minDurationSeconds\x12&\n" +
@@ -3873,7 +3925,7 @@ const file_api_proto_agent_coordinator_get_service_proto_rawDesc = "" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x01R\x05count\"p\n" +
 	"\x18GetTotalSessionsResponse\x12T\n" +
-	"\rsessions_stat\x18\x01 \x03(\v2/.apache.cloudberry.commandcenter.v1.SessionStatR\fsessionsStat\"\x95\x03\n" +
+	"\rsessions_stat\x18\x01 \x03(\v2/.apache.cloudberry.commandcenter.v1.SessionStatR\fsessionsStat\"\xab\x03\n" +
 	"\x10GetGPSessionsReq\x12\x1f\n" +
 	"\vshow_system\x18\x01 \x01(\bR\n" +
 	"showSystem\x12M\n" +
@@ -3883,17 +3935,20 @@ const file_api_proto_agent_coordinator_get_service_proto_rawDesc = "" +
 	"\n" +
 	"page_token\x18\x05 \x01(\tR\tpageToken\x12,\n" +
 	"\x12hide_empty_queries\x18\x06 \x01(\bR\x10hideEmptyQueries\x12\\\n" +
-	"\x0fshow_query_type\x18\a \x01(\x0e24.apache.cloudberry.commandcenter.v1.RunningQueryTypeR\rshowQueryType\"\x98\x01\n" +
+	"\x0fshow_query_type\x18\a \x01(\x0e24.apache.cloudberry.commandcenter.v1.RunningQueryTypeR\rshowQueryType\x12\x14\n" +
+	"\x05owner\x18\b \x01(\tR\x05owner\"\x98\x01\n" +
 	"\x15GetGPSessionsResponse\x12W\n" +
 	"\x0esessions_state\x18\x01 \x03(\v20.apache.cloudberry.commandcenter.v1.SessionStateR\rsessionsState\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"Z\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"p\n" +
 	"\rGetGPQueryReq\x12I\n" +
-	"\tquery_key\x18\x01 \x01(\v2,.apache.cloudberry.commandcenter.v1.QueryKeyR\bqueryKey\"k\n" +
+	"\tquery_key\x18\x01 \x01(\v2,.apache.cloudberry.commandcenter.v1.QueryKeyR\bqueryKey\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\"k\n" +
 	"\x12GetGPQueryResponse\x12U\n" +
-	"\fqueries_data\x18\x01 \x01(\v22.apache.cloudberry.commandcenter.v1.TotalQueryDataR\vqueriesData\"b\n" +
+	"\fqueries_data\x18\x01 \x01(\v22.apache.cloudberry.commandcenter.v1.TotalQueryDataR\vqueriesData\"x\n" +
 	"\x0fGetGPSessionReq\x12O\n" +
 	"\vsession_key\x18\x01 \x01(\v2..apache.cloudberry.commandcenter.v1.SessionKeyR\n" +
-	"sessionKey\"o\n" +
+	"sessionKey\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\"o\n" +
 	"\x14GetGPSessionResponse\x12W\n" +
 	"\x0esessions_state\x18\x01 \x01(\v20.apache.cloudberry.commandcenter.v1.SessionStateR\rsessionsState\"\xcc\x01\n" +
 	"\x0eTotalQueryData\x12L\n" +

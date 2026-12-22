@@ -63,6 +63,11 @@ func TestGetQueryRuntimeReplayReturnsRawFrames(t *testing.T) {
 	assert.Equal(t, int64(450), replay.Frames[2].Cells[1].RuntimeMetrics.Utime)
 	assert.Equal(t, int64(450000), replay.Frames[2].Cells[1].RuntimeMetrics.ProcSpill.Size)
 	assert.NotNil(t, replay.Frames[0].DataQuality)
+
+	replay, err = ps.GetQueryRuntimeReplaySince(&pbc.QueryKey{Ssid: 100, Ccnt: 7}, base.Add(time.Minute))
+	require.NoError(t, err)
+	require.Len(t, replay.Frames, 2)
+	assert.Equal(t, base.Add(time.Minute), replay.FirstSample)
 }
 
 func TestGetQueryRuntimeReplayEmptyAndNilKey(t *testing.T) {

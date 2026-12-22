@@ -24,6 +24,11 @@ import (
 )
 
 const (
+	// ownerCondition limits a query on pg_stat_activity to the sessions of one
+	// user. Both sides are text: a comparison as type name would first cut
+	// :owner to 63 bytes, and so could match another user.
+	ownerCondition = `AND CAST(usename AS text) = CAST(:owner AS text)`
+
 	// A session can own more backends than its query dispatcher, for example
 	// a reader gang on the coordinator. The dispatcher is always the oldest.
 	sessionBackendQuery = `
@@ -34,6 +39,9 @@ const (
 		pg_stat_activity
 	WHERE
 		sess_id = :ssid
+	`
+
+	sessionBackendOrder = `
 	ORDER BY
 		backend_start
 	LIMIT 1
@@ -85,6 +93,9 @@ var (
 type SessionBackend struct {
 	Pid        int        `db:"Pid"`
 	QueryStart *time.Time `db:"QueryStart"`
+
+	// Owner is the user the session was looked up for, or "" for any user.
+	Owner string `db:"-"`
 }
 
 type cancelResult struct {
@@ -100,12 +111,16 @@ type cancelResultRows interface {
 // GetSessionBackend reads the session's dispatcher process and the start time
 // of its current statement straight from the database. The cached session list
 // is not used: it can be older than session_refresh_interval.
-func GetSessionBackend(ctx context.Context, ssid int) (SessionBackend, error) {
-	var backend SessionBackend
+//
+// With an owner, a session of another user is ErrSessionNotFound, as if it did
+// not exist.
+func GetSessionBackend(ctx context.Context, ssid int, owner string) (SessionBackend, error) {
+	backend := SessionBackend{Owner: owner}
 	if db == nil {
 		return backend, fmt.Errorf("fail to connecto to database - not initialized")
 	}
-	rows, err := db.NamedExecQuery(ctx, sessionBackendQuery, map[string]interface{}{"ssid": ssid})
+	params := map[string]interface{}{"ssid": ssid}
+	rows, err := db.NamedExecQuery(ctx, limitToOwner(sessionBackendQuery, owner, params)+sessionBackendOrder, params)
 	if err != nil {
 		return backend, err
 	}
@@ -122,17 +137,27 @@ func GetSessionBackend(ctx context.Context, ssid int) (SessionBackend, error) {
 	return backend, nil
 }
 
+// limitToOwner adds the owner condition to a query that ends in a WHERE clause.
+func limitToOwner(query, owner string, params map[string]interface{}) string {
+	if owner == "" {
+		return query
+	}
+	params["owner"] = owner
+	return query + ownerCondition
+}
+
 // CancelQuery cancels the statement described by backend. It returns
 // ErrQueryChanged, without sending a signal, when the session has finished
 // that statement or started another one. message is shown to the session's
 // client; see SignalMessage.
 func CancelQuery(ctx context.Context, ssid int, backend SessionBackend, message string) error {
-	return signalBackends(ctx, cancelQuery, map[string]interface{}{
+	params := map[string]interface{}{
 		"ssid":        ssid,
 		"pid":         backend.Pid,
 		"query_start": backend.QueryStart,
 		"message":     message,
-	}, ErrQueryChanged, fmt.Errorf("try to cancel queries for session %d but failed", ssid))
+	}
+	return signalBackends(ctx, limitToOwner(cancelQuery, backend.Owner, params), params, ErrQueryChanged, fmt.Errorf("try to cancel queries for session %d but failed", ssid))
 }
 
 // TerminateSession terminates every backend of the session, whatever it runs.
