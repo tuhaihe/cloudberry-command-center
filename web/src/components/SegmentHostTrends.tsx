@@ -20,7 +20,7 @@ import { Empty, Spin } from "antd";
 import ErrorAlert from "./ErrorAlert";
 import { TrendGrid, trendSourceLabel, useTrend } from "./MetricTrendCharts";
 
-/** Cluster trends for the global time range, without the coordinator host. */
+/** Trends of the segment hosts together; the query and session counts cover the whole cluster. */
 export default function SegmentHostTrends() {
   const { data, loading, error } = useTrend({ scope: "segments" });
   return (
@@ -29,7 +29,8 @@ export default function SegmentHostTrends() {
         <div>
           <div className="dashboard-trends-title">Segment host trends</div>
           <div className="dashboard-trends-scope">
-            CPU and load are averages, the others are totals · coordinator excluded
+            Segment hosts only: CPU and load are averages, memory is the share of the total, I/O, network and spill are
+            sums · Queries and sessions cover the whole cluster
           </div>
         </div>
         <span className="dashboard-trends-window">{data ? trendSourceLabel(data.response) : ""}</span>
