@@ -18,6 +18,7 @@ package httpui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
 	"github.com/apache/cloudberry-command-center/internal/config"
@@ -127,6 +130,22 @@ func TestLoginRejectsEmptyPassword(t *testing.T) {
 	rec := postLogin(newLoginTestServer(), `{"username":"gpadmin","password":""}`)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.Contains(t, rec.Body.String(), "password is required")
+}
+
+func TestLoginHidesUnverifiedPasswordCauseFromClient(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	server := newLoginTestServer()
+	wrongPassword := postLogin(server, `{"username":"gpadmin","password":"wrong"}`)
+
+	server.logger = zap.New(core).Sugar()
+	server.authenticateLogin = func(context.Context, config.PGConfig, config.AuthConfig, string, string) (*authn.Identity, error) {
+		return nil, fmt.Errorf("%w; the pg_hba.conf rule uses trust", authn.ErrPasswordNotVerified)
+	}
+	rec := postLogin(server, `{"username":"gpadmin","password":"anything"}`)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Equal(t, wrongPassword.Body.String(), rec.Body.String())
+	assert.Empty(t, rec.Result().Cookies())
+	assert.Equal(t, 1, logs.FilterMessageSnippet("pg_hba.conf").Len())
 }
 
 func TestLoginReturnsTooManyRequestsAfterRepeatedFailures(t *testing.T) {

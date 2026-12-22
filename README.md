@@ -173,14 +173,38 @@ Login hardening:
 - With database login enabled, user passwords travel from Command Center to the
   coordinator. Set `coordinator_connection.sslmode` to `require` or `verify-full`
   (the example config uses `allow`, which does not force TLS).
-- Empty passwords are rejected before any database connection is opened. Make
-  sure Command Center reaches the coordinator through an `md5`/`scram-sha-256`
-  pg_hba rule, not `trust`: with `trust`, any non-empty password is accepted for
-  the matching roles (gpinitsystem trusts `gpadmin` from the local host by default).
+- A login succeeds only when the coordinator asked for the password and verified
+  it. If the matching `pg_hba.conf` rule is `trust`, `peer`, `ident` or `cert`, the
+  login is rejected, because any password would be accepted. The user sees the usual
+  "invalid username or password"; the Command Center log names the `pg_hba.conf`
+  cause. There is no setting to turn this check off. Empty passwords are rejected
+  before any database connection is opened.
 - After 5 failed logins for one username, or 20 from one client IP, within
   5 minutes, `POST /api/auth/login` returns `429 Too Many Requests` with a
   `Retry-After` header. At most 8 login attempts run concurrently.
 - JSON request bodies are limited to 1 MiB (`413` above that).
+
+`gpinitsystem` trusts `gpadmin` from the local host by default, so on a typical
+install `gpadmin` cannot sign in to the Web UI until a password rule applies. Add a
+rule for the people who use the Web UI, above any broader `trust` rule (the first
+match wins), then run `gpstop -u` to reload:
+
+```
+# TYPE  DATABASE  USER       ADDRESS                     METHOD
+host    all       +cc_users  <command-center-host>/32    scram-sha-256
+```
+
+Here `cc_users` is an example group role whose members may sign in, and the address
+is the one from which Command Center connects to the coordinator (`127.0.0.1/32` when
+it connects over loopback). Each member needs a password, stored in a form that the
+method supports: `md5` rules accept both MD5 and SCRAM passwords, `scram-sha-256`
+only SCRAM. `password`, `ldap`, `pam` and `radius` rules work too. Add the rule on the
+standby coordinator as well, so that logins keep working after a failover.
+
+A rule that covers `gpadmin` itself also applies to every other tool that connects
+as `gpadmin` the same way, and to Command Center when
+`coordinator_connection.user` is `gpadmin`. Give those the password too, for example
+with `~/.pgpass` and `coordinator_connection.password`.
 
 The **Admin → Users & Roles** page lists non-system database roles and the UI
 permission each role would receive: superuser and `admin_roles` members are Admin,

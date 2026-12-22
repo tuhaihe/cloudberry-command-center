@@ -32,15 +32,18 @@ var ErrInvalidCredentials = errors.New("invalid username or password")
 // AuthenticateDatabase authenticates a UI login by opening a short-lived
 // connection as the supplied Cloudberry role. The connection uses the normal
 // Cloudberry pg_hba/password policy; the Command Center service account is not
-// used to bypass password verification.
+// used to bypass password verification. A connection that the server accepted
+// without checking the password is rejected with ErrPasswordNotVerified.
 func AuthenticateDatabase(ctx context.Context, pg config.PGConfig, authConfig config.AuthConfig, username, password string) (*Identity, error) {
 	username = strings.TrimSpace(username)
 	if username == "" || password == "" || len(pg.Addrs) == 0 {
 		return nil, ErrInvalidCredentials
 	}
+	var check passwordCheck
 	conn, err := ConnectCoordinator(ctx, pg, func(connConfig *pgx.ConnConfig) {
 		connConfig.User = username
 		connConfig.Password = password
+		connConfig.BuildFrontend = check.watch(connConfig.BuildFrontend)
 	})
 	if err != nil {
 		if IsAuthError(err) {
@@ -49,6 +52,10 @@ func AuthenticateDatabase(ctx context.Context, pg config.PGConfig, authConfig co
 		return nil, fmt.Errorf("connect to coordinator for login: %w", err)
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
+	if !check.verified {
+		return nil, fmt.Errorf("%w; the pg_hba.conf rule on %s that matches this role and the Command Center host uses trust, peer, ident or cert: change it to scram-sha-256, md5 or another password method",
+			ErrPasswordNotVerified, conn.Config().Host)
+	}
 
 	var isSuper bool
 	if err := conn.QueryRow(ctx, `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&isSuper); err != nil {

@@ -24,6 +24,30 @@ cd ci-smoke
 psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE EXTENSION IF NOT EXISTS gp_stats_collector'
 psql -X -v ON_ERROR_STOP=1 -d postgres -c 'SELECT version(); SELECT * FROM gp_segment_configuration'
 [[ $(psql -X -At -d postgres -c 'SHOW gpsc.enable') == on ]]
+# The Web UI rejects a login when the coordinator did not check the password,
+# and the demo cluster uses trust. Give the role a throwaway password and ask for
+# it on IPv4 loopback, which only Command Center uses here.
+smoke_password="ci-smoke-$RANDOM$RANDOM"
+psql -X -v ON_ERROR_STOP=1 -d postgres -q \
+  -c "ALTER ROLE \"$(id -un)\" PASSWORD '$smoke_password'"
+hba_file=$(psql -X -At -v ON_ERROR_STOP=1 -d postgres -c 'SHOW hba_file')
+cp -p "$hba_file" "$hba_file.smoke-orig"
+agent_pid=
+cleanup() {
+  if [[ -n "$agent_pid" ]]; then
+    kill "$agent_pid" 2>/dev/null || true
+    wait "$agent_pid" 2>/dev/null || true
+  fi
+  mv "$hba_file.smoke-orig" "$hba_file"
+  psql -X -d postgres -q -c 'SELECT pg_reload_conf()' > /dev/null || true
+}
+trap cleanup EXIT
+# The first matching rule wins. An md5 rule also accepts SCRAM passwords.
+{
+  echo "host all \"$(id -un)\" 127.0.0.1/32 md5"
+  cat "$hba_file.smoke-orig"
+} > "$hba_file"
+psql -X -v ON_ERROR_STOP=1 -d postgres -q -c 'SELECT pg_reload_conf()' > /dev/null
 cat > cloudberry-command-center.yaml <<EOF
 role: coordinator
 listen_port: 1432
@@ -39,6 +63,7 @@ coordinator_connection:
   addrs: ["127.0.0.1:${PGPORT}"]
   db: postgres
   user: $(id -un)
+  password: "$smoke_password"
   sslmode: disable
 app:
   app_name: command-center-ci
@@ -50,16 +75,10 @@ app:
 EOF
 "$root/devbin/cloudberry-command-center" --config-path "$PWD" > agent.log 2>&1 &
 agent_pid=$!
-trap 'kill "$agent_pid" 2>/dev/null || true; wait "$agent_pid" 2>/dev/null || true' EXIT
 # Authentication is enabled by default. Log in as the database role running
 # this script (gpadmin in CI, a member of the default admin_roles) and use the
 # session cookie for the API checks below.
-# Empty passwords are rejected, so give the role a throwaway password for this
-# run. The demo cluster uses trust auth; the database itself does not check it.
 cookie_jar="$PWD/cookies.txt"
-smoke_password="ci-smoke-$RANDOM$RANDOM"
-psql -X -v ON_ERROR_STOP=1 -d postgres -q \
-  -c "ALTER ROLE \"$(id -un)\" PASSWORD '$smoke_password'"
 login_payload=$(printf '{"username":"%s","password":"%s"}' "$(id -un)" "$smoke_password")
 # A successful process start alone does not establish database connectivity.
 # This endpoint goes through the coordinator gRPC service to the real catalog.
