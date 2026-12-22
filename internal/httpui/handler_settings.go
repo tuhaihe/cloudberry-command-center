@@ -235,9 +235,6 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if !s.requireAdmin(w, r) {
-		return
-	}
 	if s.settings == nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "settings snapshot is not available")
 		return

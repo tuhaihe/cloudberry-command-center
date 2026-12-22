@@ -17,6 +17,7 @@
 package httpcsv
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -24,8 +25,8 @@ import (
 )
 
 // WithSessionAuth protects CSV routes with the same signed session token that
-// the Web UI issues, backed by the same server-side session store. Clients can present it as the configured session cookie
-// or as "Authorization: Bearer <token>".
+// the Web UI issues, backed by the same server-side session store. Clients can
+// present it as the configured session cookie or as "Authorization: Bearer <token>".
 func WithSessionAuth(next http.Handler, manager *authn.Manager, cookieName string) http.Handler {
 	if cookieName == "" {
 		cookieName = "cc_session"
@@ -49,11 +50,40 @@ func WithSessionAuth(next http.Handler, manager *authn.Manager, cookieName strin
 		}
 		// CSV routes are read-only GETs, so the cached role is enough; a
 		// logged-out or revoked session is still rejected at once.
-		if _, err := manager.Authenticate(r.Context(), token, false); err != nil {
+		identity, err := manager.Authenticate(r.Context(), token, false)
+		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="cloudberry-command-center", error="invalid_token"`)
 			http.Error(w, "authentication required", http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityContextKey{}, identity)))
 	})
+}
+
+type identityContextKey struct{}
+
+// guard enforces the access policy of the route registered with pattern. Without
+// WithSessionAuth there is no identity: authentication is off then, and every
+// route that has a policy is open.
+func (h *Handler) guard(pattern string, next http.HandlerFunc) http.HandlerFunc {
+	policy, ok := authn.LookupPolicy(pattern)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !ok {
+			h.logger.Errorf("route %q has no access policy and is denied", pattern)
+			http.Error(w, "access denied", http.StatusForbidden)
+			return
+		}
+		if r.Method != policy.Method {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		// The CSV handlers cannot limit a request to one user, so only full
+		// access counts.
+		if identity, ok := r.Context().Value(identityContextKey{}).(*authn.Identity); ok &&
+			policy.Access(identity.Role) != authn.AccessFull {
+			http.Error(w, "your role cannot use the CSV service", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
 }

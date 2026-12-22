@@ -64,14 +64,26 @@ func (h *Handler) grpcServerReady(w http.ResponseWriter) bool {
 	return true
 }
 
+// routeMux is what RegisterRoutes needs of http.ServeMux. A test uses it to see
+// every route that is really registered.
+type routeMux interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
 // RegisterRoutes registers all CSV endpoints on the given mux.
-func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/csv/sessions", h.handleGetGPSessions)
-	mux.HandleFunc("/csv/session", h.handleGetGPSession)
-	mux.HandleFunc("/csv/queries", h.handleGetGPQueries)
-	mux.HandleFunc("/csv/query", h.handleGetGPQuery)
-	mux.HandleFunc("/csv/total_sessions_stat", h.handleGetTotalSessionsStat)
-	mux.HandleFunc("/csv/extensions", h.handleGetGPExtensions)
+//
+// Each route needs an entry in the policy table of package auth. Without one it
+// is denied to everyone.
+func (h *Handler) RegisterRoutes(mux routeMux) {
+	handle := func(pattern string, handler http.HandlerFunc) {
+		mux.HandleFunc(pattern, h.guard(pattern, handler))
+	}
+	handle("/csv/sessions", h.handleGetGPSessions)
+	handle("/csv/session", h.handleGetGPSession)
+	handle("/csv/queries", h.handleGetGPQueries)
+	handle("/csv/query", h.handleGetGPQuery)
+	handle("/csv/total_sessions_stat", h.handleGetTotalSessionsStat)
+	handle("/csv/extensions", h.handleGetGPExtensions)
 }
 
 // parseSessionFilters parses filter query parameters.

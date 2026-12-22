@@ -105,7 +105,7 @@ func (s *Server) handleTerminateQueries(w http.ResponseWriter, r *http.Request) 
 
 	ctx, cancel := context.WithTimeout(r.Context(), batchCancelTimeout)
 	defer cancel()
-	user := requestUser(r)
+	user, owner := requestUser(r), requestOwner(r)
 	results := make([]batchCancelResult, len(keys))
 	items := make([]actionItem, len(keys))
 	slots := make(chan struct{}, batchCancelConcurrency)
@@ -118,7 +118,7 @@ func (s *Server) handleTerminateQueries(w http.ResponseWriter, r *http.Request) 
 				<-slots
 				wg.Done()
 			}()
-			result, httpStatus := s.cancelOne(ctx, key, body.Reason, user)
+			result, httpStatus := s.cancelOne(ctx, key, body.Reason, user, owner)
 			results[i] = result
 			items[i] = actionItem{target: describeQuery(key.SSID, key.CCNT, body.Reason), status: httpStatus}
 		}()
@@ -130,8 +130,9 @@ func (s *Server) handleTerminateQueries(w http.ResponseWriter, r *http.Request) 
 }
 
 // cancelOne cancels one query of a batch. The returned HTTP status is the one
-// a single cancel would have had; it goes to the audit log.
-func (s *Server) cancelOne(ctx context.Context, key batchCancelKey, reason, user string) (batchCancelResult, int) {
+// a single cancel would have had; it goes to the audit log. With an owner, a
+// query of another user has the same result as a missing one.
+func (s *Server) cancelOne(ctx context.Context, key batchCancelKey, reason, user, owner string) (batchCancelResult, int) {
 	result := batchCancelResult{batchCancelKey: key}
 	// Do not start on items that are left after a timeout or a disconnect.
 	if ctx.Err() != nil {
@@ -142,6 +143,7 @@ func (s *Server) cancelOne(ctx context.Context, key batchCancelKey, reason, user
 		QueryKey:    &pbc.QueryKey{Ssid: key.SSID, Ccnt: key.CCNT},
 		Reason:      reason,
 		RequestedBy: user,
+		Owner:       owner,
 	})
 	switch {
 	case status.Code(err) == codes.FailedPrecondition:

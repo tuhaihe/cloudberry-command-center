@@ -17,7 +17,6 @@
 package httpui
 
 import (
-	"fmt"
 	"net/http"
 
 	pbm "github.com/apache/cloudberry-command-center/api/proto/agent_coordinator"
@@ -33,12 +32,12 @@ func (s *Server) handleGetTotalSessionsStat(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	req := &pbm.GetTotalSessionsReq{}
+	req := &pbm.GetTotalSessionsReq{Owner: requestOwner(r)}
 
 	resp, err := s.grpcServer.GetTotalSessionsStat(r.Context(), req)
 	if err != nil {
 		s.logger.Errorf("UI GetTotalSessionsStat error: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("error: %v", err))
+		writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
 		return
 	}
 

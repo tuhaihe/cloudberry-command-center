@@ -207,6 +207,7 @@ func parseSessionsRequest(r *http.Request) *pbm.GetGPSessionsReq {
 		PageSize:      pageSize,
 		PageToken:     pageToken,
 		ShowQueryType: queryType,
+		Owner:         requestOwner(r),
 	}
 }
 
@@ -233,7 +234,7 @@ func (s *Server) handleGetSessions(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.grpcServer.GetGPSessions(r.Context(), req)
 	if err != nil {
 		s.logger.Errorf("UI GetGPSessions error: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("error: %v", err))
+		writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
 		return
 	}
 
@@ -280,17 +281,23 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		SessionKey: &pbc.SessionKey{
 			SessId: sessID,
 		},
+		Owner: requestOwner(r),
 	}
 
 	resp, err := s.grpcServer.GetGPSession(r.Context(), req)
 	if err != nil {
 		s.logger.Errorf("UI GetGPSession error: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("error: %v", err))
+		writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
 		return
 	}
 
 	session := convertSessionState(resp.GetSessionsState())
 	if session == nil {
+		if requestOwner(r) != "" {
+			// Missing, or of another user.
+			writeJSONError(w, http.StatusNotFound, "session not found")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"session": nil,
 		})

@@ -114,66 +114,84 @@ func (s *Server) SetRecommendationsService(service *recommendations.Service) {
 	s.recommendationService = service
 }
 
+// routeMux is what RegisterRoutes needs of http.ServeMux. A test uses it to see
+// every route that is really registered.
+type routeMux interface {
+	Handle(pattern string, handler http.Handler)
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
 // RegisterRoutes registers all UI and API routes on the given mux.
-func (s *Server) RegisterRoutes(mux *http.ServeMux) {
+//
+// Each route needs an entry in the policy table of package auth. Without one it
+// is denied to everyone.
+func (s *Server) RegisterRoutes(mux routeMux) {
+	handle := func(pattern string, handler http.HandlerFunc) {
+		mux.HandleFunc(pattern, s.guard(pattern, handler))
+	}
+	// An action also writes to the audit log, whether it is denied or not.
+	action := func(pattern, name string, handler http.HandlerFunc) {
+		mux.HandleFunc(pattern, s.withActionAudit(name, s.guard(pattern, handler)))
+	}
+
 	// JSON API — read endpoints
-	mux.HandleFunc("/api/resource-manager", s.handleGetResourceManager)
-	mux.HandleFunc("/api/sessions", s.handleGetSessions)
-	mux.HandleFunc("/api/session/", s.handleGetSession)
-	mux.HandleFunc("/api/locks", s.handleGetLocks)
-	mux.HandleFunc("/api/queries", s.handleGetQueries)
-	mux.HandleFunc("/api/sessions/export", s.handleExportSessions)
-	mux.HandleFunc("/api/queries/export", s.handleExportQueries)
-	mux.HandleFunc("/api/history/export", s.handleExportHistory)
-	mux.HandleFunc("/api/history/queries", s.handleGetHistoryQueries)
-	mux.HandleFunc("/api/history/query", s.handleGetHistoryQuery)
-	mux.HandleFunc("/api/query/", s.handleGetQuery)
-	mux.HandleFunc("/api/stats/sessions", s.handleGetTotalSessionsStat)
-	mux.HandleFunc("/api/extensions", s.handleGetExtensions)
-	mux.HandleFunc("/api/extensions/consistency-check", s.handleGetExtensionConsistency)
-	mux.HandleFunc("/api/databases", s.handleListDatabases)
-	mux.HandleFunc("/api/databases/tree", s.handleDatabaseTree)
-	mux.HandleFunc("/api/databases/table", s.handleTableDetail)
-	mux.HandleFunc("/api/hosts/running-queries", s.handleGetHostsRunningQueries)
-	mux.HandleFunc("/api/hosts/", s.handleGetHostRunningQueries)
-	mux.HandleFunc("/api/metrics/trends", s.handleGetMetricsTrend)
-	mux.HandleFunc("/api/events", s.handleProcfsEvents)
-	mux.HandleFunc("/api/procfs/pid-proc-info", s.handleGetPidProcInfo)
-	mux.HandleFunc("/api/cluster/health", s.handleGetClusterHealth)
-	mux.HandleFunc("/api/cluster/info", s.handleGetClusterInfo)
-	mux.HandleFunc("/api/cluster/xid-age", s.handleGetClusterXIDAge)
-	mux.HandleFunc("/api/cluster/replication", s.handleGetClusterReplication)
-	mux.HandleFunc("/api/cluster/vacuum", s.handleGetClusterVacuum)
-	mux.HandleFunc("/api/configuration", s.handleGetConfiguration)
-	mux.HandleFunc("/api/storage", s.handleGetStorage)
-	mux.HandleFunc("/api/recommendations", s.handleGetRecommendations)
-	mux.HandleFunc("/api/config-advisor", s.handleGetConfigAdvisor)
-	mux.HandleFunc("/api/config-advisor/os", s.handleGetHostConfigAdvisor)
-	mux.HandleFunc("/api/pxf", s.handleGetPXF)
-	mux.HandleFunc("/api/backups", s.handleGetBackups)
+	handle("/api/resource-manager", s.handleGetResourceManager)
+	handle("/api/sessions", s.handleGetSessions)
+	handle("/api/session/", s.handleGetSession)
+	handle("/api/locks", s.handleGetLocks)
+	handle("/api/queries", s.handleGetQueries)
+	handle("/api/sessions/export", s.handleExportSessions)
+	handle("/api/queries/export", s.handleExportQueries)
+	handle("/api/history/export", s.handleExportHistory)
+	handle("/api/history/queries", s.handleGetHistoryQueries)
+	handle("/api/history/query", s.handleGetHistoryQuery)
+	handle("/api/query/", s.handleGetQuery)
+	handle("/api/stats/sessions", s.handleGetTotalSessionsStat)
+	handle("/api/extensions", s.handleGetExtensions)
+	handle("/api/extensions/consistency-check", s.handleGetExtensionConsistency)
+	handle("/api/databases", s.handleListDatabases)
+	handle("/api/databases/tree", s.handleDatabaseTree)
+	handle("/api/databases/table", s.handleTableDetail)
+	handle("/api/hosts/running-queries", s.handleGetHostsRunningQueries)
+	handle("/api/hosts/", s.handleGetHostRunningQueries)
+	handle("/api/metrics/trends", s.handleGetMetricsTrend)
+	handle("/api/events", s.handleProcfsEvents)
+	handle("/api/procfs/pid-proc-info", s.handleGetPidProcInfo)
+	handle("/api/cluster/health", s.handleGetClusterHealth)
+	handle("/api/cluster/info", s.handleGetClusterInfo)
+	handle("/api/cluster/xid-age", s.handleGetClusterXIDAge)
+	handle("/api/cluster/replication", s.handleGetClusterReplication)
+	handle("/api/cluster/vacuum", s.handleGetClusterVacuum)
+	handle("/api/configuration", s.handleGetConfiguration)
+	handle("/api/storage", s.handleGetStorage)
+	handle("/api/recommendations", s.handleGetRecommendations)
+	handle("/api/config-advisor", s.handleGetConfigAdvisor)
+	handle("/api/config-advisor/os", s.handleGetHostConfigAdvisor)
+	handle("/api/pxf", s.handleGetPXF)
+	handle("/api/backups", s.handleGetBackups)
 
-	// Authentication and audit (the global middleware allows login/me/logout).
-	mux.HandleFunc("/api/auth/me", s.handleAuthMe)
-	mux.HandleFunc("/api/auth/login", s.handleAuthLogin)
-	mux.HandleFunc("/api/auth/logout", s.handleAuthLogout)
-	mux.HandleFunc("/api/audit-log", s.handleGetAuditLog)
-	mux.HandleFunc("/api/roles", s.handleGetRoles)
-	mux.HandleFunc("/api/alerts", s.handleGetAlerts)
-	mux.HandleFunc("/api/settings", s.handleGetSettings)
+	// Authentication and audit (login, me and logout are public).
+	handle("/api/auth/me", s.handleAuthMe)
+	handle("/api/auth/login", s.handleAuthLogin)
+	handle("/api/auth/logout", s.handleAuthLogout)
+	handle("/api/audit-log", s.handleGetAuditLog)
+	handle("/api/roles", s.handleGetRoles)
+	handle("/api/alerts", s.handleGetAlerts)
+	handle("/api/settings", s.handleGetSettings)
 
-	// JSON API — action endpoints, role-gated and audit logged.
-	mux.HandleFunc("/api/action/terminate-session", s.withActionAudit("terminate-session", s.handleTerminateSession))
-	mux.HandleFunc("/api/action/terminate-query", s.withActionAudit("terminate-query", s.handleTerminateQuery))
-	mux.HandleFunc("/api/action/terminate-queries", s.withActionAudit("terminate-queries", s.handleTerminateQueries))
-	mux.HandleFunc("/api/action/terminate-sessions", s.withActionAudit("terminate-sessions", s.handleTerminateSessions))
-	mux.HandleFunc("/api/action/move-query-rsg", s.withActionAudit("move-query-rsg", s.handleMoveQueryToResourceGroup))
-	mux.HandleFunc("/api/alerts/ack", s.withActionAudit("ack-alert", s.handleAckAlert))
-	mux.HandleFunc("/api/alerts/test-notification", s.withActionAudit("test-notification", s.handleTestNotification))
-	mux.HandleFunc("/api/sql/meta", s.handleGetSQLMeta)
-	mux.HandleFunc("/api/sql/history", s.handleGetSQLHistory)
-	mux.HandleFunc("/api/sql/execute", s.handleSQLExecute)
-	mux.HandleFunc("/api/workload/queues", s.handleGetWorkloadQueues)
-	mux.HandleFunc("/api/workload/rules", s.handleGetWorkloadRules)
+	// JSON API — action endpoints, audit logged.
+	action("/api/action/terminate-session", "terminate-session", s.handleTerminateSession)
+	action("/api/action/terminate-query", "terminate-query", s.handleTerminateQuery)
+	action("/api/action/terminate-queries", "terminate-queries", s.handleTerminateQueries)
+	action("/api/action/terminate-sessions", "terminate-sessions", s.handleTerminateSessions)
+	action("/api/action/move-query-rsg", "move-query-rsg", s.handleMoveQueryToResourceGroup)
+	action("/api/alerts/ack", "ack-alert", s.handleAckAlert)
+	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
+	handle("/api/sql/meta", s.handleGetSQLMeta)
+	handle("/api/sql/history", s.handleGetSQLHistory)
+	handle("/api/sql/execute", s.handleSQLExecute)
+	handle("/api/workload/queues", s.handleGetWorkloadQueues)
+	handle("/api/workload/rules", s.handleGetWorkloadRules)
 
 	// Static files — SPA fallback
 	mux.Handle("/", spaHandler())

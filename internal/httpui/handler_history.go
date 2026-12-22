@@ -53,6 +53,7 @@ func parseHistorySearchParams(r *http.Request) (queryhistory.SearchParams, error
 		QueryText:     strings.TrimSpace(q.Get("q")),
 		ResourceGroup: strings.TrimSpace(q.Get("rsgname")),
 		ShowSystem:    false,
+		Owner:         requestOwner(r),
 	}
 
 	var err error
@@ -154,7 +155,7 @@ func (s *Server) handleGetHistoryQueries(w http.ResponseWriter, r *http.Request)
 	result, err := s.history.Search(ctx, params)
 	if err != nil {
 		s.logger.Errorf("UI query history search error: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("error: %v", err))
+		writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
 		return
 	}
 
@@ -173,6 +174,7 @@ func parseHistoryDetailParams(r *http.Request) (queryhistory.DetailParams, error
 		QueryID:  strings.TrimSpace(q.Get("query_id")),
 		PlanID:   strings.TrimSpace(q.Get("plan_id")),
 		StatKind: strings.TrimSpace(q.Get("stat_kind")),
+		Owner:    requestOwner(r),
 	}
 
 	parseUint := func(name string, required bool) (uint64, error) {
@@ -240,7 +242,7 @@ func (s *Server) handleGetHistoryQuery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.logger.Errorf("UI query history detail error: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("error: %v", err))
+		writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, historyDetailResponse{Query: detail})

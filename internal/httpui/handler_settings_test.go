@@ -178,7 +178,7 @@ func TestSettingsRequiresAdmin(t *testing.T) {
 	server := newTestServer()
 	server.ConfigureAuth(cfg.Auth, cfg.CoordinatorConnection)
 	server.SetSettingsConfig(cfg)
-	handler := server.authMiddleware(http.HandlerFunc(server.handleGetSettings))
+	handler := server.authMiddleware(server.guard("/api/settings", server.handleGetSettings))
 
 	withoutCookie := httptest.NewRecorder()
 	handler.ServeHTTP(withoutCookie, httptest.NewRequest(http.MethodGet, "/api/settings", nil))

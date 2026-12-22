@@ -35,9 +35,6 @@ func (s *Server) handleGetRoles(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if !s.requireAdmin(w, r) {
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	roles, err := authn.ListDatabaseRoles(ctx, s.pgConfig, s.authConfig)

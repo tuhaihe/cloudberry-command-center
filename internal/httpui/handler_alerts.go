@@ -59,9 +59,6 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "alerts service is not initialized")
 		return
 	}
-	if !s.requireOperator(w, r) {
-		return
-	}
 	if !validateActionRequest(w, r) {
 		return
 	}
@@ -96,10 +93,6 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTestNotification(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	// withActionAudit lets operators through; this endpoint is for admins.
-	if !s.requireAdmin(w, r) {
 		return
 	}
 	if s.alerts == nil {

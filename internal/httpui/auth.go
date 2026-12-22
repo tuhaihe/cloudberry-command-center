@@ -177,12 +177,8 @@ func isMutatingMethod(method string) bool {
 }
 
 func isAuthPublicPath(path string) bool {
-	switch path {
-	case "/api/auth/login", "/api/auth/me", "/api/auth/logout":
-		return true
-	default:
-		return false
-	}
+	policy, ok := authn.LookupPolicy(path)
+	return ok && policy.Public
 }
 
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
@@ -205,38 +201,6 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(withAuthIdentity(r.Context(), identity)))
 	})
-}
-
-func (s *Server) requireOperator(w http.ResponseWriter, r *http.Request) bool {
-	if !s.authEnabled() {
-		return true
-	}
-	identity, ok := authIdentityFromContext(r.Context())
-	if !ok {
-		writeJSONError(w, http.StatusUnauthorized, "authentication required")
-		return false
-	}
-	if !identity.Role.CanOperate() {
-		writeJSONError(w, http.StatusForbidden, "operator or admin role required")
-		return false
-	}
-	return true
-}
-
-func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	if !s.authEnabled() {
-		return true
-	}
-	identity, ok := authIdentityFromContext(r.Context())
-	if !ok {
-		writeJSONError(w, http.StatusUnauthorized, "authentication required")
-		return false
-	}
-	if identity.Role != authn.RoleAdmin {
-		writeJSONError(w, http.StatusForbidden, "admin role required")
-		return false
-	}
-	return true
 }
 
 func (s *Server) authUser(identity *authn.Identity) *authUserResponse {
@@ -457,6 +421,8 @@ func (w *statusRecorder) Write(data []byte) (int, error) {
 	return w.ResponseWriter.Write(data)
 }
 
+// withActionAudit writes an audit entry for the action. next checks the access
+// policy, so a denied request is audited too.
 func (s *Server) withActionAudit(action string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -467,17 +433,6 @@ func (s *Server) withActionAudit(action string, next http.HandlerFunc) http.Hand
 		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
 		identity, _ := authIdentityFromContext(r.Context())
-		if s.authEnabled() {
-			if identity == nil {
-				writeJSONError(w, http.StatusUnauthorized, "authentication required")
-				return
-			}
-			if !identity.Role.CanOperate() {
-				s.recordAudit(audit.Entry{User: identity.Username, Role: string(identity.Role), Action: "action." + action, Target: describeActionTarget(action, bodyBytes), Outcome: "denied", Status: http.StatusForbidden, ClientIP: clientIP(r)})
-				writeJSONError(w, http.StatusForbidden, "operator or admin role required")
-				return
-			}
-		}
 		recorder := &statusRecorder{ResponseWriter: w}
 		next(recorder, r)
 		status := recorder.status
@@ -573,9 +528,6 @@ func (s *Server) recordAudit(entry audit.Entry) {
 func (s *Server) handleGetAuditLog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if !s.requireAdmin(w, r) {
 		return
 	}
 	limit := 200

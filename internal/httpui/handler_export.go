@@ -242,7 +242,7 @@ func convertedRows(states []*pbc.SessionState, convert func(*pbc.SessionState) m
 func (s *Server) failExport(w http.ResponseWriter, r *http.Request, name, format string, err error) {
 	s.logger.Errorf("UI export of %s failed: %v", name, err)
 	s.auditExport(r, name, format, 0, false, http.StatusInternalServerError)
-	writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("error: %v", err))
+	writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
 }
 
 // writeExport streams the rows. When it cannot finish, it aborts the

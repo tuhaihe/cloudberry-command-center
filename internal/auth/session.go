@@ -35,13 +35,23 @@ import (
 type Role string
 
 const (
+	// RoleSelf sees and cancels only the user's own sessions and queries.
+	RoleSelf     Role = "self"
 	RoleBasic    Role = "basic"
 	RoleOperator Role = "operator"
 	RoleAdmin    Role = "admin"
 )
 
-func (r Role) CanOperate() bool {
-	return r == RoleOperator || r == RoleAdmin
+// roleRank orders the roles. An unknown role has rank 0 and so no rights.
+var roleRank = map[Role]int{RoleSelf: 1, RoleBasic: 2, RoleOperator: 3, RoleAdmin: 4}
+
+// Valid reports whether r is a known role.
+func (r Role) Valid() bool {
+	return roleRank[r] > 0
+}
+
+func (r Role) atLeast(minimum Role) bool {
+	return r.Valid() && minimum.Valid() && roleRank[r] >= roleRank[minimum]
 }
 
 type Identity struct {
@@ -305,7 +315,7 @@ func (m *Manager) parse(token string) (*sessionPayload, error) {
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil || payload.Subject == "" || payload.SessionID == "" {
 		return nil, fmt.Errorf("%w: bad payload", ErrSessionInvalid)
 	}
-	if payload.Role != RoleBasic && payload.Role != RoleOperator && payload.Role != RoleAdmin {
+	if !payload.Role.Valid() {
 		return nil, fmt.Errorf("%w: bad role", ErrSessionInvalid)
 	}
 	if !time.Unix(payload.ExpiresAt, 0).After(m.now()) {

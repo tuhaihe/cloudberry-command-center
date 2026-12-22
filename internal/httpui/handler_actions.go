@@ -169,6 +169,7 @@ func (s *Server) handleTerminateQuery(w http.ResponseWriter, r *http.Request) {
 		},
 		Reason:      body.Reason,
 		RequestedBy: requestUser(r),
+		Owner:       requestOwner(r),
 	}
 
 	resp, err := s.actionServer.TerminateQuery(r.Context(), req)

@@ -101,10 +101,7 @@ func TestMutatingRequestUsesFreshRole(t *testing.T) {
 	server.authManager.SetRoleValidator(func(ctx context.Context, username string) (authn.RoleState, error) {
 		return authn.RoleState{Role: role}, lookupErr
 	}, time.Hour)
-	handler := server.authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !server.requireOperator(w, r) {
-			return
-		}
+	handler := server.authMiddleware(server.guard("/api/action/terminate-session", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	token, err := server.authManager.Issue("alice", authn.RoleOperator)
