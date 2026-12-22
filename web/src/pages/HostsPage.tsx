@@ -304,6 +304,7 @@ export default function HostsPage() {
     () => mergeHostInventory(data?.hosts ?? [], healthData?.segments ?? []),
     [data, healthData],
   );
+  const hostNames = useMemo(() => rows.map((host) => host.hostName).sort(), [rows]);
   const downHosts = rows.filter((host) => host.availability === "down");
 
   const columns = [
@@ -476,7 +477,7 @@ export default function HostsPage() {
         />
       )}
 
-      <HostTrendsPanel />
+      <HostTrendsPanel hostNames={hostNames} />
 
       <Card style={{ marginBottom: 16 }}>
         <Space>

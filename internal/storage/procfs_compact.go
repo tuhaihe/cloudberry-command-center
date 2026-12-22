@@ -202,6 +202,8 @@ func slimHostStatMap(hostStat HostStatMap) HostStatMap {
 			MemoryTotalBytes:     value.MemoryTotalBytes,
 			MemoryAvailableBytes: value.MemoryAvailableBytes,
 			SwapTotalBytes:       value.SwapTotalBytes,
+			Counters:             value.Counters,
+			Rates:                value.Rates,
 		}
 	}
 	return result

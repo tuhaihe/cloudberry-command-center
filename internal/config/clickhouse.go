@@ -27,8 +27,8 @@ const (
 	SchemaManagementVerifyOnly = "verify_only"
 	SchemaManagementDumpOnly   = "dump_only"
 
-	OnBufferOverflowDropOldest = "drop_oldest"
-	OnBufferOverflowBlock      = "block"
+	DefaultMetricsRetentionDays    = 30
+	DefaultFilesystemRetentionDays = 400
 
 	ClickhousePasswordEnv = "CLOUDBERRY_COMMAND_CENTER_CH_PASSWORD"
 
@@ -46,13 +46,6 @@ type ClickhouseTLSConfig struct {
 	InsecureSkipVerify bool   `config:"insecure_skip_verify" yaml:"insecure_skip_verify"`
 }
 
-type ClickhouseSinks struct {
-	QueryEvents       bool `config:"query_events" yaml:"query_events"`
-	AggregatedMetrics bool `config:"aggregated_metrics" yaml:"aggregated_metrics"`
-	SessionSnapshots  bool `config:"session_snapshots" yaml:"session_snapshots"`
-	PlanNodes         bool `config:"plan_nodes" yaml:"plan_nodes"`
-}
-
 type ClickhouseConfig struct {
 	Enabled  bool     `config:"enabled" yaml:"enabled"`
 	Addrs    []string `config:"addrs" yaml:"addrs"`
@@ -61,46 +54,36 @@ type ClickhouseConfig struct {
 	Password string   `config:"password" yaml:"password"`
 
 	SchemaManagement string `config:"schema_management" yaml:"schema_management"`
-	RetentionDays    int    `config:"retention_days" yaml:"retention_days"`
+	// RetentionDays is the TTL of the sessions, statements and segments
+	// tables. 0 keeps the TTL the tables already have. Lowering it deletes
+	// data, so only an explicit value changes a table.
+	RetentionDays int `config:"retention_days" yaml:"retention_days"`
+	// MetricsRetentionDays is the TTL of the host, cluster and resource group
+	// metric tables; FilesystemRetentionDays is the TTL of the filesystem
+	// usage table. 0 keeps the existing TTL.
+	MetricsRetentionDays    int `config:"metrics_retention_days" yaml:"metrics_retention_days"`
+	FilesystemRetentionDays int `config:"filesystem_retention_days" yaml:"filesystem_retention_days"`
 
-	BatchSize        int           `config:"batch_size" yaml:"batch_size"`
-	FlushInterval    time.Duration `config:"flush_interval" yaml:"flush_interval"`
-	BufferMaxRows    int           `config:"buffer_max_rows" yaml:"buffer_max_rows"`
-	OnBufferOverflow string        `config:"on_buffer_overflow" yaml:"on_buffer_overflow"`
-	AsyncInsert      bool          `config:"async_insert" yaml:"async_insert"`
-
-	MinDurationMs              int `config:"min_duration_ms" yaml:"min_duration_ms"`
-	SessionSnapshotIntervalSec int `config:"session_snapshot_interval_sec" yaml:"session_snapshot_interval_sec"`
+	AsyncInsert bool `config:"async_insert" yaml:"async_insert"`
 
 	DialTimeout time.Duration `config:"dial_timeout" yaml:"dial_timeout"`
 	ReadTimeout time.Duration `config:"read_timeout" yaml:"read_timeout"`
 
-	TLS   ClickhouseTLSConfig `yaml:"tls"`
-	Sinks ClickhouseSinks     `yaml:"sinks"`
+	TLS ClickhouseTLSConfig `yaml:"tls"`
 }
 
 func DefaultClickhouseConfig() ClickhouseConfig {
 	return ClickhouseConfig{
-		Enabled:                    false,
-		Database:                   "cloudberry_command_center",
-		User:                       "cloudberry_command_center_writer",
-		SchemaManagement:           SchemaManagementAuto,
-		RetentionDays:              30,
-		BatchSize:                  10000,
-		FlushInterval:              10 * time.Second,
-		BufferMaxRows:              100000,
-		OnBufferOverflow:           OnBufferOverflowDropOldest,
-		AsyncInsert:                true,
-		MinDurationMs:              100,
-		SessionSnapshotIntervalSec: 10,
-		DialTimeout:                5 * time.Second,
-		ReadTimeout:                30 * time.Second,
-		Sinks: ClickhouseSinks{
-			QueryEvents:       true,
-			AggregatedMetrics: true,
-			SessionSnapshots:  true,
-			PlanNodes:         false,
-		},
+		Enabled:                 false,
+		Database:                "cloudberry_command_center",
+		User:                    "cloudberry_command_center_writer",
+		SchemaManagement:        SchemaManagementAuto,
+		RetentionDays:           0,
+		MetricsRetentionDays:    DefaultMetricsRetentionDays,
+		FilesystemRetentionDays: DefaultFilesystemRetentionDays,
+		AsyncInsert:             true,
+		DialTimeout:             5 * time.Second,
+		ReadTimeout:             30 * time.Second,
 	}
 }
 
@@ -139,29 +122,17 @@ func (c *ClickhouseConfig) Validate() error {
 		return fmt.Errorf("clickhouse: schema_management must be one of auto|verify_only|dump_only, got %q", c.SchemaManagement)
 	}
 
-	switch c.OnBufferOverflow {
-	case OnBufferOverflowDropOldest, OnBufferOverflowBlock:
-	default:
-		return fmt.Errorf("clickhouse: on_buffer_overflow must be one of drop_oldest|block, got %q", c.OnBufferOverflow)
-	}
-
-	if c.RetentionDays <= 0 {
-		return fmt.Errorf("clickhouse: retention_days must be > 0, got %d", c.RetentionDays)
-	}
-	if c.MinDurationMs < 0 {
-		return fmt.Errorf("clickhouse: min_duration_ms must be >= 0, got %d", c.MinDurationMs)
-	}
-	if c.BatchSize <= 0 {
-		return fmt.Errorf("clickhouse: batch_size must be > 0, got %d", c.BatchSize)
-	}
-	if c.BufferMaxRows <= 0 {
-		return fmt.Errorf("clickhouse: buffer_max_rows must be > 0, got %d", c.BufferMaxRows)
-	}
-	if c.FlushInterval <= 0 {
-		return fmt.Errorf("clickhouse: flush_interval must be > 0, got %s", c.FlushInterval)
-	}
-	if c.SessionSnapshotIntervalSec <= 0 && c.Sinks.SessionSnapshots {
-		return fmt.Errorf("clickhouse: session_snapshot_interval_sec must be > 0 when session_snapshots sink is enabled")
+	for _, setting := range []struct {
+		name string
+		days int
+	}{
+		{"retention_days", c.RetentionDays},
+		{"metrics_retention_days", c.MetricsRetentionDays},
+		{"filesystem_retention_days", c.FilesystemRetentionDays},
+	} {
+		if setting.days < 0 {
+			return fmt.Errorf("clickhouse: %s must be >= 0 (0 keeps the existing TTL), got %d", setting.name, setting.days)
+		}
 	}
 	if c.DialTimeout <= 0 {
 		return fmt.Errorf("clickhouse: dial_timeout must be > 0")

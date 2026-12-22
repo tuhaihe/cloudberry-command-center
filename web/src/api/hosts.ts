@@ -68,7 +68,38 @@ export function getHostsRunningQueries(options: RequestOptions = {}) {
   return get<HostsRunningQueriesResponse>("/api/hosts/running-queries", options);
 }
 
-export interface MetricsTrendClusterPoint {
+/**
+ * Trend metrics by name. A missing name means the value is not known: an older
+ * agent, a host reboot or a missed sample. It never means 0. CPU values are
+ * fractions from 0 to 1.
+ */
+export type MetricName =
+  | "cpuUsage" | "cpuUser" | "cpuSystem" | "cpuIowait" | "cpuSteal"
+  | "load1" | "load5" | "load15"
+  | "memoryUsedBytes" | "memoryTotalBytes" | "swapUsedBytes" | "swapTotalBytes"
+  | "committedBytes" | "commitLimitBytes"
+  | "netRxBytesPerSec" | "netTxBytesPerSec"
+  | "hostReadBytesPerSec" | "hostWriteBytesPerSec"
+  | "queryReadBytesPerSec" | "queryWriteBytesPerSec" | "queryMemoryBytes"
+  | "spillBytes" | "activeQueries"
+  | "runningQueries" | "queuedQueries" | "blockedQueries" | "sessions" | "maxConnections";
+
+export type MetricValues = Partial<Record<MetricName, number>>;
+
+export interface TrendPoint {
+  metrics: MetricValues;
+  /** Highest value in the step; only when a frame covers several samples. */
+  max?: MetricValues;
+}
+
+/** The part of a frame that every source has. */
+export interface TrendFrame {
+  time: string;
+  cluster: TrendPoint;
+  hosts: Array<TrendPoint & { hostName: string }>;
+}
+
+export interface MetricsTrendClusterPoint extends TrendPoint {
   cpuUsageAvg: number;
   cpuUsageMax: number;
   memoryUsedBytes: number;
@@ -80,7 +111,7 @@ export interface MetricsTrendClusterPoint {
   hostCount: number;
 }
 
-export interface MetricsTrendHostPoint {
+export interface MetricsTrendHostPoint extends TrendPoint {
   hostName: string;
   segindex: number[];
   cpuUsage: number;
@@ -103,20 +134,45 @@ export interface MetricsTrendFrame {
   hosts: MetricsTrendHostPoint[];
 }
 
-export interface MetricsTrendResponse {
+export interface TrendLongRange {
+  available: boolean;
+  reason?: string;
+  maxDays: number;
+}
+
+export interface TrendResponse<Frame extends TrendFrame = TrendFrame> {
   generatedAt: string;
   from: string;
   to: string;
-  frames: MetricsTrendFrame[];
+  frames: Frame[];
   hostNames: string[];
+  source: "memory" | "clickhouse";
+  stepSeconds: number;
+  longRange: TrendLongRange;
 }
 
-export function getMetricsTrend(params: { from?: string; to?: string } = {}, options: RequestOptions = {}) {
+export interface TrendParams {
+  from?: string;
+  to?: string;
+  /** Limits the host series to one host. */
+  host?: string;
+  /** "segments" leaves the coordinator host out of the cluster values. */
+  scope?: "all" | "segments";
+}
+
+export function getMetricsTrend(params: TrendParams = {}, options: RequestOptions = {}) {
   const q = new URLSearchParams();
-  if (params.from) q.set("from", params.from);
-  if (params.to) q.set("to", params.to);
+  for (const [name, value] of Object.entries(params)) {
+    if (value) q.set(name, value);
+  }
   const qs = q.toString();
-  return get<MetricsTrendResponse>(`/api/metrics/trends${qs ? `?${qs}` : ""}`, options);
+  return get<TrendResponse>(`/api/metrics/trends${qs ? `?${qs}` : ""}`, options);
+}
+
+/** Frames of the last minutes. They come from memory and have every field. */
+export function getLiveMetrics(options: RequestOptions = {}) {
+  const from = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  return get<TrendResponse<MetricsTrendFrame>>(`/api/metrics/trends?${new URLSearchParams({ from })}`, options);
 }
 
 export function getHostRunningQueries(

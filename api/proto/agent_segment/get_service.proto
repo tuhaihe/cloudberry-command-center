@@ -72,6 +72,25 @@ message HostOSConfig {
     map<string, string> values = 1;
 }
 
+// Cumulative host counters. The coordinator computes rates from two samples,
+// so several coordinators can poll one agent without disturbing each other.
+message HostCounters {
+    string boot_id = 1;              // changes on every boot
+    int64  sample_unix_ms = 2;       // agent clock when the counters were read
+    double cpu_user_seconds = 3;     // user + nice
+    double cpu_system_seconds = 4;   // system + irq + softirq
+    double cpu_iowait_seconds = 5;
+    double cpu_idle_seconds = 6;
+    double cpu_steal_seconds = 7;
+    uint64 net_rx_bytes = 8;         // physical interfaces, a bond counted once
+    uint64 net_tx_bytes = 9;
+    uint64 disk_read_bytes = 10;     // whole disks, stacked devices not counted
+    uint64 disk_write_bytes = 11;
+    uint64 swap_free_bytes = 12;
+    uint64 committed_as_bytes = 13;
+    uint64 commit_limit_bytes = 14;
+}
+
 message GetHostStatResponse {
 
     // /proc/loadavg statistics
@@ -96,6 +115,9 @@ message GetHostStatResponse {
     // MemAvailable from /proc/meminfo: memory the kernel can hand out without
     // swapping (free + reclaimable page cache). 0 means not reported (older agent).
     uint64 memory_available_bytes = 8;
+
+    // cumulative counters of the whole host; older agents leave it unset
+    HostCounters counters = 9;
 }    
 
 message QueryData {

@@ -843,6 +843,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/extensions/consistency-check` | Coordinator-only extension inventory. `checked` is false and every result has `checkStatus: "not_checked"` until cross-host comparison is implemented; `isConsistent` is not a positive result. |
 | `GET` | `/api/databases` | List available databases |
 | `GET` | `/api/settings` | Read-only effective Command Center configuration snapshot. Requires the admin role when authentication is enabled. |
+| `GET` | `/api/metrics/trends` | Host and cluster trends, see [Metric trends](#metric-trends). |
 | `GET` | `/api/cluster/info` | Database identity parsed from the coordinator `SELECT version()` string: `system`, `version`, `postgresVersion`, `build`, `platform`, and the raw `raw` value. |
 | `GET` | `/api/cluster/xid-age` | Worst per-database XID/MXID age across the coordinator and all segments, plus wraparound percentage and remaining transactions. |
 | `GET` | `/api/cluster/replication` | Per-content primary/mirror WAL stream state, sync state/error, write/flush/replay lag, and LSN positions. |
@@ -850,6 +851,21 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/storage` | Storage overview, cached for 2 minutes and shared by concurrent requests (`fromCache`, `stale`). Skew comes from a background job over the `recommendations.skew_max_tables` largest tables per database (`skewPending`, `skewCollectedAt`, `skewErrors`). Unreadable databases are listed in `databaseErrors`. `?refresh=true` reloads now. |
 | `GET` | `/api/recommendations` | Cached maintenance recommendations; an expired snapshot is returned while a background refresh runs. Skipped databases are listed in `databaseErrors`. `?refresh=true` waits for a new scan. |
 | `GET` | `/api/databases/tree` | Databases, schemas and top-level tables, cached for 1 minute (`?refresh=true` reloads). Leaf partitions are collapsed under their root (`partitionCount`); use `/api/databases/table` to list them. An unreadable database keeps its entry with `error` and is listed in `databaseErrors`. |
+
+### Metric trends
+
+`GET /api/metrics/trends?from=&to=&step=&host=&scope=`
+
+`from` and `to` are RFC 3339 times, `step` is in seconds, `host` limits the host series to one
+host, and `scope=segments` leaves the coordinator host out of the cluster values. The last 30
+minutes come from memory (`source: "memory"`), older ranges of up to 31 days from ClickHouse
+(`source: "clickhouse"`; host series only with `host`). `longRange` says whether ranges over 30
+minutes are available and, if not, the `reason`. Without ClickHouse a wider range returns what is in memory.
+
+Each frame has `cluster.metrics` and `hosts[].metrics`, and `max` with the highest value when a
+frame covers several samples. A metric that is missing is not known; it does not mean 0. CPU values
+are fractions from 0 to 1. `hostReadBytesPerSec` / `hostWriteBytesPerSec` cover all disk I/O of the
+host, `queryReadBytesPerSec` / `queryWriteBytesPerSec` only the query processes.
 
 ### Settings Endpoint
 

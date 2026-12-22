@@ -35,6 +35,9 @@ type fakeConn struct {
 	// values are copied into dest via reflection.
 	selectResponses []selectResponse
 	selectIdx       int
+
+	// tables answers the system.tables query of ApplyRetention.
+	tables []tableEngineRow
 }
 
 type execCall struct {
@@ -56,7 +59,11 @@ func (f *fakeConn) Exec(_ context.Context, query string, args ...any) error {
 	return nil
 }
 
-func (f *fakeConn) Select(_ context.Context, dest any, _ string, _ ...any) error {
+func (f *fakeConn) Select(_ context.Context, dest any, query string, _ ...any) error {
+	if query == selectTableEnginesSQL {
+		*dest.(*[]tableEngineRow) = f.tables
+		return nil
+	}
 	if f.selectIdx >= len(f.selectResponses) {
 		return errors.New("fakeConn: no select response queued")
 	}
@@ -212,8 +219,8 @@ func TestApplyMigrations_FreshDatabase(t *testing.T) {
 		},
 	}
 	err := ApplyMigrations(context.Background(), conn, MigrateOptions{
-		RetentionDays: 30,
-		AgentVersion:  "1.2.3",
+		Retention:    Retention{RetentionDays: 30},
+		AgentVersion: "1.2.3",
 	})
 	if err != nil {
 		t.Fatalf("ApplyMigrations: %v", err)
@@ -283,7 +290,7 @@ func TestApplyMigrations_AlreadyAtExpectedVersion(t *testing.T) {
 			maxVersionResp(int32(ExpectedSchemaVersion)),
 		},
 	}
-	err := ApplyMigrations(context.Background(), conn, MigrateOptions{RetentionDays: 30})
+	err := ApplyMigrations(context.Background(), conn, MigrateOptions{Retention: Retention{RetentionDays: 30}})
 	if err != nil {
 		t.Fatalf("ApplyMigrations: %v", err)
 	}
@@ -304,7 +311,7 @@ func TestApplyMigrations_DowngradeForbidden(t *testing.T) {
 			maxVersionResp(int32(ExpectedSchemaVersion + 5)),
 		},
 	}
-	err := ApplyMigrations(context.Background(), conn, MigrateOptions{RetentionDays: 30})
+	err := ApplyMigrations(context.Background(), conn, MigrateOptions{Retention: Retention{RetentionDays: 30}})
 	if err == nil {
 		t.Fatal("expected error for downgrade scenario")
 	}
@@ -313,11 +320,11 @@ func TestApplyMigrations_DowngradeForbidden(t *testing.T) {
 	}
 }
 
-func TestApplyMigrations_RetentionDaysRequired(t *testing.T) {
+func TestApplyMigrations_NegativeRetention(t *testing.T) {
 	conn := &fakeConn{}
-	err := ApplyMigrations(context.Background(), conn, MigrateOptions{RetentionDays: 0})
+	err := ApplyMigrations(context.Background(), conn, MigrateOptions{Retention: Retention{RetentionDays: -1}})
 	if err == nil {
-		t.Fatal("expected error for missing retention_days")
+		t.Fatal("expected error for negative retention_days")
 	}
 	if len(conn.execLog) != 0 {
 		t.Errorf("no Exec should run when validation fails, got %d", len(conn.execLog))
@@ -333,7 +340,7 @@ func TestApplyMigrations_MidMigrationFailure(t *testing.T) {
 		selectResponses: []selectResponse{metaExistsResp(false)},
 		execErrAt:       map[int]error{2: wantErr},
 	}
-	err := ApplyMigrations(context.Background(), conn, MigrateOptions{RetentionDays: 30})
+	err := ApplyMigrations(context.Background(), conn, MigrateOptions{Retention: Retention{RetentionDays: 30}})
 	if err == nil {
 		t.Fatal("expected error from mid-migration failure")
 	}
@@ -354,7 +361,7 @@ func TestApplyMigrations_DefaultsAgentVersion(t *testing.T) {
 		selectResponses: []selectResponse{metaExistsResp(false)},
 	}
 	err := ApplyMigrations(context.Background(), conn, MigrateOptions{
-		RetentionDays: 14,
+		Retention: Retention{RetentionDays: 14},
 		// AgentVersion intentionally empty.
 	})
 	if err != nil {
@@ -367,7 +374,7 @@ func TestApplyMigrations_DefaultsAgentVersion(t *testing.T) {
 	if v, ok := conn.execLog[idx].args[1].(string); !ok || v != "unknown" {
 		t.Errorf("agent_version arg = %v, want unknown", conn.execLog[idx].args[1])
 	}
-	if !strings.Contains(strings.Join(execQueries(conn.execLog), "\n"), "toIntervalDay(60)") {
+	if !strings.Contains(strings.Join(execQueries(conn.execLog), "\n"), "toIntervalDay(14)") {
 		t.Error("sessions_part TTL was not rendered into DDL")
 	}
 }
@@ -380,8 +387,8 @@ func execQueries(log []execCall) []string {
 	return out
 }
 
-func TestApplyMigrations_UpgradeFromV1AppliesOnly0002(t *testing.T) {
-	// A v1 database gets only the 0002 ALTERs and one new meta row with version 2.
+func TestApplyMigrations_UpgradeFromV1SkipsAppliedMigrations(t *testing.T) {
+	// A v1 database gets the later migrations, each with its own meta row.
 	conn := &fakeConn{
 		selectResponses: []selectResponse{
 			metaExistsResp(true),
@@ -389,8 +396,8 @@ func TestApplyMigrations_UpgradeFromV1AppliesOnly0002(t *testing.T) {
 		},
 	}
 	err := ApplyMigrations(context.Background(), conn, MigrateOptions{
-		RetentionDays: 30,
-		AgentVersion:  "1.2.3",
+		Retention:    Retention{RetentionDays: 30},
+		AgentVersion: "1.2.3",
 	})
 	if err != nil {
 		t.Fatalf("ApplyMigrations: %v", err)
@@ -424,8 +431,8 @@ func TestApplyMigrations_UpgradeFromV1AppliesOnly0002(t *testing.T) {
 	}
 
 	inserts := findAllExec(conn.execLog, "INSERT INTO cloudberry_command_center._schema_meta")
-	if len(inserts) != 1 {
-		t.Fatalf("got %d meta INSERTs, want 1", len(inserts))
+	if len(inserts) != ExpectedSchemaVersion-1 {
+		t.Fatalf("got %d meta INSERTs, want %d", len(inserts), ExpectedSchemaVersion-1)
 	}
 	if v, ok := conn.execLog[inserts[0]].args[0].(int32); !ok || v != 2 {
 		t.Errorf("meta INSERT version arg = %v, want 2", conn.execLog[inserts[0]].args[0])

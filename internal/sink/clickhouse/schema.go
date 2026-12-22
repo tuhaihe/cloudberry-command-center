@@ -76,13 +76,11 @@ func VerifySchema(ctx context.Context, conn MigrationConn) error {
 	return nil
 }
 
-// DumpOptions parameterises DumpSchema and DumpMigration. RetentionDays is
-// rendered into `{{.RetentionDays}}` placeholders inside the embedded files.
-// Replicated selects the clustered DDL variant (ReplicatedReplacingMergeTree +
+// DumpOptions parameterises DumpSchema and DumpMigration. Replicated selects the clustered DDL variant (ReplicatedReplacingMergeTree +
 // ON CLUSTER + Distributed) instead of the standalone default.
 type DumpOptions struct {
-	RetentionDays int
-	Replicated    bool
+	Retention
+	Replicated bool
 }
 
 // DumpSchema returns the cumulative DDL needed to bring an empty database to
@@ -107,8 +105,8 @@ func DumpMigration(from, to int, opts DumpOptions) (string, error) {
 	if from < 0 || to < 0 {
 		return "", fmt.Errorf("DumpMigration: from/to must be >= 0, got from=%d to=%d", from, to)
 	}
-	if opts.RetentionDays <= 0 {
-		return "", fmt.Errorf("DumpMigration: RetentionDays must be > 0, got %d", opts.RetentionDays)
+	if err := opts.validate(); err != nil {
+		return "", fmt.Errorf("DumpMigration: %w", err)
 	}
 	if from == to {
 		return "", nil
@@ -139,10 +137,7 @@ func DumpMigration(from, to int, opts DumpOptions) (string, error) {
 		)
 	}
 
-	params := map[string]any{
-		"RetentionDays": opts.RetentionDays,
-		"Replicated":    opts.Replicated,
-	}
+	params := opts.templateParams(opts.Replicated)
 	var out strings.Builder
 
 	render := func(version int, direction string) error {

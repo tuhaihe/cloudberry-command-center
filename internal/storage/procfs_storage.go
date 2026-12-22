@@ -107,6 +107,10 @@ type (
 		SwapTotalBytes       uint64
 		PXF                  *PXFServiceStatus
 		OSConfig             map[string]string
+		// Counters is nil when the agent does not send them (older version).
+		Counters *HostCounters
+		// Rates is filled by HostRateTracker.
+		Rates MetricValues
 	}
 
 	HostStatMap map[string]*HostStat
@@ -170,8 +174,11 @@ type (
 		DiskReads     int64
 		DiskWrites    int64
 		SpillBytes    int64
-		Skew          *pbc.Skew
-		DataQuality   *pbc.DataQuality
+		// IOBaselineMissing is set when the previous snapshot had no process of
+		// this host, so DiskReads and DiskWrites are not a delta.
+		IOBaselineMissing bool
+		Skew              *pbc.Skew
+		DataQuality       *pbc.DataQuality
 	}
 
 	HostRunningQueryDetailInfo struct {
@@ -201,6 +208,7 @@ type (
 		hostStat       HostStatMap
 		hostsExpected  int64
 		hostsResponded int64
+		clusterCounts  MetricValues
 
 		// compact is set once the snapshot leaves the detail window. A compact
 		// snapshot has no per-process rows: pidProcData only holds one marker
@@ -341,7 +349,14 @@ func (p *ProcfsStorage) RegisterProcfsStatWithDataQuality(statTime time.Time, pr
 }
 
 func (p *ProcfsStorage) RegisterProcfsStatWithHostStat(statTime time.Time, procfsStat []*pbc.GpPidProcInfo, hostStat HostStatMap, hostsExpected int64, hostsResponded int64) {
+	p.RegisterSnapshot(statTime, procfsStat, hostStat, nil, hostsExpected, hostsResponded)
+}
+
+// RegisterSnapshot stores one refresh cycle. clusterCounts holds the
+// ClusterCounts metrics known at that time.
+func (p *ProcfsStorage) RegisterSnapshot(statTime time.Time, procfsStat []*pbc.GpPidProcInfo, hostStat HostStatMap, clusterCounts MetricValues, hostsExpected int64, hostsResponded int64) {
 	stat := ProcfsStatType{
+		clusterCounts:  clusterCounts,
 		statTime:       statTime,
 		pidProcData:    make(ProcMap, len(procfsStat)),
 		pidProcIndex:   make(ProcIndexMap, len(procfsStat)),
@@ -1038,6 +1053,19 @@ func (p *ProcfsStorage) getHostsRunningQueriesBetween(first, last *ProcfsStatTyp
 	if err != nil || localHostname == "" {
 		localHostname = "localhost"
 	}
+	// Prefer the configured name, so that a short or full os.Hostname does not
+	// add the coordinator host twice.
+	if configured := GetHostnameForSegindex(-1); configured != "-1" {
+		localHostname = configured
+	}
+	firstHosts := make(map[string]struct{})
+	for key := range first.pidProcData {
+		hostname := localHostname
+		if key.GpSegmentId >= 0 {
+			hostname = GetHostnameForSegindex(int32(key.GpSegmentId))
+		}
+		firstHosts[hostname] = struct{}{}
+	}
 	for key, lastProc := range last.pidProcData {
 		if lastProc == nil {
 			continue
@@ -1080,7 +1108,10 @@ func (p *ProcfsStorage) getHostsRunningQueriesBetween(first, last *ProcfsStatTyp
 			continue
 		}
 		seenHosts[hostname] = struct{}{}
-		result = append(result, byHost[hostname].result())
+		info := byHost[hostname].result()
+		_, known := firstHosts[hostname]
+		info.IOBaselineMissing = !known && (info.DiskReads != 0 || info.DiskWrites != 0)
+		result = append(result, info)
 	}
 	return result, nil
 }

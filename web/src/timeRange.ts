@@ -16,7 +16,7 @@
  * permissions and limitations under the License.
  */
 
-export type TimeRangePreset = "live" | "1h" | "6h" | "24h" | "3d" | "7d" | "custom";
+export type TimeRangePreset = "30m" | "1h" | "6h" | "24h" | "3d" | "7d" | "30d" | "custom";
 
 export interface TimeRangeSelection {
   preset: TimeRangePreset;
@@ -33,43 +33,49 @@ export interface ResolvedTimeRange {
 
 export const DEFAULT_TIME_RANGE: TimeRangePreset = "24h";
 export const TIME_RANGE_PARAM = "timeRange";
+/** The history that the service keeps in memory. */
+export const LIVE_RANGE_MS = 30 * 60 * 1000;
 
 const durationMs: Record<Exclude<TimeRangePreset, "custom">, number> = {
-  live: 15 * 60 * 1000,
+  "30m": 30 * 60 * 1000,
   "1h": 60 * 60 * 1000,
   "6h": 6 * 60 * 60 * 1000,
   "24h": 24 * 60 * 60 * 1000,
   "3d": 3 * 24 * 60 * 60 * 1000,
   "7d": 7 * 24 * 60 * 60 * 1000,
+  "30d": 30 * 24 * 60 * 60 * 1000,
 };
 
 export const timeRangeOptions = [
-  { label: "Live (last 15 min)", value: "live" },
+  { label: "Live (last 30 min)", value: "30m" },
   { label: "Last 1 hour", value: "1h" },
   { label: "Last 6 hours", value: "6h" },
   { label: "Last 24 hours", value: "24h" },
   { label: "Last 3 days", value: "3d" },
   { label: "Last 7 days", value: "7d" },
+  { label: "Last 30 days", value: "30d" },
   { label: "Custom range", value: "custom" },
 ] as const;
 
 const presetLabels: Record<TimeRangePreset, string> = {
-  live: "Live (last 15 min)",
+  "30m": "Live (last 30 min)",
   "1h": "Last 1 hour",
   "6h": "Last 6 hours",
   "24h": "Last 24 hours",
   "3d": "Last 3 days",
   "7d": "Last 7 days",
+  "30d": "Last 30 days",
   custom: "Custom range",
 };
 
 const validPresets = new Set<TimeRangePreset>([
-  "live",
+  "30m",
   "1h",
   "6h",
   "24h",
   "3d",
   "7d",
+  "30d",
   "custom",
 ]);
 
@@ -78,7 +84,9 @@ export function isTimeRangePreset(value: string | null): value is TimeRangePrese
 }
 
 export function parseTimeRangeParams(params: URLSearchParams): TimeRangeSelection {
-  const rawPreset = params.get("timeRange");
+  // "live" is the name of the shortest range in older bookmarks.
+  const param = params.get("timeRange");
+  const rawPreset = param === "live" ? "30m" : param;
   if (!isTimeRangePreset(rawPreset)) {
     return { preset: DEFAULT_TIME_RANGE };
   }
@@ -136,6 +144,12 @@ export function resolveTimeRange(selection: TimeRangeSelection, now = Date.now()
     to: new Date(now).toISOString(),
     label: presetLabels[preset],
   };
+}
+
+/** Whether a selection needs more than the in-memory history. */
+export function needsLongHistory(selection: TimeRangeSelection, now = Date.now()): boolean {
+  // The minute covers the time between picking a range and using it.
+  return now - Date.parse(resolveTimeRange(selection, now).from) > LIVE_RANGE_MS + 60_000;
 }
 
 export function formatTimeRangeWindow(from: string, to: string): string {

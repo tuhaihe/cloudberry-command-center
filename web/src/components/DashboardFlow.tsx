@@ -569,7 +569,7 @@ export default function DashboardFlow({
                       </Text>
                     </div>
                   )}
-                  <div className={`dashboard-hosts-layout${isLargeCluster ? " dashboard-hosts-layout--large" : ""}`}>
+                  <div className="dashboard-hosts-layout">
                     <div className="dashboard-hosts-main">
                       {visibleHosts.length === 0 ? (
                         <Empty description="No host or segment matches the filter" style={{ margin: "24px 0" }} />
@@ -594,7 +594,7 @@ export default function DashboardFlow({
                         </div>
                       )}
                     </div>
-                    <SegmentHostTrends frames={frames} />
+                    <SegmentHostTrends />
                   </div>
                 </>
               )}

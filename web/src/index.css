@@ -684,13 +684,9 @@ a:hover {
 
 .dashboard-hosts-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(330px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   align-items: start;
-}
-
-.dashboard-hosts-layout--large {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .dashboard-hosts-main {
@@ -816,86 +812,18 @@ a:hover {
   white-space: nowrap;
 }
 
-.dashboard-trends-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 8px;
-}
-
-.dashboard-trend-tile {
-  min-width: 0;
-  padding: 8px 10px 6px;
-  border: 1px solid var(--cc-border);
-  border-radius: 6px;
-  background: var(--cc-bg-card);
-}
-
-.dashboard-trend-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 6px;
-}
-
-.dashboard-trend-title {
-  color: var(--cc-text-secondary);
-  font-size: 11px;
-  line-height: 16px;
-}
-
-.dashboard-trend-latest {
-  color: var(--cc-text-primary);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dashboard-trend-subtext {
-  color: var(--cc-text-secondary);
-  font-size: 11px;
-  line-height: 15px;
-}
-
-.dashboard-trend-chart {
-  display: flex;
-  gap: 4px;
-  margin-top: 3px;
-}
-
-.dashboard-trend-yaxis {
+.metric-trend-yaxis {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  width: 34px;
-  height: 86px;
   flex-shrink: 0;
+  justify-content: space-between;
+  width: 56px;
   color: var(--cc-text-secondary);
   font-size: 10px;
-  line-height: 1;
+  line-height: 12px;
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.dashboard-trend-plot {
-  min-width: 0;
-  flex: 1;
-}
-
-.dashboard-trend-svg {
-  display: block;
-  width: 100%;
-  height: 86px;
-  overflow: visible;
-}
-
-.dashboard-trend-empty {
-  padding: 10px 0;
-  color: var(--cc-text-secondary);
-  font-size: 11px;
 }
 
 .dashboard-guardrails-grid {
@@ -939,12 +867,6 @@ a:hover {
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (max-width: 1280px) {
-  .dashboard-hosts-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 1100px) {

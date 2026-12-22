@@ -27,6 +27,10 @@ type hostMemoryInfo struct {
 	TotalBytes     uint64
 	AvailableBytes uint64
 	SwapTotalBytes uint64
+	SwapFreeBytes  uint64
+	// CommittedBytes and CommitLimitBytes are Committed_AS and CommitLimit.
+	CommittedBytes   uint64
+	CommitLimitBytes uint64
 }
 
 func parseMemInfo(data string) hostMemoryInfo {
@@ -47,6 +51,12 @@ func parseMemInfo(data string) hostMemoryInfo {
 			info.AvailableBytes = value * 1024
 		case "SwapTotal:":
 			info.SwapTotalBytes = value * 1024
+		case "SwapFree:":
+			info.SwapFreeBytes = value * 1024
+		case "Committed_AS:":
+			info.CommittedBytes = value * 1024
+		case "CommitLimit:":
+			info.CommitLimitBytes = value * 1024
 		}
 	}
 	return info

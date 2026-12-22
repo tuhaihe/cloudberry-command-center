@@ -31,10 +31,9 @@
 //	0 — success
 //	2 — failure (config error, connection error, schema mismatch, etc.)
 //
-// The dump commands work without a config file: RetentionDays defaults to
-// the same value as DefaultClickhouseConfig() so embedded SQL can be rendered
-// in isolation. When a config-path is supplied, RetentionDays is read from it
-// instead so the printed DDL matches what --migrate-only would actually run.
+// The dump commands work without a config file: the retention settings then
+// come from DefaultClickhouseConfig(). When a config-path is supplied they are
+// read from it, so the printed DDL matches what --migrate-only would run.
 package main
 
 import (
@@ -160,27 +159,31 @@ func exclusiveFlagsViolation(f schemaFlags) string {
 	return ""
 }
 
-// retentionDaysFor returns the retention setting used to render embedded
-// migrations. If a config path is supplied and loadable, the value comes from
-// the loaded config so dumps match what --migrate-only would apply; otherwise
-// the default from DefaultClickhouseConfig is used so the dump commands stay
-// usable on hosts that have no cloudberry-command-center.yaml yet.
-func retentionDaysFor(f schemaFlags, deps schemaCLIDeps) int {
+// retentionFor returns the retention settings used to render embedded
+// migrations: from the config file if it loads, otherwise the defaults, so the
+// dump commands stay usable on hosts that have no cloudberry-command-center.yaml yet.
+func retentionFor(f schemaFlags, deps schemaCLIDeps) clickhouse.Retention {
+	defaults := config.DefaultClickhouseConfig()
 	if f.configPath == "" || deps.loadConfig == nil {
-		return config.DefaultClickhouseConfig().RetentionDays
+		return retentionFromConfig(&defaults)
 	}
 	cfg, err := deps.loadConfig(f.configPath)
 	if err != nil || cfg == nil {
-		return config.DefaultClickhouseConfig().RetentionDays
+		return retentionFromConfig(&defaults)
 	}
-	if cfg.Clickhouse.RetentionDays > 0 {
-		return cfg.Clickhouse.RetentionDays
+	return retentionFromConfig(&cfg.Clickhouse)
+}
+
+func retentionFromConfig(cfg *config.ClickhouseConfig) clickhouse.Retention {
+	return clickhouse.Retention{
+		RetentionDays:           cfg.RetentionDays,
+		MetricsRetentionDays:    cfg.MetricsRetentionDays,
+		FilesystemRetentionDays: cfg.FilesystemRetentionDays,
 	}
-	return config.DefaultClickhouseConfig().RetentionDays
 }
 
 func runDumpSchema(f schemaFlags, deps schemaCLIDeps) int {
-	opts := clickhouse.DumpOptions{RetentionDays: retentionDaysFor(f, deps), Replicated: f.replicated}
+	opts := clickhouse.DumpOptions{Retention: retentionFor(f, deps), Replicated: f.replicated}
 	out, err := clickhouse.DumpSchema(opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(deps.stderr, "dump-schema: %v\n", err)
@@ -201,7 +204,7 @@ func runDumpMigration(f schemaFlags, deps schemaCLIDeps) int {
 		)
 		return schemaCLIExitFail
 	}
-	opts := clickhouse.DumpOptions{RetentionDays: retentionDaysFor(f, deps), Replicated: f.replicated}
+	opts := clickhouse.DumpOptions{Retention: retentionFor(f, deps), Replicated: f.replicated}
 	out, err := clickhouse.DumpMigration(f.from, f.to, opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(deps.stderr, "dump-migration: %v\n", err)
@@ -249,6 +252,10 @@ func loadCHConfig(f schemaFlags, deps schemaCLIDeps) (*config.ClickhouseConfig, 
 	return &chCopy, nil
 }
 
+func logTo(w io.Writer) func(string, ...any) {
+	return func(format string, args ...any) { _, _ = fmt.Fprintf(w, format+"\n", args...) }
+}
+
 func runMigrateOnly(ctx context.Context, f schemaFlags, deps schemaCLIDeps) int {
 	chCfg, err := loadCHConfig(f, deps)
 	if err != nil {
@@ -265,7 +272,11 @@ func runMigrateOnly(ctx context.Context, f schemaFlags, deps schemaCLIDeps) int 
 			_ = closeFn()
 		}
 	}()
-	opts := clickhouse.MigrateOptions{RetentionDays: chCfg.RetentionDays}
+	opts := clickhouse.MigrateOptions{
+		Retention:           retentionFromConfig(chCfg),
+		ReportRetentionOnly: chCfg.SchemaManagement == config.SchemaManagementVerifyOnly,
+		Logf:                logTo(deps.stdout),
+	}
 	if err := deps.applyMigrate(ctx, conn, opts); err != nil {
 		_, _ = fmt.Fprintf(deps.stderr, "migrate-only: %v\n", err)
 		return schemaCLIExitFail
@@ -294,6 +305,15 @@ func runVerifySchema(ctx context.Context, f schemaFlags, deps schemaCLIDeps) int
 		_, _ = fmt.Fprintf(deps.stderr, "verify-schema: %v\n", err)
 		return schemaCLIExitFail
 	}
+	// A different TTL is reported but is not a schema error.
+	if err := clickhouse.ApplyRetention(ctx, conn, clickhouse.MigrateOptions{
+		Retention:           retentionFromConfig(chCfg),
+		ReportRetentionOnly: true,
+		Logf:                logTo(deps.stdout),
+	}); err != nil {
+		_, _ = fmt.Fprintf(deps.stderr, "verify-schema: %v\n", err)
+		return schemaCLIExitFail
+	}
 	_, _ = fmt.Fprintln(deps.stdout, "verify-schema: ok")
 	return schemaCLIExitOK
 }
@@ -317,10 +337,7 @@ func maybeRunDumpOnlyFromConfig(f schemaFlags, deps schemaCLIDeps) (int, bool) {
 	if !cfg.Clickhouse.Enabled || cfg.Clickhouse.SchemaManagement != config.SchemaManagementDumpOnly {
 		return 0, false
 	}
-	opts := clickhouse.DumpOptions{RetentionDays: cfg.Clickhouse.RetentionDays}
-	if opts.RetentionDays <= 0 {
-		opts.RetentionDays = config.DefaultClickhouseConfig().RetentionDays
-	}
+	opts := clickhouse.DumpOptions{Retention: retentionFromConfig(&cfg.Clickhouse)}
 	out, derr := clickhouse.DumpSchema(opts)
 	if derr != nil {
 		_, _ = fmt.Fprintf(deps.stderr, "schema_management=dump_only: %v\n", derr)

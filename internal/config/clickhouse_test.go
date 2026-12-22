@@ -17,6 +17,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -37,41 +39,23 @@ func TestDefaultClickhouseConfig(t *testing.T) {
 	if c.SchemaManagement != SchemaManagementAuto {
 		t.Errorf("expected SchemaManagement=auto, got %q", c.SchemaManagement)
 	}
-	if c.RetentionDays != 30 {
-		t.Errorf("expected RetentionDays=30, got %d", c.RetentionDays)
+	if c.RetentionDays != 0 {
+		t.Errorf("expected RetentionDays=0 (keep the existing TTL), got %d", c.RetentionDays)
 	}
-	if c.BatchSize != 10000 {
-		t.Errorf("expected BatchSize=10000, got %d", c.BatchSize)
+	if c.MetricsRetentionDays != 30 {
+		t.Errorf("expected MetricsRetentionDays=30, got %d", c.MetricsRetentionDays)
 	}
-	if c.FlushInterval != 10*time.Second {
-		t.Errorf("expected FlushInterval=10s, got %s", c.FlushInterval)
-	}
-	if c.BufferMaxRows != 100000 {
-		t.Errorf("expected BufferMaxRows=100000, got %d", c.BufferMaxRows)
-	}
-	if c.OnBufferOverflow != OnBufferOverflowDropOldest {
-		t.Errorf("expected OnBufferOverflow=drop_oldest, got %q", c.OnBufferOverflow)
+	if c.FilesystemRetentionDays != 400 {
+		t.Errorf("expected FilesystemRetentionDays=400, got %d", c.FilesystemRetentionDays)
 	}
 	if !c.AsyncInsert {
 		t.Errorf("expected AsyncInsert=true")
-	}
-	if c.MinDurationMs != 100 {
-		t.Errorf("expected MinDurationMs=100, got %d", c.MinDurationMs)
-	}
-	if c.SessionSnapshotIntervalSec != 10 {
-		t.Errorf("expected SessionSnapshotIntervalSec=10, got %d", c.SessionSnapshotIntervalSec)
 	}
 	if c.DialTimeout != 5*time.Second {
 		t.Errorf("expected DialTimeout=5s, got %s", c.DialTimeout)
 	}
 	if c.ReadTimeout != 30*time.Second {
 		t.Errorf("expected ReadTimeout=30s, got %s", c.ReadTimeout)
-	}
-	if !c.Sinks.QueryEvents || !c.Sinks.AggregatedMetrics || !c.Sinks.SessionSnapshots {
-		t.Errorf("expected QueryEvents/AggregatedMetrics/SessionSnapshots sinks enabled by default, got %+v", c.Sinks)
-	}
-	if c.Sinks.PlanNodes {
-		t.Errorf("expected PlanNodes sink disabled by default")
 	}
 }
 
@@ -153,80 +137,62 @@ func TestClickhouseConfigValidate_BadSchemaManagement(t *testing.T) {
 	}
 }
 
-func TestClickhouseConfigValidate_BadOnBufferOverflow(t *testing.T) {
-	c := validClickhouseConfig()
-	c.OnBufferOverflow = "panic"
-	err := c.Validate()
-	if err == nil || !strings.Contains(err.Error(), "on_buffer_overflow") {
-		t.Errorf("expected on_buffer_overflow error, got %v", err)
-	}
-
-	for _, ok := range []string{OnBufferOverflowDropOldest, OnBufferOverflowBlock} {
-		c.OnBufferOverflow = ok
+func TestClickhouseConfigValidate_RetentionDays(t *testing.T) {
+	for name, set := range map[string]func(*ClickhouseConfig, int){
+		"retention_days":            func(c *ClickhouseConfig, days int) { c.RetentionDays = days },
+		"metrics_retention_days":    func(c *ClickhouseConfig, days int) { c.MetricsRetentionDays = days },
+		"filesystem_retention_days": func(c *ClickhouseConfig, days int) { c.FilesystemRetentionDays = days },
+	} {
+		c := validClickhouseConfig()
+		set(&c, 0)
 		if err := c.Validate(); err != nil {
-			t.Errorf("expected ok for on_buffer_overflow=%q, got %v", ok, err)
+			t.Errorf("%s=0 should be valid, got %v", name, err)
+		}
+		set(&c, -5)
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "clickhouse: "+name) {
+			t.Errorf("expected %s error, got %v", name, err)
 		}
 	}
 }
 
-func TestClickhouseConfigValidate_RetentionDays(t *testing.T) {
-	c := validClickhouseConfig()
-	c.RetentionDays = 0
-	err := c.Validate()
-	if err == nil || !strings.Contains(err.Error(), "retention_days") {
-		t.Errorf("expected retention_days error, got %v", err)
+// The removed options never had an effect. A config file that still sets them
+// must load, and must not change the retention.
+func TestReadFromFile_RemovedClickhouseOptions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cloudberry-command-center.yaml")
+	body := `
+role: coordinator
+clickhouse:
+  enabled: true
+  addrs: ["ch:9000"]
+  password: secret
+  min_duration_ms: 100
+  session_snapshot_interval_sec: 0
+  batch_size: 0
+  flush_interval: 10s
+  buffer_max_rows: 100000
+  on_buffer_overflow: block
+  sinks:
+    query_events: true
+    aggregated_metrics: false
+    session_snapshots: true
+    plan_nodes: true
+  metrics_retention_days: 45
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	c.RetentionDays = -5
-	err = c.Validate()
-	if err == nil || !strings.Contains(err.Error(), "retention_days") {
-		t.Errorf("expected retention_days error, got %v", err)
+	cfg, err := ReadFromFile(path)
+	if err != nil {
+		t.Fatalf("config with removed options must load: %v", err)
 	}
-}
-
-func TestClickhouseConfigValidate_MinDurationNegative(t *testing.T) {
-	c := validClickhouseConfig()
-	c.MinDurationMs = -1
-	err := c.Validate()
-	if err == nil || !strings.Contains(err.Error(), "min_duration_ms") {
-		t.Errorf("expected min_duration_ms error, got %v", err)
+	if cfg.Clickhouse.RetentionDays != 0 {
+		t.Errorf("RetentionDays = %d, want 0", cfg.Clickhouse.RetentionDays)
 	}
-
-	c.MinDurationMs = 0
-	if err := c.Validate(); err != nil {
-		t.Errorf("expected min_duration_ms=0 to be ok, got %v", err)
+	if cfg.Clickhouse.MetricsRetentionDays != 45 {
+		t.Errorf("MetricsRetentionDays = %d, want 45", cfg.Clickhouse.MetricsRetentionDays)
 	}
-}
-
-func TestClickhouseConfigValidate_BatchAndBuffer(t *testing.T) {
-	c := validClickhouseConfig()
-	c.BatchSize = 0
-	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "batch_size") {
-		t.Errorf("expected batch_size error, got %v", err)
-	}
-
-	c = validClickhouseConfig()
-	c.BufferMaxRows = 0
-	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "buffer_max_rows") {
-		t.Errorf("expected buffer_max_rows error, got %v", err)
-	}
-
-	c = validClickhouseConfig()
-	c.FlushInterval = 0
-	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "flush_interval") {
-		t.Errorf("expected flush_interval error, got %v", err)
-	}
-}
-
-func TestClickhouseConfigValidate_SessionSnapshotInterval(t *testing.T) {
-	c := validClickhouseConfig()
-	c.SessionSnapshotIntervalSec = 0
-	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "session_snapshot_interval_sec") {
-		t.Errorf("expected session_snapshot_interval_sec error when sink enabled, got %v", err)
-	}
-
-	c.Sinks.SessionSnapshots = false
-	if err := c.Validate(); err != nil {
-		t.Errorf("expected ok when session_snapshots sink disabled, got %v", err)
+	if cfg.Clickhouse.FilesystemRetentionDays != 400 {
+		t.Errorf("FilesystemRetentionDays = %d, want 400", cfg.Clickhouse.FilesystemRetentionDays)
 	}
 }
 

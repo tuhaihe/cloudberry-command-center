@@ -38,7 +38,7 @@ var migrationsFS embed.FS
 
 // ExpectedSchemaVersion is the schema version this binary expects after all
 // embedded migrations have been applied. Bump when adding a new migration.
-const ExpectedSchemaVersion = 2
+const ExpectedSchemaVersion = 3
 
 // Migration is one parsed up/down pair from the embedded migrations FS.
 type Migration struct {
@@ -184,12 +184,15 @@ type MigrationConn interface {
 	Select(ctx context.Context, dest any, query string, args ...any) error
 }
 
-// MigrateOptions parameterises ApplyMigrations. RetentionDays is rendered into
-// `{{.RetentionDays}}` placeholders inside the up files; AgentVersion is
-// recorded alongside each meta row for forensic tracing.
+// MigrateOptions parameterises ApplyMigrations. AgentVersion is recorded
+// alongside each meta row for forensic tracing.
 type MigrateOptions struct {
-	RetentionDays int
-	AgentVersion  string
+	Retention
+	AgentVersion string
+	// ReportRetentionOnly logs TTL differences without changing any table.
+	ReportRetentionOnly bool
+	// Logf receives one line per TTL difference. It may be nil.
+	Logf func(format string, args ...any)
 }
 
 const (
@@ -276,9 +279,11 @@ func metaTableExists(ctx context.Context, conn MigrationConn) (bool, error) {
 //     leaves the schema half-applied; the last successful version remains
 //     recorded in _schema_meta and operators must resolve manually).
 //  4. After each successful up migration inserts a row into _schema_meta.
+//  5. Changes the TTL of tables whose retention is configured and different,
+//     also when no migration was pending (see ApplyRetention).
 func ApplyMigrations(ctx context.Context, conn MigrationConn, opts MigrateOptions) error {
-	if opts.RetentionDays <= 0 {
-		return fmt.Errorf("ApplyMigrations: RetentionDays must be > 0, got %d", opts.RetentionDays)
+	if err := opts.validate(); err != nil {
+		return fmt.Errorf("ApplyMigrations: %w", err)
 	}
 
 	if err := conn.Exec(ctx, bootstrapDatabaseDDL); err != nil {
@@ -299,10 +304,15 @@ func ApplyMigrations(ctx context.Context, conn MigrationConn, opts MigrateOption
 			current, ExpectedSchemaVersion,
 		)
 	}
-	if current == ExpectedSchemaVersion {
-		return nil
+	if current < ExpectedSchemaVersion {
+		if err := applyPending(ctx, conn, current, opts); err != nil {
+			return err
+		}
 	}
+	return ApplyRetention(ctx, conn, opts)
+}
 
+func applyPending(ctx context.Context, conn MigrationConn, current int, opts MigrateOptions) error {
 	migs, err := ParseMigrations()
 	if err != nil {
 		return fmt.Errorf("parse migrations: %w", err)
@@ -311,10 +321,7 @@ func ApplyMigrations(ctx context.Context, conn MigrationConn, opts MigrateOption
 	// ApplyMigrations always renders the standalone variant. The clustered
 	// (Replicated/Distributed) DDL is bootstrapped out of band, so Replicated
 	// is fixed to false here; schema_cli --replicated prints it for that path.
-	params := map[string]any{
-		"RetentionDays": opts.RetentionDays,
-		"Replicated":    false,
-	}
+	params := opts.templateParams(false)
 	agentVersion := opts.AgentVersion
 	if agentVersion == "" {
 		agentVersion = "unknown"

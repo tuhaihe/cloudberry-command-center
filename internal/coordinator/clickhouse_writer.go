@@ -178,8 +178,14 @@ func (w *ClickHouseWriters) insertBatch(ctx context.Context, tm *clickhouse.Mapp
 		return nil
 	}
 
+	return w.insertRows(ctx, table, tm.ColumnNames(), rows)
+}
+
+// insertRows sends rows in one native batch. The values of a row are in the
+// order of columns.
+func (w *ClickHouseWriters) insertRows(ctx context.Context, table string, columns []string, rows [][]any) error {
 	start := time.Now()
-	batch, err := w.conn.PrepareBatch(ctx, w.insertQuery(tm))
+	batch, err := w.conn.PrepareBatch(ctx, w.insertQuery(table, columns))
 	if err != nil {
 		w.observeInsertError(table, start, len(rows))
 		return fmt.Errorf("clickhouse prepare batch for %s: %w", table, err)
@@ -202,16 +208,13 @@ func (w *ClickHouseWriters) insertBatch(ctx context.Context, tm *clickhouse.Mapp
 	return nil
 }
 
-// insertQuery renders the explicit-column INSERT header for tm. Columns are
-// listed in ColumnNames order so batch.Append values line up regardless of the
-// physical column order in the table.
-func (w *ClickHouseWriters) insertQuery(tm *clickhouse.Mapping) string {
-	table := tm.Table()
+// insertQuery renders the INSERT header with explicit columns, so batch.Append
+// values line up regardless of the physical column order in the table.
+func (w *ClickHouseWriters) insertQuery(table string, columns []string) string {
 	if w.database != "" {
 		table = w.database + "." + table
 	}
-	cols := tm.ColumnNames()
-	return fmt.Sprintf("INSERT INTO %s (%s)", table, strings.Join(cols, ", "))
+	return fmt.Sprintf("INSERT INTO %s (%s)", table, strings.Join(columns, ", "))
 }
 
 // observeInsertError records a failed batch and its per-row insert_error drops.

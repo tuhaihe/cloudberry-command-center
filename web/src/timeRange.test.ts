@@ -21,6 +21,7 @@ import {
   formatTimeRangeWindow,
   hasTimeRangeParams,
   isTimeRangePreset,
+  needsLongHistory,
   parseTimeRangeParams,
   resolveTimeRange,
   sameTimeRangeSelection,
@@ -34,7 +35,8 @@ describe("parseTimeRangeParams", () => {
   });
 
   it("reads relative presets", () => {
-    expect(parseTimeRangeParams(new URLSearchParams("timeRange=live"))).toEqual({ preset: "live" });
+    expect(parseTimeRangeParams(new URLSearchParams("timeRange=30d"))).toEqual({ preset: "30d" });
+    expect(parseTimeRangeParams(new URLSearchParams("timeRange=live"))).toEqual({ preset: "30m" });
     expect(parseTimeRangeParams(new URLSearchParams("timeRange=7d"))).toEqual({ preset: "7d" });
   });
 
@@ -81,9 +83,9 @@ describe("resolveTimeRange", () => {
   const now = Date.parse("2026-06-01T12:00:00Z");
 
   it("anchors relative presets at the given time", () => {
-    expect(resolveTimeRange({ preset: "live" }, now)).toMatchObject({
-      preset: "live",
-      from: "2026-06-01T11:45:00.000Z",
+    expect(resolveTimeRange({ preset: "30m" }, now)).toMatchObject({
+      preset: "30m",
+      from: "2026-06-01T11:30:00.000Z",
       to: "2026-06-01T12:00:00.000Z",
     });
     expect(resolveTimeRange({ preset: "24h" }, now).from).toBe("2026-05-31T12:00:00.000Z");
@@ -96,6 +98,18 @@ describe("resolveTimeRange", () => {
 
   it("falls back to 24h for a custom preset without bounds", () => {
     expect(resolveTimeRange({ preset: "custom" }, now).preset).toBe("24h");
+  });
+});
+
+describe("needsLongHistory", () => {
+  const now = Date.parse("2026-06-01T12:00:00Z");
+  it("is false only for the last 30 minutes", () => {
+    expect(needsLongHistory({ preset: "30m" }, now)).toBe(false);
+    expect(needsLongHistory({ preset: "1h" }, now)).toBe(true);
+    const recent = { preset: "custom", from: "2026-06-01T11:40:00Z", to: "2026-06-01T11:50:00Z" } as const;
+    const old = { preset: "custom", from: "2026-06-01T09:00:00Z", to: "2026-06-01T09:10:00Z" } as const;
+    expect(needsLongHistory(recent, now)).toBe(false);
+    expect(needsLongHistory(old, now)).toBe(true);
   });
 });
 

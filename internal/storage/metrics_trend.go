@@ -32,6 +32,10 @@ type ClusterMetricPoint struct {
 	DiskReadBytes    int64   `json:"diskReadBytes"`
 	DiskWriteBytes   int64   `json:"diskWriteBytes"`
 	HostCount        int     `json:"hostCount"`
+	// Metrics holds the trend series; Max is set when the frame covers
+	// several samples.
+	Metrics MetricValues `json:"metrics"`
+	Max     MetricValues `json:"max,omitempty"`
 }
 
 type HostMetricPoint struct {
@@ -48,12 +52,17 @@ type HostMetricPoint struct {
 	SpillBytes           int64  `json:"spillBytes"`
 	DiskReadBytes        int64  `json:"diskReadBytes"`
 	DiskWriteBytes       int64  `json:"diskWriteBytes"`
+
+	Metrics MetricValues `json:"metrics"`
+	Max     MetricValues `json:"max,omitempty"`
 }
 
 type MetricsTrendFrame struct {
 	Time    time.Time          `json:"time"`
 	Cluster ClusterMetricPoint `json:"cluster"`
 	Hosts   []HostMetricPoint  `json:"hosts"`
+
+	counts MetricValues
 }
 
 type MetricsTrendReport struct {
@@ -62,6 +71,7 @@ type MetricsTrendReport struct {
 	To          time.Time            `json:"to"`
 	Frames      []*MetricsTrendFrame `json:"frames"`
 	HostNames   []string             `json:"hostNames"`
+	StepSeconds float64              `json:"stepSeconds"`
 }
 
 // GetMetricsTrend builds short-window cluster and per-host series from the
@@ -76,6 +86,7 @@ func (p *ProcfsStorage) GetMetricsTrend(from, to time.Time) (*MetricsTrendReport
 		To:          to,
 		Frames:      make([]*MetricsTrendFrame, 0),
 		HostNames:   make([]string, 0),
+		StepSeconds: p.retentionInterval.Seconds(),
 	}
 	hostSet := make(map[string]struct{})
 
@@ -128,8 +139,10 @@ func (p *ProcfsStorage) GetLatestMetricsFrame() (*MetricsTrendFrame, error) {
 func (p *ProcfsStorage) buildMetricsTrendFrameLocked(i int) (*MetricsTrendFrame, error) {
 	current := &p.procfsStat[i]
 	previous := current
+	ioSeconds := 0.0
 	if i > 0 {
 		previous = &p.procfsStat[i-1]
+		ioSeconds = current.statTime.Sub(previous.statTime).Seconds()
 	}
 	hosts, err := p.getHostsRunningQueriesBetween(previous, current)
 	if err != nil {
@@ -168,6 +181,7 @@ func (p *ProcfsStorage) buildMetricsTrendFrameLocked(i int) (*MetricsTrendFrame,
 			SpillBytes:           host.SpillBytes,
 			DiskReadBytes:        host.DiskReads,
 			DiskWriteBytes:       host.DiskWrites,
+			Metrics:              hostMetricValues(current.hostStat[host.HostName], host, ioSeconds),
 		})
 	}
 	frame.Cluster.MemoryTotalBytes = memoryTotal
@@ -177,6 +191,8 @@ func (p *ProcfsStorage) buildMetricsTrendFrameLocked(i int) (*MetricsTrendFrame,
 		frame.Cluster.CPUUsageAvg = cpuSum / float64(len(hosts))
 	}
 	frame.Cluster.ActiveQueries = countActiveQueries(current)
+	frame.counts = current.clusterCounts
+	frame.Cluster.Metrics = clusterMetricValues(frame.Hosts, frame.counts, false)
 	return frame, nil
 }
 

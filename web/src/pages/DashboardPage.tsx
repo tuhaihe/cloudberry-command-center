@@ -35,7 +35,7 @@ import {
   getClusterInfo,
   getClusterXIDAge,
   getLocks,
-  getMetricsTrend,
+  getLiveMetrics,
   getSessionStats,
   getWorkloadQueues,
   getWorkloadRules,
@@ -224,12 +224,10 @@ function DashboardAttention({
 export default function DashboardPage() {
   const { mode } = useTheme();
   const colors = getColors(mode);
-  const { range } = useTimeRange();
+  const { refreshWindow } = useTimeRange();
   const healthApi = useApi((signal) => getClusterHealth({ signal }), []);
-  const trendsApi = useApi(
-    (signal) => getMetricsTrend({ from: range.from, to: range.to }, { signal }),
-    [range.from, range.to],
-  );
+  // The current state of the hosts; the trend charts load their own range.
+  const metricsApi = useApi((signal) => getLiveMetrics({ signal }), []);
   const sessionsApi = useApi((signal) => getSessionStats({ signal }), []);
   const locksApi = useApi((signal) => getLocks({ signal }), []);
   const alertsApi = useApi((signal) => getAlerts({ signal }), []);
@@ -238,10 +236,10 @@ export default function DashboardPage() {
   const xidAgeApi = useApi((signal) => getClusterXIDAge({ signal }), []);
   const infoApi = useApi((signal) => getClusterInfo({ signal }), []);
 
-  // Trends follow the time window, which live updates already advance, so
-  // they are left out here to avoid fetching them twice per event.
+  // The trend charts follow the time window, which live updates already move.
   const refreshLive = () => {
     healthApi.refresh();
+    metricsApi.refresh();
     sessionsApi.refresh();
     locksApi.refresh();
     alertsApi.refresh();
@@ -253,13 +251,13 @@ export default function DashboardPage() {
 
   const refreshAll = () => {
     refreshLive();
-    trendsApi.refresh();
+    refreshWindow();
   };
 
   useLiveRefresh(refreshLive);
 
   const segments = healthApi.data?.segments ?? [];
-  const frames = trendsApi.data?.frames ?? [];
+  const frames = metricsApi.data?.frames ?? [];
   const sessionStats = sessionsApi.data?.stats ?? [];
   const locks = locksApi.data;
   const blockedSessions = locks?.summary.blockedSessions ?? null;
@@ -374,10 +372,10 @@ export default function DashboardPage() {
       : issues.join(" · ");
   const tone = level === "healthy" ? colors.green : level === "warning" ? colors.yellow : level === "critical" ? colors.red : colors.textSecondary;
 
-  const dashboardApis = [healthApi, trendsApi, sessionsApi, locksApi, alertsApi, rulesApi, queuesApi, xidAgeApi, infoApi];
+  const dashboardApis = [healthApi, metricsApi, sessionsApi, locksApi, alertsApi, rulesApi, queuesApi, xidAgeApi, infoApi];
   const initialLoading = dashboardApis.some((api) => api.loading && !api.data);
   const refreshing = dashboardApis.some((api) => api.loading || api.refreshing);
-  const error = healthApi.error ?? trendsApi.error ?? sessionsApi.error ?? locksApi.error ?? alertsApi.error ?? rulesApi.error ?? queuesApi.error ?? xidAgeApi.error ?? infoApi.error;
+  const error = healthApi.error ?? metricsApi.error ?? sessionsApi.error ?? locksApi.error ?? alertsApi.error ?? rulesApi.error ?? queuesApi.error ?? xidAgeApi.error ?? infoApi.error;
   const databaseInfo = infoApi.data;
   const databaseMeta = databaseInfo
     ? [

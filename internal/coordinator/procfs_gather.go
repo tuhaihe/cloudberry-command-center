@@ -161,6 +161,7 @@ func (ps *ProcfsGatherStorage) processHostStatRequest(ctx context.Context, hostn
 	result.MemoryTotalBytes = response.GetMemoryTotalBytes()
 	result.MemoryAvailableBytes = response.GetMemoryAvailableBytes()
 	result.SwapTotalBytes = response.GetSwapTotalBytes()
+	result.Counters = hostCountersFromProto(response.GetCounters(), time.Now())
 	if osConfig := response.GetOs(); osConfig != nil {
 		result.OSConfig = osConfig.GetValues()
 	}
@@ -198,6 +199,30 @@ func (ps *ProcfsGatherStorage) processHostStatRequest(ctx context.Context, hostn
 		}
 	}
 	return result, nil
+}
+
+// hostCountersFromProto returns nil for an agent that does not send counters.
+func hostCountersFromProto(c *pb.HostCounters, receivedAt time.Time) *storage.HostCounters {
+	if c == nil {
+		return nil
+	}
+	return &storage.HostCounters{
+		BootID:           c.GetBootId(),
+		SampleTime:       time.UnixMilli(c.GetSampleUnixMs()),
+		ReceivedAt:       receivedAt,
+		CPUUserSeconds:   c.GetCpuUserSeconds(),
+		CPUSystemSeconds: c.GetCpuSystemSeconds(),
+		CPUIowaitSeconds: c.GetCpuIowaitSeconds(),
+		CPUIdleSeconds:   c.GetCpuIdleSeconds(),
+		CPUStealSeconds:  c.GetCpuStealSeconds(),
+		NetRxBytes:       c.GetNetRxBytes(),
+		NetTxBytes:       c.GetNetTxBytes(),
+		DiskReadBytes:    c.GetDiskReadBytes(),
+		DiskWriteBytes:   c.GetDiskWriteBytes(),
+		SwapFreeBytes:    c.GetSwapFreeBytes(),
+		CommittedBytes:   c.GetCommittedAsBytes(),
+		CommitLimitBytes: c.GetCommitLimitBytes(),
+	}
 }
 
 func (ps *ProcfsGatherStorage) GatherHostStatForHosts(ctx context.Context, nPullers int, portn uint32, gatherTimeout time.Duration, maxMsgSize int, hostnames []string) storage.HostStatMap {

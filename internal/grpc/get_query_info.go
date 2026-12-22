@@ -115,6 +115,9 @@ func (s *GetQueryInfoServer) GetHostStat(ctx context.Context, in *pb.GetHostStat
 		return nil, fmt.Errorf("failed to read proc stat: %w", err)
 	}
 	memory := readHostMemoryInfo()
+	// Read next to stat, before the slower probes below, so that the sample
+	// time matches the CPU counters.
+	counters := collectHostCounters(defaultProcRoot, defaultSysRoot, stat.CPUTotal, memory, time.Now())
 	osValues, _ := s.osConfig.get(ctx, hostOSConfigTTL, hostOSConfigLoadTimeout, collectHostOSConfig)
 	pxf := s.cachedPXFStatus(ctx)
 	response := &pb.GetHostStatResponse{
@@ -130,6 +133,7 @@ func (s *GetQueryInfoServer) GetHostStat(ctx context.Context, in *pb.GetHostStat
 		SwapTotalBytes:       memory.SwapTotalBytes,
 		Pxf:                  pxf,
 		Os:                   &pb.HostOSConfig{Values: osValues},
+		Counters:             counters,
 	}
 	if metrics.AgentMetrics != nil {
 		metrics.AgentMetrics.HandleLatencies.With(map[string]string{"method": "GetHostStat"}).Observe(time.Since(start).Seconds())

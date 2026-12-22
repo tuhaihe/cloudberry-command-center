@@ -241,7 +241,7 @@ CREATE TABLE IF NOT EXISTS cloudberry_command_center.sessions_part{{if .Replicat
 ENGINE = {{if .Replicated}}ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/sessions_cdc1', '{replica}'){{else}}ReplacingMergeTree{{end}}
 PARTITION BY toDate(collect_time, 'UTC')
 ORDER BY (cluster_id, hostname, sess_id, tm_id, collect_time)
-TTL toDate(collect_time, 'UTC') + toIntervalDay(60)
+TTL toDate(collect_time, 'UTC') + toIntervalDay({{if .RetentionDays}}{{.RetentionDays}}{{else}}60{{end}})
 SETTINGS index_granularity = 8192;
 {{if .Replicated}}
 CREATE TABLE IF NOT EXISTS cloudberry_command_center.sessions ON CLUSTER '{cluster}'
@@ -354,7 +354,7 @@ CREATE TABLE IF NOT EXISTS cloudberry_command_center.statements_part{{if .Replic
 ENGINE = {{if .Replicated}}ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/statements_cdc1', '{replica}'){{else}}ReplacingMergeTree{{end}}
 PARTITION BY toDate(collect_time, 'UTC')
 ORDER BY (cluster_id, hostname, user_name, database_name, query_id, plan_id, sess_id, tm_id, ccnt, collect_time)
-TTL toDate(collect_time, 'UTC') + toIntervalDay(180)
+TTL toDate(collect_time, 'UTC') + toIntervalDay({{if .RetentionDays}}{{.RetentionDays}}{{else}}180{{end}})
 SETTINGS index_granularity = 8192;
 {{if .Replicated}}
 CREATE TABLE IF NOT EXISTS cloudberry_command_center.statements ON CLUSTER '{cluster}'
@@ -452,7 +452,7 @@ CREATE TABLE IF NOT EXISTS cloudberry_command_center.segments_part{{if .Replicat
 ENGINE = {{if .Replicated}}ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/segments_cdc1', '{replica}'){{else}}ReplacingMergeTree{{end}}
 PARTITION BY toDate(collect_time, 'UTC')
 ORDER BY (cluster_id, hostname, dbid, segindex, sess_id, tm_id, ccnt, collect_time)
-TTL toDate(collect_time, 'UTC') + toIntervalDay(180)
+TTL toDate(collect_time, 'UTC') + toIntervalDay({{if .RetentionDays}}{{.RetentionDays}}{{else}}180{{end}})
 SETTINGS index_granularity = 8192;
 {{if .Replicated}}
 CREATE TABLE IF NOT EXISTS cloudberry_command_center.segments ON CLUSTER '{cluster}'

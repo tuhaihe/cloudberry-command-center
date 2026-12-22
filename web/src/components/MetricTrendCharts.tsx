@@ -16,36 +16,33 @@
  * permissions and limitations under the License.
  */
 
-import { useEffect, useState } from "react";
-import { Card, Empty, Select, Space, Spin, Typography } from "antd";
+import { useMemo, useState } from "react";
+import { Card, Empty, Select, Space, Spin, Tooltip, Typography } from "antd";
 import { useApi } from "../hooks/useApi";
 import { useTimeRange } from "../contexts/TimeRangeContext";
-import { getMetricsTrend, type MetricsTrendFrame } from "../api/client";
+import { getMetricsTrend, type TrendParams, type TrendResponse } from "../api/client";
 import ErrorAlert from "./ErrorAlert";
 import { formatBytes, formatPercent } from "../format";
-import { aggregateMemoryUsage, hostMemoryUsage, memoryChartTitle, seriesMemorySource } from "../hostMemory";
+import { memoryChartTitle } from "../hostMemory";
+import {
+  latestValue,
+  lineRuns,
+  maxGapMs,
+  memorySeries,
+  metricSeries,
+  ratioSeries,
+  selectPoints,
+  trendAxis,
+  trendRequestWindow,
+  type TimeWindow,
+  type TrendSeries,
+} from "../trends";
 
 const { Text } = Typography;
 
-const SERIES_COLORS: [string, string, string, string] = ["#4dd0e1", "#ffb74d", "#81c784", "#b39ddb"];
+const SERIES_COLORS = ["#4dd0e1", "#ffb74d", "#81c784", "#b39ddb"];
 
-interface ChartSeries {
-  name: string;
-  color: string;
-  values: Array<number | null>;
-}
-
-function formatCount(value: number): string {
-  return Math.round(value).toLocaleString();
-}
-
-function shortTime(value: string | undefined): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-type ScaleMode = "auto" | "percent" | "count" | "bytes";
+type ScaleMode = "percent" | "number" | "bytes" | "rate";
 
 function niceCeiling(value: number, minimum = 1): number {
   if (!Number.isFinite(value) || value <= 0) return minimum;
@@ -62,289 +59,317 @@ function compactBytes(value: number): string {
   return `${Math.round(value)}B`;
 }
 
-function scaleMaximum(values: number[], scaleMode: ScaleMode): number {
-  const rawMax = Math.max(...values, 0);
-  if (scaleMode === "percent") return Math.max(100, rawMax);
-  if (scaleMode === "bytes") return Math.max(1024, niceCeiling(rawMax * 1.15, 1024));
-  if (scaleMode === "count") return Math.max(2, niceCeiling(rawMax * 1.15, 2));
-  return rawMax > 0 ? rawMax : 1;
+function scaleMaximum(values: number[], mode: ScaleMode): number {
+  const rawMax = values.reduce((max, value) => Math.max(max, value), 0);
+  if (mode === "percent") return Math.max(100, rawMax);
+  const minimum = mode === "number" ? 2 : 1024;
+  return niceCeiling(rawMax * 1.15, minimum);
 }
 
-function scaleLabel(value: number, scaleMode: ScaleMode, fallback: (value: number) => string): string {
-  if (scaleMode === "percent") return `${Math.round(value)}%`;
-  if (scaleMode === "count") return Math.round(value).toLocaleString();
-  if (scaleMode === "bytes") return compactBytes(value);
-  return fallback(value);
+function formatScale(value: number, mode: ScaleMode): string {
+  if (mode === "percent") return `${Math.round(value)}%`;
+  if (mode === "number") return Number(value.toFixed(1)).toLocaleString();
+  return mode === "rate" ? `${compactBytes(value)}/s` : compactBytes(value);
 }
 
-function MetricLineChart({
-  title,
-  times,
-  series,
-  formatValue,
-  scaleMode = "auto",
-}: {
+function formatLatest(value: number | null, mode: ScaleMode): string {
+  if (value === null) return "—";
+  if (mode === "percent") return formatPercent(value);
+  if (mode === "number") return Number(value.toFixed(2)).toLocaleString();
+  return mode === "rate" ? `${formatBytes(value)}/s` : formatBytes(value);
+}
+
+function axisTime(time: number, axis: TimeWindow): string {
+  const withDate = axis.to - axis.from >= 24 * 60 * 60 * 1000;
+  return new Date(time).toLocaleString([], {
+    ...(withDate ? { month: "short", day: "numeric" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function stepLabel(seconds: number): string {
+  if (seconds >= 3600) return `${seconds / 3600} h`;
+  if (seconds >= 60) return `${seconds / 60} min`;
+  return `${seconds} s`;
+}
+
+interface ChartDefinition {
   title: string;
-  times: string[];
-  series: ChartSeries[];
-  formatValue: (value: number) => string;
-  scaleMode?: ScaleMode;
+  hint?: string;
+  mode: ScaleMode;
+  series: TrendSeries[];
+}
+
+export function MetricLineChart({
+  chart,
+  times,
+  axis,
+  gapMs,
+}: {
+  chart: ChartDefinition;
+  times: number[];
+  axis: TimeWindow;
+  gapMs: number;
 }) {
-  const values = series.flatMap((item) => item.values).filter((value): value is number => value !== null);
-  const scaleMax = scaleMaximum(values, scaleMode);
+  const { title, hint, mode, series } = chart;
+  const values = series
+    .flatMap((item) => [...item.values, ...item.peaks])
+    .filter((value): value is number => value !== null);
+  const scaleMax = scaleMaximum(values, mode);
   const width = 600;
   const height = 120;
   const padY = 6;
-  const left = 46;
-  const right = 6;
+  const padX = 3;
   const plotHeight = height - padY * 2;
-  const step = times.length > 1 ? (width - left - right) / (times.length - 1) : 0;
+  const xFor = (time: number) =>
+    padX + ((time - axis.from) / Math.max(1, axis.to - axis.from)) * (width - padX * 2);
   const yFor = (value: number) =>
     height - padY - (Math.min(Math.max(value, 0), scaleMax) / scaleMax) * plotHeight;
+
+  const lines = (key: string, points: Array<number | null>, color: string, peak: boolean) =>
+    lineRuns(times, points, gapMs).map((run) => {
+      const first = run[0];
+      const last = run[run.length - 1];
+      if (!first || !last) return null;
+      // A single sample between two gaps is drawn as a short line.
+      const coordinates = run.length > 1
+        ? run.map((point) => `${xFor(point.time).toFixed(1)},${yFor(point.value).toFixed(1)}`).join(" ")
+        : `${(xFor(first.time) - 1).toFixed(1)},${yFor(first.value).toFixed(1)} ${(xFor(last.time) + 1).toFixed(1)},${yFor(last.value).toFixed(1)}`;
+      return (
+        <polyline
+          key={`${key}-${first.time}`}
+          points={coordinates}
+          fill="none"
+          stroke={color}
+          strokeWidth={peak ? 1 : 2}
+          strokeDasharray={peak ? "3 3" : undefined}
+          strokeOpacity={peak ? 0.7 : 1}
+          vectorEffect="non-scaling-stroke"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      );
+    });
 
   return (
     <Card size="small" style={{ height: "100%" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
-        <Text strong>{title}</Text>
-        <Space wrap size={8}>
-          {series.map((item) => {
-            const latest = [...item.values].reverse().find((value) => value !== null);
-            return (
-              <Text key={item.name} style={{ fontSize: 12, color: "inherit" }}>
-                <span
-                  style={{
-                    display: "inline-block",
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    background: item.color,
-                    marginRight: 4,
-                  }}
-                />
-                {item.name}: {latest === undefined ? "—" : formatValue(latest)}
-              </Text>
-            );
-          })}
+        <Tooltip title={hint}>
+          <Text strong style={{ whiteSpace: "nowrap" }}>{title}</Text>
+        </Tooltip>
+        <Space wrap size={[8, 0]} style={{ justifyContent: "flex-end" }}>
+          {series.map((item, index) => (
+            <Text key={item.name} style={{ fontSize: 12, color: "inherit" }}>
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  background: SERIES_COLORS[index],
+                  marginRight: 4,
+                }}
+              />
+              {item.name}: {formatLatest(latestValue(item.values), mode)}
+            </Text>
+          ))}
         </Space>
       </div>
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        width="100%"
-        height={120}
-        role="img"
-        aria-label={`${title} trend, Y axis 0 to ${scaleLabel(scaleMax, scaleMode, formatValue)}`}
-        preserveAspectRatio="none"
-      >
-        {[0, 0.5, 1].map((fraction) => {
-          const y = padY + plotHeight * fraction;
-          return (
-            <g key={fraction}>
-              <line
-                x1={left}
-                x2={width - right}
-                y1={y}
-                y2={y}
-                stroke="var(--cc-border)"
-                strokeWidth={1}
-                strokeDasharray={fraction === 0.5 ? "2 3" : undefined}
-                strokeOpacity={0.8}
-                vectorEffect="non-scaling-stroke"
-              />
-              <text
-                x={left - 5}
-                y={y + 3}
-                textAnchor="end"
-                fontSize={10}
-                fill="var(--cc-text-secondary)"
-              >
-                {scaleLabel(scaleMax * (1 - fraction), scaleMode, formatValue)}
-              </text>
-            </g>
-          );
-        })}
-        {series.map((item) => {
-          const points = item.values
-            .map((value, index) => {
-              if (value === null) return null;
-              const x = times.length > 1 ? left + index * step : (left + width - right) / 2;
-              return `${x.toFixed(1)},${yFor(value).toFixed(1)}`;
-            })
-            .filter((point): point is string => point !== null)
-            .join(" ");
-          return (
-            <polyline
-              key={item.name}
-              points={points}
-              fill="none"
-              stroke={item.color}
-              strokeWidth={2}
-              vectorEffect="non-scaling-stroke"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
-          );
-        })}
-      </svg>
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 2 }}>
-        <Text type="secondary" style={{ fontSize: 11 }}>{shortTime(times[0])}</Text>
-        <Text type="secondary" style={{ fontSize: 11 }}>scale 0–{scaleLabel(scaleMax, scaleMode, formatValue)}</Text>
-        <Text type="secondary" style={{ fontSize: 11 }}>{shortTime(times[times.length - 1])}</Text>
+      {values.length === 0 ? (
+        <div style={{ height, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <Text type="secondary">Not reported in this time range</Text>
+        </div>
+      ) : (
+        <div style={{ display: "flex", gap: 4 }}>
+          {/* HTML labels, because the SVG is stretched to the card width. */}
+          <div aria-hidden="true" className="metric-trend-yaxis" style={{ height }}>
+            {[1, 0.5, 0].map((fraction) => (
+              <span key={fraction}>{formatScale(scaleMax * fraction, mode)}</span>
+            ))}
+          </div>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ flex: 1, minWidth: 0 }}
+            height={height}
+            role="img"
+            aria-label={`${title} trend, Y axis 0 to ${formatScale(scaleMax, mode)}`}
+            preserveAspectRatio="none"
+          >
+            {[0, 0.5, 1].map((fraction) => {
+              const y = padY + plotHeight * fraction;
+              return (
+                <line
+                  key={fraction}
+                  x1={padX}
+                  x2={width - padX}
+                  y1={y}
+                  y2={y}
+                  stroke="var(--cc-border)"
+                  strokeWidth={1}
+                  strokeDasharray={fraction === 0.5 ? "2 3" : undefined}
+                  strokeOpacity={0.8}
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
+            {series.map((item, index) => {
+              const color = SERIES_COLORS[index] ?? "currentColor";
+              return (
+                <g key={item.name}>
+                  {lines("peak", item.peaks, color, true)}
+                  {lines("value", item.values, color, false)}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      )}
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 2, paddingLeft: 60, whiteSpace: "nowrap" }}>
+        <Text type="secondary" style={{ fontSize: 11 }}>{axisTime(axis.from, axis)}</Text>
+        <Text type="secondary" style={{ fontSize: 11 }}>{axisTime((axis.from + axis.to) / 2, axis)}</Text>
+        <Text type="secondary" style={{ fontSize: 11 }}>{axisTime(axis.to, axis)}</Text>
       </div>
     </Card>
   );
 }
 
-function trendSeries(frames: MetricsTrendFrame[], pick: (frame: MetricsTrendFrame) => number | null): Array<number | null> {
-  return frames.map(pick);
+/** The charts of the cluster, or of one host when hostName is set. */
+export function trendCharts(response: TrendResponse, hostName?: string): ChartDefinition[] {
+  const points = selectPoints(response.frames, hostName);
+  const memory = memorySeries(points);
+  const queries: ChartDefinition = hostName === undefined
+    ? {
+        title: "Queries",
+        mode: "number",
+        series: [
+          metricSeries(points, "running", "runningQueries"),
+          metricSeries(points, "queued", "queuedQueries"),
+          metricSeries(points, "blocked", "blockedQueries"),
+        ],
+      }
+    : { title: "Active queries", mode: "number", series: [metricSeries(points, "queries", "activeQueries")] };
+  return [
+    {
+      title: "CPU usage",
+      mode: "percent",
+      series: [
+        metricSeries(points, "total", "cpuUsage", 100),
+        metricSeries(points, "user", "cpuUser", 100),
+        metricSeries(points, "system", "cpuSystem", 100),
+      ],
+    },
+    {
+      title: "CPU I/O wait and steal",
+      mode: "percent",
+      series: [
+        metricSeries(points, "I/O wait", "cpuIowait", 100),
+        metricSeries(points, "steal", "cpuSteal", 100),
+      ],
+    },
+    {
+      title: "Load average",
+      mode: "number",
+      series: [metricSeries(points, "1 min", "load1"), metricSeries(points, "5 min", "load5")],
+    },
+    { title: memoryChartTitle(memory.source), mode: "percent", series: [memory.series] },
+    {
+      title: "Swap and committed memory",
+      hint: "Swap used of the swap total, and memory committed of the kernel's commit limit",
+      mode: "percent",
+      series: [
+        ratioSeries(points, "swap", "swapUsedBytes", "swapTotalBytes"),
+        ratioSeries(points, "committed", "committedBytes", "commitLimitBytes"),
+      ],
+    },
+    queries,
+    ...(hostName === undefined
+      ? [{
+          title: "Sessions",
+          mode: "number" as const,
+          series: [
+            metricSeries(points, "sessions", "sessions"),
+            metricSeries(points, "max_connections", "maxConnections"),
+          ],
+        }]
+      : []),
+    {
+      title: "Host I/O",
+      hint: "Everything that the disks of the host read and write, including other programs",
+      mode: "rate",
+      series: [
+        metricSeries(points, "read", "hostReadBytesPerSec"),
+        metricSeries(points, "write", "hostWriteBytesPerSec"),
+      ],
+    },
+    {
+      title: "Query I/O",
+      hint: "Only what the database's query processes read and write",
+      mode: "rate",
+      series: [
+        metricSeries(points, "read", "queryReadBytesPerSec"),
+        metricSeries(points, "write", "queryWriteBytesPerSec"),
+      ],
+    },
+    {
+      title: "Network",
+      mode: "rate",
+      series: [
+        metricSeries(points, "received", "netRxBytesPerSec"),
+        metricSeries(points, "sent", "netTxBytesPerSec"),
+      ],
+    },
+    { title: "Query spill", mode: "bytes", series: [metricSeries(points, "spill", "spillBytes")] },
+  ];
 }
 
-function ClusterTrendsContent({ frames }: { frames: MetricsTrendFrame[] }) {
-  const times = frames.map((frame) => frame.time);
-  // cluster.memoryUsedBytes is query RSS; compute real host usage per host.
-  const memoryUsage = frames.map((frame) => aggregateMemoryUsage(frame.hosts));
-  const memoryPercent = memoryUsage.map((usage) => usage?.percent ?? null);
-  const memorySource = seriesMemorySource(memoryUsage.map((usage) => usage?.source));
-  const diskRead = trendSeries(frames, (frame) => frame.cluster.diskReadBytes);
-  const diskWrite = trendSeries(frames, (frame) => frame.cluster.diskWriteBytes);
+export function TrendGrid({
+  response,
+  requested,
+  hostName,
+}: {
+  response: TrendResponse;
+  requested: { from: string; to: string };
+  hostName?: string;
+}) {
+  const charts = useMemo(() => trendCharts(response, hostName), [response, hostName]);
+  const times = response.frames.map((frame) => Date.parse(frame.time));
+  const axis = trendAxis(response, requested);
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
-      <MetricLineChart
-        title="CPU usage"
-        times={times}
-        series={[
-          { name: "avg", color: SERIES_COLORS[0], values: frames.map((frame) => frame.cluster.cpuUsageAvg * 100) },
-          { name: "max", color: SERIES_COLORS[1], values: frames.map((frame) => frame.cluster.cpuUsageMax * 100) },
-        ]}
-        formatValue={formatPercent}
-        scaleMode="percent"
-      />
-      <MetricLineChart
-        title={memoryChartTitle(memorySource)}
-        times={times}
-        series={[{ name: "used", color: SERIES_COLORS[0], values: memoryPercent }]}
-        formatValue={formatPercent}
-        scaleMode="percent"
-      />
-      <MetricLineChart
-        title="Active queries"
-        times={times}
-        series={[{ name: "queries", color: SERIES_COLORS[2], values: frames.map((frame) => frame.cluster.activeQueries) }]}
-        formatValue={formatCount}
-        scaleMode="count"
-      />
-      <MetricLineChart
-        title="Disk I/O per sample"
-        times={times}
-        series={[
-          { name: "read", color: SERIES_COLORS[0], values: diskRead },
-          { name: "write", color: SERIES_COLORS[1], values: diskWrite },
-        ]}
-        formatValue={formatBytes}
-        scaleMode="bytes"
-      />
-      <MetricLineChart
-        title="Query spill"
-        times={times}
-        series={[{ name: "spill", color: SERIES_COLORS[1], values: frames.map((frame) => frame.cluster.spillBytes) }]}
-        formatValue={formatBytes}
-        scaleMode="bytes"
-      />
+      {charts.map((chart) => (
+        <MetricLineChart key={chart.title} chart={chart} times={times} axis={axis} gapMs={maxGapMs(response.stepSeconds)} />
+      ))}
     </div>
   );
 }
 
-function HostTrendsContent({ frames, hostName }: { frames: MetricsTrendFrame[]; hostName: string }) {
-  const points = frames.map((frame) => frame.hosts.find((host) => host.hostName === hostName));
-  const times = frames.map((frame) => frame.time);
-  const available = points.some((point) => point !== undefined);
-  const memoryUsage = points.map((point) => hostMemoryUsage(point));
-  const memorySource = seriesMemorySource(memoryUsage.map((usage) => usage?.source));
-  if (!available) return <Empty description={`No retained samples for ${hostName} in this window`} />;
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
-      <MetricLineChart
-        title="CPU usage"
-        times={times}
-        series={[{ name: hostName, color: SERIES_COLORS[0], values: points.map((point) => (point ? point.cpuUsage * 100 : null)) }]}
-        formatValue={formatPercent}
-        scaleMode="percent"
-      />
-      <MetricLineChart
-        title={memoryChartTitle(memorySource)}
-        times={times}
-        series={[{ name: "used", color: SERIES_COLORS[0], values: memoryUsage.map((usage) => usage?.percent ?? null) }]}
-        formatValue={formatPercent}
-        scaleMode="percent"
-      />
-      <MetricLineChart
-        title="Active queries / slices"
-        times={times}
-        series={[
-          { name: "queries", color: SERIES_COLORS[0], values: points.map((point) => point?.activeQueries ?? null) },
-          { name: "slices", color: SERIES_COLORS[2], values: points.map((point) => point?.activeSlices ?? null) },
-        ]}
-        formatValue={formatCount}
-        scaleMode="count"
-      />
-      <MetricLineChart
-        title="Disk I/O per sample"
-        times={times}
-        series={[
-          { name: "read", color: SERIES_COLORS[0], values: points.map((point) => point?.diskReadBytes ?? null) },
-          { name: "write", color: SERIES_COLORS[1], values: points.map((point) => point?.diskWriteBytes ?? null) },
-        ]}
-        formatValue={formatBytes}
-        scaleMode="bytes"
-      />
-    </div>
-  );
+/** Where the points come from, for the panel header. */
+export function trendSourceLabel(response: TrendResponse): string {
+  const step = response.stepSeconds > 0 ? `${stepLabel(response.stepSeconds)} steps` : "live samples";
+  return response.source === "clickhouse"
+    ? `${step} · solid: average, dashed: maximum`
+    : `${step} · in-memory history`;
 }
 
-export function ClusterTrendsPanel() {
+/**
+ * Loads the trend of the global time range. Live updates move the range, which
+ * changes the deps and refetches; adding a live refresh here would fetch twice.
+ */
+export function useTrend(params: Omit<TrendParams, "from" | "to">) {
   const { range } = useTimeRange();
-  // Live updates move the time window, which changes the deps and refetches;
-  // no extra live refresh here, or every event would fetch twice.
-  const { data, loading, error } = useApi(
-    (signal) => getMetricsTrend({ from: range.from, to: range.to }, { signal }),
-    [range.from, range.to],
+  const requested = trendRequestWindow(range);
+  const api = useApi(
+    async (signal) => ({ response: await getMetricsTrend({ ...params, ...requested }, { signal }), requested }),
+    [requested.from, requested.to, params.host, params.scope],
   );
-  const frames = data?.frames ?? [];
-
-  return (
-    <Card
-      title="Cluster trends"
-      style={{ marginBottom: 24 }}
-      extra={<Text type="secondary">{frames.length} retained snapshot{frames.length === 1 ? "" : "s"} · short in-memory window</Text>}
-    >
-      <ErrorAlert error={error} />
-      <Spin spinning={loading && !data}>
-        {frames.length === 0 ? (
-          <Empty description="No retained procfs samples in this time range yet" />
-        ) : (
-          <ClusterTrendsContent frames={frames} />
-        )}
-      </Spin>
-    </Card>
-  );
+  return api;
 }
 
-export function HostTrendsPanel() {
-  const { range } = useTimeRange();
-  // Live updates move the time window, which changes the deps and refetches;
-  // no extra live refresh here, or every event would fetch twice.
-  const { data, loading, error } = useApi(
-    (signal) => getMetricsTrend({ from: range.from, to: range.to }, { signal }),
-    [range.from, range.to],
-  );
-  const frames = data?.frames ?? [];
-  const hostNames = data?.hostNames ?? [];
-  const [hostName, setHostName] = useState<string | undefined>();
-  const selectedHost = hostName && hostNames.includes(hostName) ? hostName : hostNames[0];
-
-  useEffect(() => {
-    if (selectedHost && !hostName) setHostName(selectedHost);
-  }, [hostName, selectedHost]);
-
+export function HostTrendsPanel({ hostNames }: { hostNames: string[] }) {
+  const [picked, setPicked] = useState<string | undefined>();
+  const hostName = picked && hostNames.includes(picked) ? picked : hostNames[0];
   return (
     <Card
       title="Host trends"
@@ -352,8 +377,8 @@ export function HostTrendsPanel() {
       extra={
         <Select
           aria-label="Trend host"
-          value={selectedHost}
-          onChange={setHostName}
+          value={hostName}
+          onChange={setPicked}
           placeholder="Select host"
           options={hostNames.map((name) => ({ label: name, value: name }))}
           style={{ width: 160 }}
@@ -361,14 +386,30 @@ export function HostTrendsPanel() {
         />
       }
     >
+      {hostName ? <HostTrends hostName={hostName} /> : <Empty description="No hosts known yet" />}
+    </Card>
+  );
+}
+
+function HostTrends({ hostName }: { hostName: string }) {
+  const { data, loading, error } = useTrend({ host: hostName });
+  // While another host loads, the old answer has no points for this one.
+  const hasData = data?.response.frames.some((frame) => frame.hosts.some((host) => host.hostName === hostName));
+  return (
+    <>
       <ErrorAlert error={error} />
       <Spin spinning={loading && !data}>
-        {frames.length === 0 || !selectedHost ? (
-          <Empty description="No retained procfs samples in this time range yet" />
+        {data && hasData ? (
+          <>
+            <div style={{ marginBottom: 8 }}>
+              <Text type="secondary">{trendSourceLabel(data.response)}</Text>
+            </div>
+            <TrendGrid response={data.response} requested={data.requested} hostName={hostName} />
+          </>
         ) : (
-          <HostTrendsContent frames={frames} hostName={selectedHost} />
+          <Empty description={`No samples for ${hostName} in this time range`} />
         )}
       </Spin>
-    </Card>
+    </>
   );
 }

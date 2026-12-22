@@ -17,10 +17,17 @@
 package httpui
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
+
+	"github.com/apache/cloudberry-command-center/internal/metricshistory"
+	"github.com/apache/cloudberry-command-center/internal/storage"
 )
 
 func parseTrendTime(raw string) (time.Time, error) {
@@ -34,8 +41,39 @@ func parseTrendTime(raw string) (time.Time, error) {
 	return parsed, nil
 }
 
-// handleGetMetricsTrend handles GET /api/metrics/trends?from=&to=. The ring is
-// short-lived, so asking for a wider range simply returns every retained frame.
+const (
+	trendSourceMemory     = "memory"
+	trendSourceClickHouse = "clickhouse"
+
+	// liveTrendRange is what the in-memory ring covers. The slack accepts a
+	// request for exactly 30 minutes from a browser whose clock is behind.
+	liveTrendRange = storage.DefaultProcfsRetention
+	liveTrendSlack = 5 * time.Minute
+
+	trendHistoryUnavailable = "Ranges over 30 minutes need the metric history in ClickHouse. Add a type: clickhouse target to writers.targets, run --migrate-only and restart the coordinator."
+)
+
+// metricsHistory reads trends that are older than the in-memory ring.
+type metricsHistory interface {
+	GetTrend(ctx context.Context, p metricshistory.Params) (*metricshistory.Report, error)
+}
+
+// trendLongRange tells the UI which ranges it can offer.
+type trendLongRange struct {
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+	MaxDays   int    `json:"maxDays"`
+}
+
+type trendMeta struct {
+	Source    string         `json:"source"`
+	LongRange trendLongRange `json:"longRange"`
+}
+
+// handleGetMetricsTrend handles
+// GET /api/metrics/trends?from=&to=&step=&host=&scope=. A range that starts in
+// the last 30 minutes comes from memory, an older one from ClickHouse. Without
+// ClickHouse a wider range returns every retained frame.
 func (s *Server) handleGetMetricsTrend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -44,27 +82,99 @@ func (s *Server) handleGetMetricsTrend(w http.ResponseWriter, r *http.Request) {
 	if !s.grpcServerReady(w) {
 		return
 	}
-	from, err := parseTrendTime(r.URL.Query().Get("from"))
+	now := time.Now()
+	params, err := parseTrendParams(r.URL.Query())
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	to, err := parseTrendTime(r.URL.Query().Get("to"))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+	meta := trendMeta{Source: trendSourceMemory, LongRange: trendLongRange{
+		Available: s.metricsHistory != nil, MaxDays: metricshistory.MaxRangeDays,
+	}}
+	if s.metricsHistory == nil {
+		meta.LongRange.Reason = trendHistoryUnavailable
+	}
+
+	if s.metricsHistory != nil && !params.From.IsZero() && now.Sub(params.From) > liveTrendRange+liveTrendSlack {
+		if params.To.IsZero() {
+			params.To = now
+		}
+		if params.To.Sub(params.From) > metricshistory.MaxRange {
+			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("the range must not be longer than %d days", metricshistory.MaxRangeDays))
+			return
+		}
+		history, historyErr := s.metricsHistory.GetTrend(r.Context(), params)
+		if historyErr != nil {
+			s.logger.Errorf("UI metrics history error: %v", historyErr)
+			writeJSONError(w, http.StatusBadGateway, "cannot read the metric history from ClickHouse; see the service log")
+			return
+		}
+		meta.Source = trendSourceClickHouse
+		writeJSON(w, http.StatusOK, struct {
+			*metricshistory.Report
+			trendMeta
+		}{history, meta})
 		return
 	}
-	if !from.IsZero() && !to.IsZero() && from.After(to) {
-		writeJSONError(w, http.StatusBadRequest, "from must not be after to")
-		return
-	}
-	report, err := s.grpcServer.GetMetricsTrend(from, to)
+
+	report, err := s.grpcServer.GetMetricsTrend(params.From, params.To)
 	if err != nil {
 		s.logger.Errorf("UI GetMetricsTrend error: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, report)
+	limitLiveTrend(report, params)
+	writeJSON(w, http.StatusOK, struct {
+		*storage.MetricsTrendReport
+		trendMeta
+	}{report, meta})
+}
+
+// limitLiveTrend applies scope, host and step, and keeps the number of points
+// below the limit when the refresh interval is very short.
+func limitLiveTrend(report *storage.MetricsTrendReport, params metricshistory.Params) {
+	report.SelectScope(params.SegmentsOnly, params.Host)
+	step := params.Step
+	if len(report.Frames) > storage.MaxTrendPoints || step > 0 {
+		length := time.Duration(0)
+		if n := len(report.Frames); n > 1 {
+			length = report.Frames[n-1].Time.Sub(report.Frames[0].Time)
+		}
+		step = max(step, metricshistory.PickStep(length, 0, 0))
+	}
+	if step.Seconds() > report.StepSeconds {
+		report.Downsample(step)
+	}
+}
+
+func parseTrendParams(query url.Values) (metricshistory.Params, error) {
+	var params metricshistory.Params
+	var err error
+	if params.From, err = parseTrendTime(query.Get("from")); err != nil {
+		return params, err
+	}
+	if params.To, err = parseTrendTime(query.Get("to")); err != nil {
+		return params, err
+	}
+	if !params.From.IsZero() && !params.To.IsZero() && params.From.After(params.To) {
+		return params, errors.New("from must not be after to")
+	}
+	if raw := query.Get("step"); raw != "" {
+		seconds, stepErr := strconv.Atoi(raw)
+		if stepErr != nil || seconds <= 0 || seconds > 24*3600 {
+			return params, errors.New("step must be a number of seconds between 1 and 86400")
+		}
+		params.Step = time.Duration(seconds) * time.Second
+	}
+	switch scope := query.Get("scope"); scope {
+	case "", "all":
+	case "segments":
+		params.SegmentsOnly = true
+	default:
+		return params, errors.New("scope must be all or segments")
+	}
+	params.Host = query.Get("host")
+	return params, nil
 }
 
 // handleProcfsEvents handles the SSE stream. One event is emitted for each new

@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -103,9 +104,7 @@ func TestSchemaCLI_DumpSchema_LoadsConfig(t *testing.T) {
 	if rc != schemaCLIExitOK {
 		t.Fatalf("rc=%d", rc)
 	}
-	// The production schema carries fixed per-table TTLs, so the dump renders
-	// them regardless of the config's retention_days value.
-	if !strings.Contains(stdout.String(), "toIntervalDay(60)") {
+	if !strings.Contains(stdout.String(), "toIntervalDay(7)") {
 		t.Fatalf("expected sessions TTL in DDL, got %q", stdout.String())
 	}
 }
@@ -366,7 +365,7 @@ func TestMaybeRunDumpOnlyFromConfig_PrintsAndExits(t *testing.T) {
 	if rc != schemaCLIExitOK {
 		t.Fatalf("rc=%d", rc)
 	}
-	if !strings.Contains(stdout.String(), "toIntervalDay(60)") {
+	if !strings.Contains(stdout.String(), "toIntervalDay(14)") {
 		t.Fatalf("expected sessions TTL in DDL, got %q", stdout.String())
 	}
 }
@@ -382,5 +381,75 @@ func TestMaybeRunDumpOnlyFromConfig_LoadFailureFalseSilent(t *testing.T) {
 	_, ok := maybeRunDumpOnlyFromConfig(schemaFlags{configPath: "/tmp/cfg.yaml"}, deps)
 	if ok {
 		t.Fatal("expected ok=false on load failure (proceed with normal startup)")
+	}
+}
+
+// tableConn answers the system.tables query with one sessions table that has
+// the TTL of a new installation, and records the statements it is given.
+type tableConn struct {
+	execs []string
+}
+
+func (c *tableConn) Exec(_ context.Context, query string, _ ...any) error {
+	c.execs = append(c.execs, query)
+	return nil
+}
+
+func (c *tableConn) Select(_ context.Context, dest any, _ string, _ ...any) error {
+	rows := reflect.ValueOf(dest).Elem()
+	row := reflect.New(rows.Type().Elem()).Elem()
+	row.FieldByName("Name").SetString("sessions_part")
+	row.FieldByName("Engine").SetString("ReplacingMergeTree")
+	row.FieldByName("EngineFull").SetString(
+		"ReplacingMergeTree ORDER BY x TTL toDate(collect_time, 'UTC') + toIntervalDay(60) SETTINGS index_granularity = 8192")
+	rows.Set(reflect.Append(rows, row))
+	return nil
+}
+
+func TestSchemaCLI_VerifyOnlyReportsRetention(t *testing.T) {
+	for name, flags := range map[string]schemaFlags{
+		"migrate-only":  {migrateOnly: true, configPath: "/tmp/cfg.yaml"},
+		"verify-schema": {verifySchema: true, configPath: "/tmp/cfg.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := enabledConfig()
+			cfg.Clickhouse.RetentionDays = 30
+			cfg.Clickhouse.SchemaManagement = config.SchemaManagementVerifyOnly
+			deps, stdout, stderr := newCapturingDeps(cfg)
+			conn := &tableConn{}
+			deps.openConn = func(context.Context, *config.ClickhouseConfig) (clickhouse.MigrationConn, func() error, error) {
+				return conn, nil, nil
+			}
+			deps.applyMigrate = clickhouse.ApplyRetention
+			if rc := runSchemaCLI(context.Background(), flags, deps); rc != schemaCLIExitOK {
+				t.Fatalf("rc=%d stderr=%q", rc, stderr.String())
+			}
+			if len(conn.execs) != 0 {
+				t.Fatalf("verify_only must not change a table, got %q", conn.execs)
+			}
+			if !strings.Contains(stdout.String(), "60 days") || !strings.Contains(stdout.String(), "asks for 30 days") {
+				t.Fatalf("expected the TTL difference in stdout, got %q", stdout.String())
+			}
+		})
+	}
+}
+
+func TestSchemaCLI_MigrateOnlyChangesExplicitRetention(t *testing.T) {
+	cfg := enabledConfig()
+	cfg.Clickhouse.RetentionDays = 30
+	deps, stdout, stderr := newCapturingDeps(cfg)
+	conn := &tableConn{}
+	deps.openConn = func(context.Context, *config.ClickhouseConfig) (clickhouse.MigrationConn, func() error, error) {
+		return conn, nil, nil
+	}
+	deps.applyMigrate = clickhouse.ApplyRetention
+	if rc := runSchemaCLI(context.Background(), schemaFlags{migrateOnly: true, configPath: "/tmp/cfg.yaml"}, deps); rc != schemaCLIExitOK {
+		t.Fatalf("rc=%d stderr=%q", rc, stderr.String())
+	}
+	if len(conn.execs) != 1 || !strings.Contains(conn.execs[0], "MODIFY TTL") {
+		t.Fatalf("expected one MODIFY TTL, got %q", conn.execs)
+	}
+	if !strings.Contains(stdout.String(), "from 60 days to 30 days") {
+		t.Fatalf("expected old and new TTL in stdout, got %q", stdout.String())
 	}
 }

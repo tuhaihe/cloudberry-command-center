@@ -49,6 +49,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/httpcsv"
 	"github.com/apache/cloudberry-command-center/internal/httpui"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
+	"github.com/apache/cloudberry-command-center/internal/metricshistory"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
@@ -470,6 +471,7 @@ func (app *AgentApp) RunCSVHandler() error {
 func (app *AgentApp) RunUIHandler() error {
 	uiServer := httpui.NewServer(app.L(), app.getCoordinatorServer, app.actionServer, app.Config.ClusterID)
 	uiServer.SetHistoryService(queryhistory.NewService(app.Config))
+	uiServer.SetMetricsHistory(metricshistory.NewService(app.Config))
 	uiServer.SetRecommendationsService(recommendations.NewService(app.Config.Recommendations, app.L()))
 	uiServer.ConfigureAuth(app.Config.Auth, app.Config.CoordinatorConnection)
 	uiServer.SetAuditLogger(app.auditLog())

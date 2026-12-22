@@ -649,3 +649,19 @@ func TestGatherProcfsStat_InvalidNPullers(t *testing.T) {
 func TestConstants(t *testing.T) {
 	assert.Equal(t, 1000, jobsPerQuery)
 }
+
+func TestHostCountersFromProto(t *testing.T) {
+	assert.Nil(t, hostCountersFromProto(nil, time.Now()), "an old agent sends no counters")
+	received := time.Now()
+	counters := hostCountersFromProto(&pb.HostCounters{
+		BootId: "b", SampleUnixMs: 1700000000123, CpuUserSeconds: 1, CpuSystemSeconds: 2, CpuIowaitSeconds: 3,
+		CpuIdleSeconds: 4, CpuStealSeconds: 5, NetRxBytes: 6, NetTxBytes: 7, DiskReadBytes: 8, DiskWriteBytes: 9,
+		SwapFreeBytes: 10, CommittedAsBytes: 11, CommitLimitBytes: 12,
+	}, received)
+	assert.Equal(t, &storage.HostCounters{
+		BootID: "b", SampleTime: time.UnixMilli(1700000000123), ReceivedAt: received,
+		CPUUserSeconds: 1, CPUSystemSeconds: 2, CPUIowaitSeconds: 3, CPUIdleSeconds: 4, CPUStealSeconds: 5,
+		NetRxBytes: 6, NetTxBytes: 7, DiskReadBytes: 8, DiskWriteBytes: 9,
+		SwapFreeBytes: 10, CommittedBytes: 11, CommitLimitBytes: 12,
+	}, counters)
+}

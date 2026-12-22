@@ -92,8 +92,10 @@ func renderMigration(t *testing.T, version int, direction string, replicated boo
 			body = m.Down
 		}
 		rendered, err := RenderTemplate(body, map[string]any{
-			"RetentionDays": 30,
-			"Replicated":    replicated,
+			"RetentionDays":           30,
+			"MetricsRetentionDays":    0,
+			"FilesystemRetentionDays": 0,
+			"Replicated":              replicated,
 		})
 		if err != nil {
 			t.Fatalf("RenderTemplate migration %d %s: %v", version, direction, err)
@@ -370,8 +372,10 @@ func TestRenderEmbeddedUpMigration(t *testing.T) {
 		t.Fatalf("ParseMigrations: %v", err)
 	}
 	rendered, err := RenderTemplate(migs[0].Up, map[string]any{
-		"RetentionDays": 30,
-		"Replicated":    false,
+		"RetentionDays":           0,
+		"MetricsRetentionDays":    0,
+		"FilesystemRetentionDays": 0,
+		"Replicated":              false,
 	})
 	if err != nil {
 		t.Fatalf("RenderTemplate: %v", err)

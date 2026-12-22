@@ -124,12 +124,13 @@ An enabled `clickhouse` target requires a non-empty `addrs`; the password is rea
 #### Schema versions
 
 The embedded migrations carry a schema version. It is stored in `cloudberry_command_center._schema_meta`
-and checked by `--verify-schema`. The current expected version is **2**.
+and checked by `--verify-schema`. The current expected version is **3**.
 
 | Version | Migration | Change |
 |---------|-----------|--------|
 | 1 | `0001_init` | Initial schema: `sessions_part`, `statements_part`, `segments_part` (plus the `Distributed` wrappers in the replicated variant). |
 | 2 | `0002_plan_json` | `plan_json` and `analyze_json` columns in `statements_part` and `segments_part`. |
+| 3 | `0003_metrics` | Metric history: `host_metrics_part`, `cluster_metrics_part`, `host_filesystem_part`, `resgroup_metrics_part` (plus the `Distributed` wrappers in the replicated variant). |
 
 Schema v2 adds `plan_json` and `analyze_json` (`Nullable(String) CODEC(ZSTD(3))`) right
 after `plan_text`. They carry the `EXPLAIN (FORMAT JSON)` and `EXPLAIN (ANALYZE, FORMAT JSON)`
@@ -151,6 +152,30 @@ starting the service. The service start path never migrates and never verifies t
 Against a v1 database `--verify-schema` returns `ErrSchemaUpgradeRequired`, and a running
 ClickHouse target drops every `statements`/`segments` batch, because the columns it inserts
 do not exist. The file target is not affected.
+
+#### Metric history (schema v3)
+
+| Table | One row per | Interval | Default TTL |
+|-------|-------------|----------|-------------|
+| `host_metrics_part` | host | procfs refresh (15 s) | 30 days |
+| `cluster_metrics_part` | cluster | procfs refresh (15 s) | 30 days |
+| `host_filesystem_part` | host and mount point | 5 minutes | 400 days |
+| `resgroup_metrics_part` | resource group and host, plus one row with an empty `hostname` for the cluster-wide `num_running` and `num_queueing` | 30 seconds, only when resource groups are active | 30 days |
+
+Agents send cumulative counters and the coordinator computes the rates. A value that is not known
+is `NULL`, never 0: after a host reboot, when a counter goes down, after a gap of more than three
+refresh periods, and for agents that do not send the counter.
+
+The samples go through their own bounded queue. When ClickHouse is slow or down, samples are
+dropped and counted in `writer_dropped_messages_total{stream="metrics"}`; live collection does not wait.
+
+The TTLs follow `clickhouse.metrics_retention_days` and `clickhouse.filesystem_retention_days`, see
+"Retention" in the README. `--migrate-only` covers the standalone schema only. For a replicated
+schema, print the statements and run them yourself:
+
+```sh
+cloudberry-command-center --dump-migration --from 2 --to 3 --replicated
+```
 
 #### Databases created under the old name
 
