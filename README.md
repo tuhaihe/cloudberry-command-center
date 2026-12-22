@@ -394,6 +394,55 @@ the environment variables named by the `*_env` settings. The coordinator does no
 start when a named variable is missing. With `tls: none` credentials are not allowed,
 and with `tls: starttls` delivery fails when the server does not offer STARTTLS.
 
+**Email server.** Command Center is only an SMTP client. You do not need to set up a
+mail server for it: use your company's mail server or relay, or the SMTP service of
+your mail provider. It does not deliver directly to the recipients' mail servers. If
+no SMTP service is available, use a webhook channel.
+
+The port usually decides the `tls` setting:
+
+| Server | `smtp_addr` | `tls` | Credentials |
+|---|---|---|---|
+| Mail provider or relay with STARTTLS | `smtp.example.com:587` | `starttls` | usually required |
+| Mail provider or relay with implicit TLS | `smtp.example.com:465` | `tls` | usually required |
+| Internal relay that accepts the coordinator host | `relay.example.com:25` | `none` | not allowed |
+
+For example, for a server with implicit TLS:
+
+```yaml
+      - name: dba-mail
+        type: email
+        smtp_addr: "smtp.example.com:465"
+        tls: tls
+        username_env: CC_SMTP_USER
+        password_env: CC_SMTP_PASSWORD
+        from: "cc@example.com"
+        to: ["dba@example.com", "oncall@example.com"]
+```
+
+Set the variables in the environment of the Command Center process, for example from
+a file that only its user can read:
+
+```bash
+# smtp.env, mode 0600:
+#   CC_SMTP_USER='cc@example.com'
+#   CC_SMTP_PASSWORD='...'
+set -a; . /path/to/smtp.env; set +a
+./cloudberry-command-center
+```
+
+- Many providers need an app password or authorization code instead of the login
+  password.
+- `from` must be an address that the server lets this account send from.
+- The server's certificate must be valid for the host in `smtp_addr` and trusted by
+  the coordinator host.
+- The coordinator host must be able to reach the server. Many networks block outgoing
+  port 25; use 587 or 465 there.
+
+After a restart, send a test message from the Alerts page. It is successful when the
+server accepts the message; if nothing arrives, check the spam folder and the mail
+server's log.
+
 **Delivery.** Events are saved in `alerts.state_file` together with the alert, so
 they survive a restart. Without `state_file` they are kept in memory only, and a
 warning is logged at startup. Delivery is at least once: a receiver may see the same
