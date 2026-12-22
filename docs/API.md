@@ -806,7 +806,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 |--------|------|-------|----------|-------|
 | `/api/auth/*` (no login needed), `/api/events` | yes | yes | yes | yes |
 | `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports | own | yes | yes | yes |
-| `/api/action/terminate-query`, `/api/action/terminate-queries` | own | no | yes | yes |
+| `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
 | `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification` | no | no | no | yes |

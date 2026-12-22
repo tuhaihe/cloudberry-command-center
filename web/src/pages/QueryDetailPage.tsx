@@ -60,7 +60,7 @@ import { diagnosisSourceFromQuery } from "../diagnosis";
 import { useTheme } from "../contexts/ThemeContext";
 import { FONT_MONO, getCodeBlockStyle, getColors, type ThemeColors } from "../theme";
 import { formatBytes } from "../format";
-import { useCan } from "../hooks/useCan";
+import { useCan, useCanCancelQueryOf } from "../hooks/useCan";
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -258,7 +258,7 @@ export default function QueryDetailPage() {
   const c = getColors(mode);
   const navigate = useNavigate();
   const canOperate = useCan("operate");
-  const canCancel = useCan("cancel");
+  const canCancelQueryOf = useCanCancelQueryOf();
   const [moveRsgVisible, setMoveRsgVisible] = useState(false);
   const [rsgName, setRsgName] = useState("");
 
@@ -335,7 +335,7 @@ export default function QueryDetailPage() {
             <Card
               title="Query Info"
               extra={
-                canCancel ? (
+                canCancelQueryOf(query.user) ? (
                   <Space>
                     {canOperate && (
                       <Button

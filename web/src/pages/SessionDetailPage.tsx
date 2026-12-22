@@ -47,7 +47,7 @@ import QueryStatusBadge from "../components/QueryStatusBadge";
 import { GPMetricsCard, AggregatedMetricsCard } from "../components/MetricsDisplay";
 import { useTheme } from "../contexts/ThemeContext";
 import { getCodeBlockStyle } from "../theme";
-import { useCan } from "../hooks/useCan";
+import { useCan, useCanCancelQueryOf } from "../hooks/useCan";
 
 const { Title } = Typography;
 
@@ -56,7 +56,7 @@ export default function SessionDetailPage() {
   const { usesResourceGroups } = resourceManager;
   const { sessId } = useParams<{ sessId: string }>();
   const canOperate = useCan("operate");
-  const canCancel = useCan("cancel");
+  const canCancelQueryOf = useCanCancelQueryOf();
   const { mode } = useTheme();
   const cbStyle = getCodeBlockStyle(mode);
   const navigate = useNavigate();
@@ -348,7 +348,7 @@ export default function SessionDetailPage() {
                     title: "Actions",
                     key: "actions",
                     render: (_: unknown, r: QueryDesc) =>
-                      canCancel ? (
+                      canCancelQueryOf(session.user) ? (
                         <Button
                           danger
                           size="small"

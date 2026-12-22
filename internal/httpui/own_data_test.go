@@ -218,7 +218,13 @@ func TestSelfCannotTellOthersFromMissing(t *testing.T) {
 	}
 }
 
-func TestSelfCancelsOnlyOwnQueries(t *testing.T) {
+func TestCancelIsLimitedToOwnQueries(t *testing.T) {
+	for _, role := range []authn.Role{authn.RoleSelf, authn.RoleBasic} {
+		t.Run(string(role), func(t *testing.T) { testCancelOnlyOwnQueries(t, role) })
+	}
+}
+
+func testCancelOnlyOwnQueries(t *testing.T, role authn.Role) {
 	server, mux := ownDataServer(t)
 	owners := map[int]string{aliceSession: "alice", bobbySession: "bobby", bobSecond: "bob"}
 	var cancelled []int
@@ -234,7 +240,7 @@ func TestSelfCancelsOnlyOwnQueries(t *testing.T) {
 		cancelled = append(cancelled, ssid)
 		return nil
 	}
-	token, err := server.authManager.Issue("bob", authn.RoleSelf)
+	token, err := server.authManager.Issue("bob", role)
 	require.NoError(t, err)
 	header := map[string]string{"Cookie": "cc_session=" + token}
 	handler := server.authMiddleware(mux)

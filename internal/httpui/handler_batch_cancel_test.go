@@ -203,9 +203,8 @@ func TestCancelNeedsOperatorAndNamesTheUser(t *testing.T) {
 		"/api/action/terminate-query":   `{"ssid":1,"ccnt":7,"reason":"why"}`,
 		"/api/action/terminate-session": `{"sess_id":1,"reason":"why"}`,
 	}
-	for path, body := range requests {
-		assert.Equal(t, http.StatusForbidden, call(authn.RoleBasic, path, body), path)
-	}
+	// What basic may cancel is in TestCancelIsLimitedToOwnQueries.
+	assert.Equal(t, http.StatusForbidden, call(authn.RoleBasic, "/api/action/terminate-session", requests["/api/action/terminate-session"]))
 	assert.Empty(t, messages)
 	for path, body := range requests {
 		assert.Equal(t, http.StatusOK, call(authn.RoleOperator, path, body), path)

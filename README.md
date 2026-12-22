@@ -163,7 +163,7 @@ auth:
 Role mapping:
 
 - **self** — only the user's own queries, sessions and history, and cancelling the user's own queries.
-- **basic** — read-only monitoring of the whole cluster, with the SQL text of every user.
+- **basic** — read-only monitoring of the whole cluster, with the SQL text of every user, and cancelling the user's own queries.
 - **operator** — basic plus management actions (terminate session/query, move query to resource group).
 - **admin** — operator plus the Audit Log view. Superusers and members of `admin_roles` are admins.
 

@@ -39,7 +39,7 @@ import ErrorAlert from "../components/ErrorAlert";
 import ExportButton from "../components/ExportButton";
 import QueryStatusBadge from "../components/QueryStatusBadge";
 import QueryHistoryTab from "./QueryHistoryTab";
-import { useCan } from "../hooks/useCan";
+import { useCan, useCanCancelQueryOf } from "../hooks/useCan";
 
 const { Title, Text } = Typography;
 const { Search } = Input;
@@ -89,6 +89,7 @@ function RunningQueriesPage() {
 
   const filtered = Boolean(filterUser || filterDatabase || filterRsg || activity || minDuration || minSpillMb);
   const canCancel = useCan("cancel");
+  const canCancelQueryOf = useCanCancelQueryOf();
   const canViewAll = useCan("viewAll");
   const { data, loading, error, refresh } = useApi(
     (signal) => getQueries(buildParams(), { signal }),
@@ -125,7 +126,7 @@ function RunningQueriesPage() {
   // Only rows on screen count as selected, so a query that ended or moved to
   // another page is never cancelled unseen.
   const selectedQueries = (data?.queries ?? []).filter(
-    (query) => query.queryKey && isRunningQuery(query.status) && selectedKeys.includes(queryRowKey(query)),
+    (query) => query.queryKey && isRunningQuery(query.status) && canCancelQueryOf(query.user) && selectedKeys.includes(queryRowKey(query)),
   );
 
   const handleTerminateSelected = () => {
@@ -242,7 +243,7 @@ function RunningQueriesPage() {
       fixed: "right" as const,
       width: 80,
       render: (_: unknown, r: QueryInfo) =>
-        isRunningQuery(r.status) ? (
+        isRunningQuery(r.status) && canCancelQueryOf(r.user) ? (
           <Tooltip title={r.queryKey ? undefined : "Query key not reported yet"}>
             <Button
               danger
@@ -361,7 +362,7 @@ function RunningQueriesPage() {
           rowSelection={canCancel ? {
             selectedRowKeys: selectedQueries.map(queryRowKey),
             onChange: (keys) => setSelectedKeys(keys.map(String)),
-            getCheckboxProps: (query) => ({ disabled: !query.queryKey || !isRunningQuery(query.status) }),
+            getCheckboxProps: (query) => ({ disabled: !query.queryKey || !isRunningQuery(query.status) || !canCancelQueryOf(query.user) }),
           } : undefined}
           size="small"
           pagination={{

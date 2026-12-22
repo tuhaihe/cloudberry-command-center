@@ -49,8 +49,8 @@ func (m *recordingMux) HandleFunc(pattern string, handler func(http.ResponseWrit
 // purpose: a change of rights has to be made twice.
 var routeAccess = map[string]string{
 	"/api/action/move-query-rsg":        "nnyy",
-	"/api/action/terminate-queries":     "onyy",
-	"/api/action/terminate-query":       "onyy",
+	"/api/action/terminate-queries":     "ooyy",
+	"/api/action/terminate-query":       "ooyy",
 	"/api/action/terminate-session":     "nnyy",
 	"/api/action/terminate-sessions":    "nnyy",
 	"/api/alerts":                       "nyyy",

@@ -70,8 +70,7 @@ var (
 	readAll   = Policy{Method: http.MethodGet, MinRole: RoleBasic}
 	readAdmin = Policy{Method: http.MethodGet, MinRole: RoleAdmin}
 
-	// cancelOwn does not list RoleBasic: basic has never been able to cancel.
-	cancelOwn = Policy{Method: http.MethodPost, MinRole: RoleOperator, Own: []Role{RoleSelf}}
+	cancelOwn = Policy{Method: http.MethodPost, MinRole: RoleOperator, Own: []Role{RoleSelf, RoleBasic}}
 	operate   = Policy{Method: http.MethodPost, MinRole: RoleOperator}
 )
 
