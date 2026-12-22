@@ -26,29 +26,27 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/storage"
 )
 
-// ClusterCounts returns the session and query counts of the last session
-// refresh. It is empty before the first refresh: the list always contains at
-// least the connection of this service.
-func (s *SessionsStorage) ClusterCounts() storage.MetricValues {
+// ClusterCounts counts the client sessions in list, the rows of
+// pg_stat_activity. The session storage cannot be used: until its next refresh
+// it keeps sessions that have disconnected. The result is empty for an empty
+// list, which always has at least the connection of this service.
+func ClusterCounts(list []*GpStatActivity) storage.MetricValues {
 	var sessions, running, queued, blocked float64
-	for _, session := range s.GetSessions() {
-		session.SessionLock.RLock()
-		info := session.SessionData.GpStatInfo
-		session.SessionLock.RUnlock()
-		if info == nil || isBackgroundSession(info) {
+	for _, info := range list {
+		if info == nil || info.SessID <= 0 || isBackgroundSession(info) {
 			continue
 		}
 		sessions++
-		// The refresh replaces the state of a waiting session.
-		switch strings.ToLower(emptyStrForNil(info.State)) {
-		case "active":
-			running++
-		case "blocked":
+		if !strings.EqualFold(emptyStrForNil(info.State), "active") {
+			continue
+		}
+		switch reason := emptyStrForNil(info.WaitingReason); {
+		case reason == "resgroup" || reason == "resqueue":
+			queued++
+		case reason == "lock" || emptyIntForNil(info.BlockedBySessID) != 0:
 			blocked++
-		case "waiting":
-			if reason := emptyStrForNil(info.WaitingReason); reason == "resgroup" || reason == "resqueue" {
-				queued++
-			}
+		default:
+			running++
 		}
 	}
 	if sessions == 0 {

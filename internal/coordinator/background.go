@@ -945,17 +945,22 @@ func enrichWithWorkfileUsage(procInfos []*pbc.GpPidProcInfo, usageEntries []work
 	}
 }
 
-const maxConnectionsTimeout = 2 * time.Second
+const clusterCountsTimeout = 2 * time.Second
 
 func (bs *BackgroundStorage) clusterCounts(ctx context.Context) storage.MetricValues {
-	if bs.SessionStorage == nil {
+	if bs.statActivityLister == nil {
 		return nil
 	}
-	counts := bs.SessionStorage.ClusterCounts()
-	ctxT, cancel := context.WithTimeout(ctx, maxConnectionsTimeout)
+	ctxT, cancel := context.WithTimeout(ctx, clusterCountsTimeout)
 	defer cancel()
-	if limit, err := gp.GetMaxConnections(ctxT); err != nil {
-		bs.l.Debugf("cannot read max_connections: %v", err)
+	list, err := bs.statActivityLister.List(ctxT)
+	if err != nil {
+		bs.l.Warnf("cannot count sessions: %v", err)
+		return nil
+	}
+	counts := gp.ClusterCounts(list)
+	if limit, limitErr := gp.GetMaxConnections(ctxT); limitErr != nil {
+		bs.l.Debugf("cannot read max_connections: %v", limitErr)
 	} else {
 		counts[storage.MetricMaxSessions] = float64(limit)
 	}
