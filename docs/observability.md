@@ -115,6 +115,9 @@ The alerts of Command Center stop when it stops. `prometheus/alerts.yml` covers 
 | `CommandCenterNotCollecting` | Command Center runs but has had no current data for 2 minutes |
 | `CloudberryHostNotReporting` | One host has been missing for 2 minutes while others report |
 
+Command Center exits when it loses the database, and waits for the database after a restart. Let a
+service manager restart it. Without a restart, `CommandCenterDown` fires when the database stops.
+
 Run Prometheus and Alertmanager on another host than the coordinator, so that they do not fail
 together. The rules expect the job name `cloudberry-command-center` from the example.
 
