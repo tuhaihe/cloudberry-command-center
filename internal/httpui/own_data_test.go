@@ -321,6 +321,14 @@ func TestSelfHistoryIsLimitedToTheUser(t *testing.T) {
 	assert.Equal(t, "bob", got.Owner)
 	assert.NotContains(t, w.Body.String(), "secret", "error details are only in the log")
 
+	// The user can act on these errors, and their texts name no object.
+	fail = queryhistory.ErrSearchTimeout
+	w = serveAs(t, server, server.authMiddleware(mux), http.MethodGet, "/api/history/export?q_regex=.*", authn.RoleSelf)
+	assert.Equal(t, http.StatusGatewayTimeout, w.Code)
+	assert.Equal(t, "bob", got.Owner)
+	assert.Contains(t, w.Body.String(), "shorter time range")
+
+	fail = errors.New("dial tcp secret-host:9000: refused")
 	w = serveAs(t, server, server.authMiddleware(mux), http.MethodGet, "/api/history/export?user=alice", authn.RoleBasic)
 	assert.Empty(t, got.Owner)
 	assert.True(t, strings.Contains(w.Body.String(), "secret-host"), "other roles get the details as before")

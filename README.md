@@ -982,6 +982,11 @@ workload:
 
 The coordinator can archive telemetry to ClickHouse in addition to (or alongside) the file writer. Add a `clickhouse` entry to `writers.targets` and the top-level `clickhouse:` block for schema management. The ClickHouse password may be supplied out of the config file via the `CLOUDBERRY_COMMAND_CENTER_CH_PASSWORD` environment variable. See [Historical stats flow](docs/historical-stats-flow.md) for a full example and the schema layout.
 
+With this archive, **Queries → History** searches finished statements by time, user, database,
+SQL text (plain or as a regular expression), application name, status, error text, resource group
+and minimum duration, CPU time or spill. The filters are kept in the URL. The limits are described
+in [docs/API.md](docs/API.md#search-by-pattern-application-and-error).
+
 The binary exposes schema-management subcommands (they exit after running, and are intended for operator scripts/CI):
 
 | Flag | Effect |

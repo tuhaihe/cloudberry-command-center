@@ -831,7 +831,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/sessions` | List sessions (same query params as CSV: `show_system`, `show_query_type`, `hide_empty_queries`, `page_size`, `page_token`, `sort`, `filter_*`; repeat a filter to match any of several values) |
 | `GET` | `/api/session/{sess_id}` | Get a single session by session ID |
 | `GET` | `/api/queries` | List currently running queries (SUBMIT/START/CANCELLING only; query params: `page_size`, `page_token`, `sort`, `filter_*`, `activity` (`running`, `queued` or `blocked`), `min_duration_sec`, `min_spill_bytes`) |
-| `GET` | `/api/history/queries` | Search the ClickHouse archive. Query params: `from`, `to`, `user`, `database`, `rsgname`, `q` (`user`, `database`, `rsgname` and `q` match substrings), `status`, `stat_kind`, `min_duration_sec`, `max_duration_sec`, `min_cpu_sec`, `min_peak_memory_kb` (peak virtual memory), `min_spill_bytes`, `min_disk_read_bytes`, `min_disk_write_bytes`, `min_plan_cost`, `show_system`, `page`, `page_size`. The plan cost is the planner's total from the first line of the archived plan text, so rows without a plan never match a positive `min_plan_cost`. |
+| `GET` | `/api/history/queries` | Search the ClickHouse archive. Query params: `from`, `to`, `user`, `database`, `rsgname`, `q` (`user`, `database`, `rsgname` and `q` match substrings), `q_regex` (regular expression for the SQL text), `application`, `error` (substrings), `status`, `stat_kind`, `min_duration_sec`, `max_duration_sec`, `min_cpu_sec`, `min_peak_memory_kb` (peak virtual memory), `min_spill_bytes`, `min_disk_read_bytes`, `min_disk_write_bytes`, `min_plan_cost`, `show_system`, `page`, `page_size`. The plan cost is the planner's total from the first line of the archived plan text, so rows without a plan never match a positive `min_plan_cost`. See "Search by pattern, application and error" below. |
 | `GET` | `/api/sessions/export`, `/api/queries/export`, `/api/history/export` | Download everything that matches the filters of `/api/sessions`, `/api/queries` or `/api/history/queries`. See "Exports" below. |
 | `GET` | `/api/query/{ssid}/{ccnt}` | Get a single query by SSID and CCNT |
 | `GET` | `/api/query/{ssid}/{ccnt}/running-metrics` | Get procfs runtime metrics matrix cells for a query. Returns `cellMetrics[]` with `sliceId`, `segindex`, and `runtimeMetrics` (`utime`, `stime`, `vmPeak`, `vmRss`, `state`, `procIo`, `procSpill`), plus `skew` and `dataQuality`. Idle cells can be rendered separately using `runtimeMetrics.state == "idle"`. |
@@ -1007,6 +1007,22 @@ If an alert data source fails, other sources continue to be evaluated and the
 existing alerts for the unavailable source are preserved. A `data_collection_error`
 warning is raised while its source is failing.
 
+### Search by pattern, application and error
+
+- `q_regex` is matched against the SQL text with [RE2](https://github.com/google/re2/wiki/Syntax).
+  It is case-sensitive and matches anywhere in the text; `(?i)` ignores the case and `^` starts
+  at the beginning. The limits are 500 bytes and 15 seconds, and a pattern with many or large
+  repeat counts, such as `(.*[0-9].{100}){5}`, is refused as too complex. An invalid pattern
+  returns HTTP 400 with the reason, and a search that takes too long returns HTTP 504. The
+  `self` role finds only its own queries, whatever the pattern is.
+- `application` is a part of the application name. The archive keeps this name with the
+  session samples (`session_send_metric_interval`), not with the statements. A statement is
+  found when its session was sampled with this name up to an hour before or after the time
+  range, so statements of very short sessions can be missing.
+- `error` is a part of the error text, which rows return as `errorMessage`. Statements archived
+  by an older version have no error text. Combined (`SK_AGGREGATED`) rows never have one, and
+  no application name either.
+
 ### Exports
 
 The export endpoints take the query params of their list endpoint, ignore the page
@@ -1016,7 +1032,7 @@ Any signed-in user may export (the `self` role only its own rows), and each expo
 - **JSON**: `{"generatedAt": "...", "truncated": false, "rows": [...]}`. Rows have the
   field names of the list endpoint, and history rows also have `totalUserSeconds`,
   `totalKernelSeconds`, `totalVmPeakKb`, `totalReadBytes`, `totalWriteBytes` and
-  `planCost` (0 when no plan was archived). `queryId` and `planId` are strings.
+  `planCost` (0 when no plan was archived). History rows of both formats have `errorMessage`. `queryId` and `planId` are strings.
 - **CSV**: a flat selection of the same fields. Nested fields have a dotted name, such
   as `queryKey.ssid`. Text that starts with `=`, `+`, `-`, `@`, a tab or a carriage
   return gets a leading `'`, so that a spreadsheet does not run it as a formula.

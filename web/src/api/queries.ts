@@ -171,6 +171,10 @@ export interface QueryHistoryParams {
   status?: string;
   statKind?: string;
   queryText?: string;
+  /** RE2 regular expression on the query text. */
+  queryPattern?: string;
+  application?: string;
+  errorText?: string;
   minDurationSec?: number;
   maxDurationSec?: number;
   resourceGroup?: string;
@@ -185,7 +189,7 @@ export interface QueryHistoryParams {
   pageSize?: number;
 }
 
-function historySearchParams(params: QueryHistoryParams): URLSearchParams {
+export function historySearchParams(params: QueryHistoryParams): URLSearchParams {
   const q = new URLSearchParams();
   if (params.from) q.set("from", params.from);
   if (params.to) q.set("to", params.to);
@@ -194,6 +198,9 @@ function historySearchParams(params: QueryHistoryParams): URLSearchParams {
   if (params.status) q.set("status", params.status);
   if (params.statKind) q.set("stat_kind", params.statKind);
   if (params.queryText) q.set("q", params.queryText);
+  if (params.queryPattern) q.set("q_regex", params.queryPattern);
+  if (params.application) q.set("application", params.application);
+  if (params.errorText) q.set("error", params.errorText);
   if (params.minDurationSec !== undefined) {
     q.set("min_duration_sec", String(params.minDurationSec));
   }

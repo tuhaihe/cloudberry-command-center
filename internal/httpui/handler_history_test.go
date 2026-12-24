@@ -57,6 +57,9 @@ func TestParseHistorySearchParams(t *testing.T) {
 	query.Set("status", "QUERY_STATUS_DONE")
 	query.Set("stat_kind", "SK_PRECISE")
 	query.Set("q", "pg_sleep")
+	query.Set("q_regex", "^select ")
+	query.Set("application", "psql")
+	query.Set("error", "denied")
 	query.Set("min_duration_sec", "1.5")
 	query.Set("max_duration_sec", "60")
 	query.Set("show_system", "true")
@@ -78,6 +81,9 @@ func TestParseHistorySearchParams(t *testing.T) {
 	assert.Equal(t, "QUERY_STATUS_DONE", params.Status)
 	assert.Equal(t, "SK_PRECISE", params.StatKind)
 	assert.Equal(t, "pg_sleep", params.QueryText)
+	assert.Equal(t, "^select ", params.QueryPattern)
+	assert.Equal(t, "psql", params.Application)
+	assert.Equal(t, "denied", params.ErrorText)
 	require.NotNil(t, params.MinDurationSeconds)
 	assert.Equal(t, 1.5, *params.MinDurationSeconds)
 	require.NotNil(t, params.MaxDurationSeconds)
@@ -111,6 +117,7 @@ func TestParseHistorySearchParamsRejectsInvalidValues(t *testing.T) {
 		"show_system=maybe",
 		"page=0",
 		"page_size=nope",
+		"q_regex=(a",
 	}
 	for _, query := range tests {
 		t.Run(query, func(t *testing.T) {
