@@ -99,6 +99,13 @@ var routeAccess = map[string]string{
 	"/api/sql/meta":                     "nyyy",
 	"/api/stats/sessions":               "oyyy",
 	"/api/storage":                      "nyyy",
+	"/api/usage":                        "nyyy",
+	"/api/usage/export":                 "nyyy",
+	"/api/usage/reports":                "nnny",
+	"/api/usage/reports/delete":         "nnny",
+	"/api/usage/reports/preview":        "nnny",
+	"/api/usage/reports/save":           "nnny",
+	"/api/usage/reports/send":           "nnny",
 	"/api/workload/queues":              "nyyy",
 	"/api/workload/rules":               "nyyy",
 }

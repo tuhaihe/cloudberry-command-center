@@ -36,6 +36,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/audit"
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
 	"github.com/apache/cloudberry-command-center/internal/coordinator"
+	"github.com/apache/cloudberry-command-center/internal/csvcell"
 	"github.com/apache/cloudberry-command-center/internal/gp"
 	"github.com/apache/cloudberry-command-center/internal/gp/stat_activity"
 	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
@@ -308,6 +309,6 @@ func TestCSVCell(t *testing.T) {
 		{-2.5, "-2.5"}, {&number, "-2.5"}, {(*float64)(nil), ""}, {int64(-3), "-3"}, {1e21, "1000000000000000000000"},
 		{nil, ""}, {true, "true"},
 	} {
-		assert.Equal(t, tc.want, csvCell(tc.value))
+		assert.Equal(t, tc.want, csvcell.Format(tc.value))
 	}
 }

@@ -72,6 +72,8 @@ var (
 
 	cancelOwn = Policy{Method: http.MethodPost, MinRole: RoleOperator, Own: []Role{RoleSelf, RoleBasic}}
 	operate   = Policy{Method: http.MethodPost, MinRole: RoleOperator}
+
+	administer = Policy{Method: http.MethodPost, MinRole: RoleAdmin}
 )
 
 // policies is the access policy of every /api/ and /csv/ route, by the pattern
@@ -125,6 +127,8 @@ var policies = map[string]Policy{
 	"/api/recommendations":              readAll,
 	"/api/resource-manager":             readAll,
 	"/api/storage":                      readAll,
+	"/api/usage":                        readAll,
+	"/api/usage/export":                 readAll,
 	"/api/workload/queues":              readAll,
 	"/api/workload/rules":               readAll,
 
@@ -139,10 +143,15 @@ var policies = map[string]Policy{
 	"/api/action/terminate-sessions": operate,
 	"/api/alerts/ack":                operate,
 
-	"/api/alerts/test-notification": {Method: http.MethodPost, MinRole: RoleAdmin},
+	"/api/alerts/test-notification": administer,
 	"/api/audit-log":                readAdmin,
 	"/api/roles":                    readAdmin,
 	"/api/settings":                 readAdmin,
+	"/api/usage/reports":            readAdmin,
+	"/api/usage/reports/delete":     administer,
+	"/api/usage/reports/preview":    administer,
+	"/api/usage/reports/save":       administer,
+	"/api/usage/reports/send":       administer,
 
 	"/csv/extensions":          readAll,
 	"/csv/queries":             readAll,

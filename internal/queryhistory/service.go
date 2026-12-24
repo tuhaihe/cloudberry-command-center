@@ -113,26 +113,33 @@ type SearchParams struct {
 	ShowSystem         bool
 	// Owner limits the result to one user, compared exactly. User is then
 	// ignored: it matches a part of the name.
-	Owner    string
-	Page     int
-	PageSize int
+	Owner string
+	// Scope is an extra condition with its arguments, see usage.HistoryScope.
+	// It has its own time range.
+	Scope     string
+	ScopeArgs []any
+	Page      int
+	PageSize  int
 }
 
 // QuerySummary is one row in the historical query list. QueryID and PlanID are
 // strings because ClickHouse stores them as UInt64 and JavaScript cannot
 // safely represent all 64-bit integers.
 type QuerySummary struct {
-	ClusterID            string    `json:"clusterId" ch:"cluster_id"`
-	Hostname             string    `json:"hostname" ch:"hostname"`
-	SessID               uint64    `json:"ssid" ch:"sess_id"`
-	TmID                 uint64    `json:"tmId" ch:"tm_id"`
-	Ccnt                 uint64    `json:"ccnt" ch:"ccnt"`
-	QueryID              string    `json:"queryId" ch:"query_id"`
-	PlanID               string    `json:"planId" ch:"plan_id"`
-	UserName             string    `json:"user" ch:"user_name"`
-	DatabaseName         string    `json:"database" ch:"database_name"`
-	RsgName              string    `json:"rsgName" ch:"rsgname"`
-	StatKind             string    `json:"statKind" ch:"stat_kind"`
+	ClusterID    string `json:"clusterId" ch:"cluster_id"`
+	Hostname     string `json:"hostname" ch:"hostname"`
+	SessID       uint64 `json:"ssid" ch:"sess_id"`
+	TmID         uint64 `json:"tmId" ch:"tm_id"`
+	Ccnt         uint64 `json:"ccnt" ch:"ccnt"`
+	QueryID      string `json:"queryId" ch:"query_id"`
+	PlanID       string `json:"planId" ch:"plan_id"`
+	UserName     string `json:"user" ch:"user_name"`
+	DatabaseName string `json:"database" ch:"database_name"`
+	RsgName      string `json:"rsgName" ch:"rsgname"`
+	StatKind     string `json:"statKind" ch:"stat_kind"`
+	// AggKey tells aggregated rows apart that differ only in resource group or
+	// application.
+	AggKey               string    `json:"aggKey" ch:"agg_key"`
 	QueryStatus          string    `json:"queryStatus" ch:"query_status"`
 	StartTime            time.Time `json:"startTime" ch:"start_time"`
 	EndTime              time.Time `json:"endTime" ch:"end_time"`
@@ -198,12 +205,9 @@ type DetailParams struct {
 	QueryID     string
 	PlanID      string
 	StatKind    string
+	AggKey      string
 	// Owner limits the lookup to one user, as in SearchParams.
 	Owner string
-}
-
-type tableExistsRow struct {
-	Count uint64 `ch:"c"`
 }
 
 type countRow struct {
@@ -223,6 +227,7 @@ const summarySelectColumns = `
   database_name,
   ifNull(rsgname, '') AS rsgname,
   ifNull(stat_kind, '') AS stat_kind,
+  toString(agg_key) AS agg_key,
   ifNull(query_status, '') AS query_status,
   ifNull(start_time, collect_time) AS start_time,
   ifNull(end_time, collect_time) AS end_time,
@@ -285,7 +290,7 @@ func (s *Service) connect(ctx context.Context) (driver.Conn, string, error) {
 	}
 	final := s.table == s.cfg.Database+".statements"
 	if s.table == "" || (!final && time.Since(s.tableTime) > tableRecheckInterval) {
-		table, err := s.statementsTable(ctx, s.conn)
+		table, err := clickhouse.StatementsTable(ctx, s.conn, s.cfg.Database)
 		if err != nil {
 			return nil, "", fmt.Errorf("resolve statements table: %w", err)
 		}
@@ -310,23 +315,6 @@ func (s *Service) Close() error {
 	s.table = ""
 	s.tableTime = time.Time{}
 	return err
-}
-
-// statementsTable returns the distributed statements table when the archive was
-// deployed with the replicated/clustered schema; otherwise it returns the
-// standalone statements_part table.
-func (s *Service) statementsTable(ctx context.Context, conn driver.Conn) (string, error) {
-	var rows []tableExistsRow
-	err := conn.Select(ctx, &rows,
-		"SELECT count() AS c FROM system.tables WHERE database = ? AND name = 'statements'",
-		s.cfg.Database)
-	if err != nil {
-		return "", err
-	}
-	if len(rows) > 0 && rows[0].Count > 0 {
-		return s.cfg.Database + ".statements", nil
-	}
-	return s.cfg.Database + ".statements_part", nil
 }
 
 func buildWhere(p SearchParams) (string, []any) {
@@ -401,6 +389,10 @@ func buildWhere(p SearchParams) (string, []any) {
 	if !p.ShowSystem {
 		clauses = append(clauses, systemUserFilter)
 	}
+	if p.Scope != "" {
+		clauses = append(clauses, p.Scope)
+		args = append(args, p.ScopeArgs...)
+	}
 
 	if len(clauses) == 0 {
 		return "", args
@@ -420,7 +412,7 @@ func normalizeSearchParams(p SearchParams, now time.Time) SearchParams {
 	if p.PageSize > maxPageSize {
 		p.PageSize = maxPageSize
 	}
-	if p.From.IsZero() && p.To.IsZero() {
+	if p.From.IsZero() && p.To.IsZero() && p.Scope == "" {
 		p.From = now.Add(-defaultSearchWindow)
 	}
 	return p
@@ -491,6 +483,10 @@ func buildDetailWhere(p DetailParams) (string, []any) {
 	if p.StatKind != "" {
 		where += " AND ifNull(stat_kind, '') = ?"
 		args = append(args, p.StatKind)
+	}
+	if p.AggKey != "" {
+		where += " AND toString(agg_key) = ?"
+		args = append(args, p.AggKey)
 	}
 	if p.Owner != "" {
 		where += " AND user_name = ?"
