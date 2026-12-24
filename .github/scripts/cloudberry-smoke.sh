@@ -38,6 +38,7 @@ cleanup() {
     kill "$agent_pid" 2>/dev/null || true
     wait "$agent_pid" 2>/dev/null || true
   fi
+  rm -f "$root/ci-smoke/cloudberry-command-center.yaml" # it has the password
   mv "$hba_file.smoke-orig" "$hba_file"
   psql -X -d postgres -q -c 'SELECT pg_reload_conf()' > /dev/null || true
 }
@@ -48,6 +49,7 @@ trap cleanup EXIT
   cat "$hba_file.smoke-orig"
 } > "$hba_file"
 psql -X -v ON_ERROR_STOP=1 -d postgres -q -c 'SELECT pg_reload_conf()' > /dev/null
+install -m 600 /dev/null cloudberry-command-center.yaml
 cat > cloudberry-command-center.yaml <<EOF
 role: coordinator
 listen_port: 1432
