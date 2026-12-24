@@ -845,6 +845,13 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/auth/me` | State of the login: `enabled`, `authenticated`, `user`, and the ways to sign in: `databaseLogin` and `providers[]` (`name`, `displayName`). |
 | `GET` | `/api/auth/oidc/login` | Start a single sign-on in the browser. Query params: `provider`, `return` (page of the UI to open afterwards; anything else becomes `/`). Redirects to the provider. |
 | `GET` | `/api/auth/oidc/callback/{provider}` | Redirect URL for the provider. Sets the session cookie and redirects to the `return` page, on failure with `sso_error` = `cancelled`, `expired`, `denied`, `unavailable` or `failed`. |
+| `GET` | `/api/configuration/hba` | `pg_hba.conf` of the coordinator: `content`, `hash`, parsed `rules[]` (with `comment`, `warning`, `error`), `errors[]` of `pg_hba_file_rules`, `notLoaded`, `editable`, `interrupted`. While editing is off, passwords in options are hidden. Admin only, like all `hba` routes. |
+| `POST` | `/api/configuration/hba/match` | The first rule for `{user, database, address, ssl, replication}`; an empty `address` is the Unix socket. `rule` is `null` when none matches. `content` checks a text that is not saved. |
+| `POST` | `/api/configuration/hba/preview` | Checks `{hash, content}` without writing: `diff`, `errors[]`, `blocked[]` (who would lose access), `warnings[]`. `403` while editing is off, `409` when the file changed. |
+| `POST` | `/api/configuration/hba/save` | Replaces the file with `{hash, content}` and reloads the server. `400` refused, `403` editing is off, `409` the file changed, `422` the change failed and the old file is back. Audited with the diff. |
+| `GET` | `/api/configuration/hba/versions` | The files replaced by a save, newest first: `id`, `replacedAt`, `replacedBy`. |
+| `GET` | `/api/configuration/hba/version` | The `content` of one version. Query param: `id`. |
+| `GET` | `/api/configuration/hba/standby` | Compares the file of the standby coordinator: `configured`, `sameRules`, `diff`, or `error` when it could not be read. |
 | `GET` | `/api/settings` | Read-only effective Command Center configuration snapshot. Requires the admin role when authentication is enabled. |
 | `GET` | `/api/metrics/trends` | Host and cluster trends, see [Metric trends](#metric-trends). |
 | `GET` | `/api/cluster/info` | Database identity parsed from the coordinator `SELECT version()` string: `system`, `version`, `postgresVersion`, `build`, `platform`, and the raw `raw` value. |

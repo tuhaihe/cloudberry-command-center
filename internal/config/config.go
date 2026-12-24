@@ -213,6 +213,7 @@ type Config struct {
 	Alerts                          AlertsConfig          `config:"alerts" yaml:"alerts"`
 	SQLEditor                       SQLEditorConfig       `config:"sql_editor" yaml:"sql_editor"`
 	WorkloadRules                   WorkloadRulesConfig   `config:"workload_rules" yaml:"workload_rules"`
+	HBAEditor                       HBAEditorConfig       `config:"hba_editor" yaml:"hba_editor"`
 }
 
 var _ AppConfig = &Config{}
@@ -411,6 +412,9 @@ func (cfg *Config) Validate() error {
 		return err
 	}
 	if err := cfg.Alerts.Notifications.NormalizeAndValidate(cfg.Alerts.RulesByID()); err != nil {
+		return err
+	}
+	if err := cfg.HBAEditor.validate(cfg.Auth.Enabled); err != nil {
 		return err
 	}
 	if err := cfg.SQLEditor.NormalizeAndValidate(); err != nil {

@@ -152,8 +152,18 @@ var policies = map[string]Policy{
 	"/api/alerts/test-notification": administer,
 	"/api/recommendations/limits":   administer,
 	"/api/audit-log":                readAdmin,
-	"/api/roles":                    readAdmin,
-	"/api/settings":                 readAdmin,
+
+	// The file says who may connect from where.
+	"/api/configuration/hba":          readAdmin,
+	"/api/configuration/hba/match":    {Method: http.MethodPost, MinRole: RoleAdmin},
+	"/api/configuration/hba/preview":  {Method: http.MethodPost, MinRole: RoleAdmin},
+	"/api/configuration/hba/save":     {Method: http.MethodPost, MinRole: RoleAdmin},
+	"/api/configuration/hba/standby":  readAdmin,
+	"/api/configuration/hba/version":  readAdmin,
+	"/api/configuration/hba/versions": readAdmin,
+
+	"/api/roles":    readAdmin,
+	"/api/settings": readAdmin,
 
 	"/csv/extensions":          readAll,
 	"/csv/queries":             readAll,

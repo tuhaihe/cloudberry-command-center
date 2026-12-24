@@ -766,6 +766,41 @@ viewer as query details. Query history is per authenticated user and persisted w
 `history_file` is set; CSV export is generated in the browser. Per-user query history
 is not a replacement for database logging or the admin Audit Log.
 
+### Client access (pg_hba.conf)
+
+Admins see the rules of the coordinator on **Operations → Database Config → Client access**:
+in order, with their comments, the errors the server reports in `pg_hba_file_rules`, and a
+warning for `trust` rules that let many in. A check tells which rule matches a user,
+database and address. The coordinator role of Command Center needs superuser rights to read the file.
+
+Editing is off by default:
+
+```yaml
+hba_editor:
+  enabled: false       # needs auth.enabled: true
+  history_dir: /var/lib/cloudberry-command-center/hba   # absolute path, required to edit
+```
+
+To edit, Command Center must run on the coordinator host as the owner of the file. A save
+
+1. is refused when the file changed since it was opened, when a line is not valid, or when it
+   would lock out Command Center, the user who saves, the standby coordinator or the
+   cluster's superuser on the coordinator host;
+2. keeps the old file in `history_dir` (the last 100), replaces the file with the same
+   owner and mode, checks `pg_hba_file_rules` and reloads the server;
+3. puts the old file back when the server reports an error or does not accept a new
+   connection of Command Center;
+4. is written to the Audit Log with the diff. Passwords in options (`ldapbindpasswd`,
+   `radiussecrets`) are hidden there, but an admin who may edit sees them in the text.
+
+If Command Center stops in the middle of a save, the next start puts the old file back.
+To go back by hand, copy a file from `history_dir` over `pg_hba.conf` and run `gpstop -u`.
+
+A failover needs the same rules on the standby coordinator. Command Center compares both files
+and shows the difference, but never changes the file of the standby or of a segment. It reads the file of a
+standby on another host with `ssh <host> cat <file>`, with the keys of its own OS user and
+without asking for a password.
+
 ### Resource queues
 
 For clusters with `gp_resource_manager = queue`, the **Workload → Resources**

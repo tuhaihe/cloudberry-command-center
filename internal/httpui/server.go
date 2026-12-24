@@ -37,6 +37,7 @@ import (
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
 	"github.com/apache/cloudberry-command-center/internal/config"
 	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
+	"github.com/apache/cloudberry-command-center/internal/hba"
 	"github.com/apache/cloudberry-command-center/internal/metricshistory"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
@@ -65,6 +66,7 @@ type Server struct {
 	sqlEditor             *sqleditor.Service
 	workloadRules         *workload.RuleService
 	settings              *settingsSnapshot
+	hba                   *hba.Service
 	loginLimiter          *loginLimiter
 	oidcProviders         []*authn.OIDCProvider
 	// oidcLimiter only caps the logins in flight. It is separate, so that a slow
@@ -178,6 +180,12 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/cluster/vacuum", s.handleGetClusterVacuum)
 	handle("/api/cluster/failover-history", s.handleGetFailoverHistory)
 	handle("/api/configuration", s.handleGetConfiguration)
+	handle("/api/configuration/hba", s.handleGetHBA)
+	handle("/api/configuration/hba/match", s.handleMatchHBA)
+	handle("/api/configuration/hba/preview", s.handlePreviewHBA)
+	handle("/api/configuration/hba/standby", s.handleGetHBAStandby)
+	handle("/api/configuration/hba/version", s.handleGetHBAVersion)
+	handle("/api/configuration/hba/versions", s.handleGetHBAVersions)
 	handle("/api/storage", s.handleGetStorage)
 	handle("/api/recommendations", s.handleGetRecommendations)
 	handle("/api/config-advisor", s.handleGetConfigAdvisor)
@@ -208,6 +216,7 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	action("/api/alerts/rules/mute", "mute-alert-rule", s.handleMuteAlertRule)
 	handle("/api/alerts/rules/preview", s.handlePreviewAlertRule)
 	action("/api/recommendations/limits", "set-recommendation-limits", s.handleSetRecommendationLimits)
+	action("/api/configuration/hba/save", "save-pg-hba", s.handleSaveHBA)
 	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
 	handle("/api/sql/meta", s.handleGetSQLMeta)
 	handle("/api/sql/history", s.handleGetSQLHistory)

@@ -17,15 +17,40 @@
  */
 
 import { useState, useMemo } from "react";
-import { Table, Card, Typography, Button, Space, Input, Select, message } from "antd";
+import { useSearchParams } from "react-router-dom";
+import { Table, Tabs, Card, Typography, Button, Space, Input, Select, message } from "antd";
 import { ReloadOutlined, CopyOutlined } from "@ant-design/icons";
 import { useApi } from "../hooks/useApi";
 import { getConfiguration } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
+import { useCan } from "../hooks/useCan";
+import HbaTab from "./HbaTab";
 
 const { Title } = Typography;
 
 export default function ConfigurationPage() {
+  const isAdmin = useCan("admin");
+  const [params, setParams] = useSearchParams();
+  const tab = isAdmin && params.get("tab") === "hba" ? "hba" : "parameters";
+  return (
+    <div>
+      <Title level={3}>Database Configuration</Title>
+      {isAdmin ? (
+        <Tabs
+          activeKey={tab}
+          onChange={(key) => setParams(key === "hba" ? { tab: key } : {})}
+          destroyInactiveTabPane
+          items={[
+            { key: "parameters", label: "Parameters", children: <ParametersTab /> },
+            { key: "hba", label: "Client access (pg_hba.conf)", children: <HbaTab /> },
+          ]}
+        />
+      ) : <ParametersTab />}
+    </div>
+  );
+}
+
+function ParametersTab() {
   const config = useApi((signal) => getConfiguration({ signal }), []);
   const [searchText, setSearchText] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(
@@ -141,7 +166,6 @@ export default function ConfigurationPage() {
 
   return (
     <div>
-      <Title level={3}>Database Configuration</Title>
       <ErrorAlert error={config.error} />
 
       <Card style={{ marginBottom: 16 }}>
