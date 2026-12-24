@@ -542,7 +542,7 @@ export default function DashboardFlow({
               <LayerHeader
                 title="Segment hosts"
                 subtitle="Storage and execution workers"
-                links={<><Link to="/cluster">Cluster details →</Link><Link to="/hosts">Hosts →</Link></>}
+                links={<><Link to="/topology">Topology map →</Link><Link to="/cluster">Cluster details →</Link><Link to="/hosts">Hosts →</Link></>}
               />
               {hosts.length === 0 ? (
                 <Empty description="No segment host data available" style={{ margin: "16px 0" }} />
