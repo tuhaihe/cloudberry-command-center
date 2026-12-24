@@ -1332,10 +1332,18 @@ func uniqueInt32s(values []int32) []int32 {
 	return result
 }
 
-func (p *ProcfsStorage) GetQueryRunningMetrics(queryKey *pbc.QueryKey) ([]*ProcfsCellMetric, *pbc.Skew, *pbc.DataQuality, error) {
+// GetQueryRunningMetrics returns the metrics of the newest snapshot, without the
+// data of snapshots taken before since; see GetQueryRuntimeReplaySince.
+func (p *ProcfsStorage) GetQueryRunningMetrics(queryKey *pbc.QueryKey, since time.Time) ([]*ProcfsCellMetric, *pbc.Skew, *pbc.DataQuality, error) {
 	first, last, err := p.get5Min()
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("fail in get 5 min: %w", err)
+	}
+	if first.statTime.Before(since) {
+		first = &ProcfsStatType{}
+	}
+	if last.statTime.Before(since) {
+		return nil, nil, procfsDataQuality(last), nil
 	}
 
 	result, err := p.getProcfsQueryRuntimeMetrics(first, last, queryKey)

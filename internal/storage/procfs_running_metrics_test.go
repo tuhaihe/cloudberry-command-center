@@ -76,7 +76,7 @@ func TestGetQueryRunningMetrics_UsesOnlyProcfsDataAndFiltersCommandCount(t *test
 		{GpSegmentId: -1, SessId: 100, Pid: 12, Ccnt: 7, SliceId: 0, Cmdline: "postgres: con100 cmd7 SELECT", ProcStat: &pbc.ProcStat{Utime: 1000, Stime: 1000}, ProcStatus: &pbc.ProcStatus{VmPeak: 1000, VmRss: 1000}, ProcIo: &pbc.ProcIO{ReadBytes: 1000}},
 	}, 3, 2)
 
-	metrics, skew, quality, err := ps.GetQueryRunningMetrics(&pbc.QueryKey{Ssid: 100, Ccnt: 7})
+	metrics, skew, quality, err := ps.GetQueryRunningMetrics(&pbc.QueryKey{Ssid: 100, Ccnt: 7}, time.Time{})
 
 	require.NoError(t, err)
 	require.Len(t, metrics, 3)
@@ -572,4 +572,27 @@ func TestGetProcfsQueryRuntimeMetricsNilAndMissingQuery(t *testing.T) {
 	metrics, err = ps.getProcfsQueryRuntimeMetrics(first, last, &pbc.QueryKey{Ssid: 999, Ccnt: 1})
 	require.NoError(t, err)
 	assert.Nil(t, metrics)
+}
+
+func TestGetQueryRunningMetricsSinceDropsOlderSnapshots(t *testing.T) {
+	base := time.Now().Add(-2 * time.Minute)
+	ps := NewProcfsStorage()
+	for i, utime := range []int64{100, 130} {
+		ps.RegisterProcfsStat(base.Add(time.Duration(i)*time.Minute), []*pbc.GpPidProcInfo{{
+			GpSegmentId: 0, SessId: 100, Pid: 10, Ccnt: 7, SliceId: 1, Cmdline: "postgres: con100 cmd7 SELECT",
+			ProcStat: &pbc.ProcStat{Utime: utime}, ProcStatus: &pbc.ProcStatus{}, ProcIo: &pbc.ProcIO{},
+		}})
+	}
+	utime := func(since time.Time) []int64 {
+		cells, _, _, err := ps.GetQueryRunningMetrics(&pbc.QueryKey{Ssid: 100, Ccnt: 7}, since)
+		require.NoError(t, err)
+		var got []int64
+		for _, cell := range cells {
+			got = append(got, cell.RuntimeMetrics.Utime)
+		}
+		return got
+	}
+	assert.Equal(t, []int64{30}, utime(time.Time{}))
+	assert.Equal(t, []int64{130}, utime(base.Add(30*time.Second)), "an older session is not the start of the difference")
+	assert.Empty(t, utime(base.Add(90*time.Second)))
 }

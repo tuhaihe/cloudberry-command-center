@@ -422,6 +422,12 @@ func (s *GetCoordinatorInfoServer) GetGPQuery(ctx context.Context, in *pbm.GetGP
 }
 
 func (s *GetCoordinatorInfoServer) GetGPQueryRunningMatrics(ctx context.Context, in *pbm.GetGPQueryRunningMatricsReq) (*pbm.GetGPQueryRunningMatricsResponse, error) {
+	return s.GetQueryRunningMetricsSince(in, time.Time{})
+}
+
+// GetQueryRunningMetricsSince is GetGPQueryRunningMatrics without the snapshots
+// taken before since.
+func (s *GetCoordinatorInfoServer) GetQueryRunningMetricsSince(in *pbm.GetGPQueryRunningMatricsReq, since time.Time) (*pbm.GetGPQueryRunningMatricsResponse, error) {
 	s.logger.Debugf("got get query running metrics request %v", in)
 	if in.QueryKey == nil {
 		return nil, fmt.Errorf("invalid input - query key cannot be nil")
@@ -433,7 +439,7 @@ func (s *GetCoordinatorInfoServer) GetGPQueryRunningMatrics(ctx context.Context,
 		CellMetrics: make([]*pbm.CellMetrics, 0),
 	}
 
-	cellMetrics, skew, dataQuality, err := s.backgroundStorage.GetQueryRunningMetrics(in.QueryKey)
+	cellMetrics, skew, dataQuality, err := s.backgroundStorage.GetQueryRunningMetrics(in.QueryKey, since)
 	if err != nil {
 		s.logger.Errorf("failed to get query running metrics: %v", err)
 		if metrics.AgentMetrics != nil {
