@@ -342,6 +342,11 @@ alerts:
     threshold: 50       # percent of transaction ID (XID or MXID) wraparound limit
   replication_lag:
     threshold: 60       # seconds
+  probe_failed:
+    for: 90s
+  probe_slow:
+    threshold: 5        # seconds
+    for: 90s
 ```
 
 Every built-in rule accepts `enabled`, `severity` (`warning` or `critical`),
@@ -350,7 +355,7 @@ Rule IDs are `coordinator_unreachable`, `segment_down`, `mirror_not_in_sync`, `x
 `replication_lag`, `cluster_unbalanced`, `query_long_running`, `query_spill_large`,
 `blocked_session`, `host_cpu_high`, `host_memory_high`,
 `host_disk_high`, `host_disk_critical`, `connections_high`,
-`query_queued_long`, and `data_collection_error`. Defaults:
+`query_queued_long`, `probe_failed`, `probe_slow`, and `data_collection_error`. Defaults:
 segment/mirror/unbalance rules are critical or warning without a numeric
 threshold; query long-running 3600s, spill 10 GiB, blocked 300s, transaction ID
 (XID or MXID) age 50% of the wraparound limit, replication lag 60s, host CPU/memory
@@ -387,6 +392,11 @@ a restart resolves its alerts.
 `query_queued_long` (warning) covers queries that wait for a resource group or a
 resource queue. The wait is counted from the start of the query, and queries of
 superusers are included.
+
+`probe_failed` and `probe_slow` (warning) look at the last run of each
+[probe query](#probe-queries). With the default `for: 90s` and an interval of one
+minute, two runs in a row must fail before the alert is raised. Both rules are paused
+while the coordinator is unreachable.
 
 If one alert data source fails (for example the XID or replication query), the
 remaining sources are still evaluated, the existing alerts for the unavailable
@@ -530,6 +540,49 @@ format, put a small adapter in between.
 `type` is `fired`, `escalated`, `resolved`, or `test`. A reminder is a `fired` event
 with `"repeat": true` and a new `eventId`. Resolved events have `resolvedAt`.
 
+### Probe queries
+
+Command Center regularly runs small queries to see whether the database answers and how
+fast. The results are on the **Cluster** page in the tab **Probes**. Two probes are
+built in:
+
+- **Connect** opens a new connection and runs `SELECT 1`. The time includes the login.
+- **All segments** reads one row from every primary segment.
+
+```yaml
+probes:
+  enabled: true
+  interval: 1m           # of the built-in probes; at least 10s
+  timeout: 10s           # shorter than the interval
+  custom_sql: false      # lets admins add their own SQL in the UI
+  state_file: /var/lib/cloudberry-command-center/probes.json   # needed for own SQL
+```
+
+With `custom_sql: true` and a `state_file`, admins can add up to 20 probes in the UI, each
+with a database, an interval (30 seconds to 24 hours), a timeout and an optional limit
+for the `probe_slow` alert. Every change is in the audit log with the old and the new
+values.
+
+> **The SQL of a probe runs as the user of `coordinator_connection`**, which is often a
+> superuser. It runs in a read-only transaction, and only one `SELECT`, `WITH`, `VALUES`
+> or `TABLE` statement is accepted. That is no full protection: a function with side
+> effects, such as `pg_terminate_backend` or `pg_read_file`, still works. Set
+> `custom_sql` only when you trust every admin of Command Center with that account.
+> Everyone with the role `basic` or higher sees the SQL and the errors of all probes.
+
+A probe never runs twice at the same time, at most four own probes run in parallel, and
+a run ends after 1,000 rows. The sessions have the `application_name`
+`cloudberry-command-center-probe`. When a query cannot be cancelled, for example because
+a segment host does not answer, the next runs fail until its session is gone; the query
+is not sent again. While the coordinator accepts no connections, only **Connect** goes
+on, and the other probes are recorded as not run. Command Center itself exits about 30
+seconds after it loses the database (see [Alerts](#alerts)), so the history has a gap
+for a longer outage.
+
+The latest 500 results of each probe are in memory. With
+[ClickHouse archiving](#clickhouse-archiving) all results are kept for
+`metrics_retention_days`.
+
 ### SQL Editor
 
 The **Data → SQL Editor** page runs single SQL statements as the configured
@@ -657,8 +710,8 @@ cloudberry-command-center --config-path /etc/cloudberry-command-center --migrate
 tables keep. The default is `0`: leave the TTL the tables already have. New tables start with
 60 days for sessions and 180 days for statements and segments.
 
-The metric history has its own options: `metrics_retention_days` (default 30) for hosts, cluster
-and resource groups, and `filesystem_retention_days` (default 400). `0` leaves the TTL unchanged.
+The metric history has its own options: `metrics_retention_days` (default 30) for hosts, cluster,
+resource groups and probe results, and `filesystem_retention_days` (default 400). `0` leaves the TTL unchanged.
 Use these options instead of changing the TTL by hand, because `--migrate-only` sets it back.
 
 A value above 0 makes `--migrate-only` run `ALTER TABLE ... MODIFY TTL` on tables with a

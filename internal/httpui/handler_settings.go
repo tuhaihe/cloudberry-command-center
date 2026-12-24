@@ -72,6 +72,9 @@ type settingsMonitoringResponse struct {
 	AlertHistoryLimit             int     `json:"alertHistoryLimit"`
 	AlertRuleCount                int     `json:"alertRuleCount"`
 	EnabledAlertRuleCount         int     `json:"enabledAlertRuleCount"`
+	ProbesEnabled                 bool    `json:"probesEnabled"`
+	ProbeIntervalSeconds          float64 `json:"probeIntervalSeconds"`
+	ProbeCustomSQL                bool    `json:"probeCustomSql"`
 	WorkloadRulesEnabled          bool    `json:"workloadRulesEnabled"`
 	WorkloadRuleEvaluationSeconds float64 `json:"workloadRuleEvaluationSeconds"`
 	WorkloadRuleHistoryLimit      int     `json:"workloadRuleHistoryLimit"`
@@ -179,6 +182,9 @@ func buildSettingsSnapshot(cfg *config.Config) *settingsSnapshot {
 			AlertHistoryLimit:             cfg.Alerts.HistoryLimit,
 			AlertRuleCount:                alertTotal,
 			EnabledAlertRuleCount:         alertEnabled,
+			ProbesEnabled:                 cfg.Probes.Enabled,
+			ProbeIntervalSeconds:          cfg.Probes.Interval.Seconds(),
+			ProbeCustomSQL:                cfg.Probes.CustomSQL,
 			WorkloadRulesEnabled:          monitoring.Enabled,
 			WorkloadRuleEvaluationSeconds: monitoring.EvaluationInterval.Seconds(),
 			WorkloadRuleHistoryLimit:      monitoring.HistoryLimit,

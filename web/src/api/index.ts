@@ -35,4 +35,5 @@ export * from "./storage";
 export * from "./catalog";
 export * from "./advisor";
 export * from "./operations";
+export * from "./probes";
 export * from "./settings";

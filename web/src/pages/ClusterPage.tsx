@@ -30,6 +30,7 @@ import {
   type XIDAgeDatabase,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
+import ProbesTab from "./ProbesTab";
 
 const { Title, Text } = Typography;
 
@@ -79,7 +80,7 @@ function SummaryItem({
 export default function ClusterPage() {
   const [activeTab, setActiveTab] = useState(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "replication" || tab === "xid" ? tab : "topology";
+    return tab === "replication" || tab === "xid" || tab === "probes" ? tab : "topology";
   });
   const clusterHealth = useApi((signal) => getClusterHealth({ signal }), []);
   const xidAge = useApi((signal) => getClusterXIDAge({ signal }), []);
@@ -505,6 +506,7 @@ export default function ClusterPage() {
           { key: "topology", label: "Topology", children: topologyTab },
           { key: "replication", label: "Replication", children: replicationTab },
           { key: "xid", label: "Transaction ID Age", children: xidTab },
+          { key: "probes", label: "Probes", children: <ProbesTab /> },
         ]}
       />
     </div>

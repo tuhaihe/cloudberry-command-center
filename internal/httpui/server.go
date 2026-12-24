@@ -38,6 +38,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/config"
 	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
 	"github.com/apache/cloudberry-command-center/internal/metricshistory"
+	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
@@ -56,6 +57,8 @@ type Server struct {
 	// exportHistory opens a history export; nil without an archive. Tests replace it.
 	exportHistory         func(ctx context.Context, p queryhistory.SearchParams, limit int) (*queryhistory.Export, error)
 	metricsHistory        metricsHistory
+	probes                *probes.Service
+	probeHistory          probeHistory
 	recommendationService *recommendations.Service
 	authConfig            config.AuthConfig
 	authManager           *authn.Manager
@@ -114,6 +117,7 @@ func (s *Server) SetHistoryService(history *queryhistory.Service) {
 func (s *Server) SetMetricsHistory(service *metricshistory.Service) {
 	if service != nil {
 		s.metricsHistory = service
+		s.probeHistory = service
 	}
 }
 
@@ -164,6 +168,8 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/hosts/running-queries", s.handleGetHostsRunningQueries)
 	handle("/api/hosts/", s.handleGetHostRunningQueries)
 	handle("/api/metrics/trends", s.handleGetMetricsTrend)
+	handle("/api/probes", s.handleGetProbes)
+	handle("/api/probes/history", s.handleGetProbeHistory)
 	handle("/api/events", s.handleProcfsEvents)
 	handle("/api/procfs/pid-proc-info", s.handleGetPidProcInfo)
 	handle("/api/cluster/health", s.handleGetClusterHealth)
@@ -194,6 +200,8 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	action("/api/action/terminate-queries", "terminate-queries", s.handleTerminateQueries)
 	action("/api/action/terminate-sessions", "terminate-sessions", s.handleTerminateSessions)
 	action("/api/action/move-query-rsg", "move-query-rsg", s.handleMoveQueryToResourceGroup)
+	action("/api/probes/save", "save-probe", s.handleSaveProbe)
+	action("/api/probes/delete", "delete-probe", s.handleDeleteProbe)
 	action("/api/alerts/ack", "ack-alert", s.handleAckAlert)
 	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
 	handle("/api/sql/meta", s.handleGetSQLMeta)
