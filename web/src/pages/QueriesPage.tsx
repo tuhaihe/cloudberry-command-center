@@ -201,6 +201,9 @@ function RunningQueriesPage() {
     ...(usesResourceGroups ? [
       { title: "Resource Group", dataIndex: "rsgName", width: 140, ellipsis: true },
     ] : []),
+    ...(data?.queries?.some((query) => query.queryTags) ? [
+      { title: "Tags", dataIndex: "queryTags", width: 160, ellipsis: true },
+    ] : []),
     {
       title: "Queued",
       dataIndex: "queuedSeconds",

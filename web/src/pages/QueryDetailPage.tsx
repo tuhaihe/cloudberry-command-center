@@ -369,6 +369,12 @@ export default function QueryDetailPage() {
                 {usesResourceGroups && (<Descriptions.Item label="Resource Group">
                   {query.rsgName}
                 </Descriptions.Item>)}
+                {query.queryTags !== undefined && (<Descriptions.Item label="Query Tags">
+                  {query.queryTags || "–"}
+                </Descriptions.Item>)}
+                {query.assignmentRule !== undefined && (<Descriptions.Item label="Assignment Rule">
+                  {query.assignmentRule || "none matched"}
+                </Descriptions.Item>)}
                 <Descriptions.Item label="Host">{query.host}</Descriptions.Item>
                 <Descriptions.Item label="Cluster ID">{query.clusterId}</Descriptions.Item>
                 <Descriptions.Item label="Session ID">

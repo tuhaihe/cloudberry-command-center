@@ -16,7 +16,7 @@
  * permissions and limitations under the License.
  */
 
-import { get, type RequestOptions } from "./http";
+import { get, post, type RequestOptions } from "./http";
 
 export interface ResourceQueueAttribute {
   name: string;
@@ -122,4 +122,56 @@ export function getWorkloadRules(options: RequestOptions = {}) {
 
 export function getResourceManager(options: RequestOptions = {}) {
   return get<{ resourceManager: string }>("/api/resource-manager", options);
+}
+
+export interface AssignmentRule {
+  name: string;
+  group: string;
+  /** Empty conditions match everything. */
+  role: string;
+  database: string;
+  application: string;
+  tags: string;
+  enabled: boolean;
+}
+
+export interface AssignmentResponse {
+  mode: string;
+  supported: boolean;
+  /** The rest is missing when `supported` is false. */
+  status?: "ready" | "not_available" | "not_loaded" | "not_created";
+  /** Where Command Center looks for the extension. */
+  database?: string;
+  version?: string;
+  rules?: AssignmentRule[];
+  enabled?: boolean;
+  ruleVersion?: string;
+  groups?: string[];
+  roles?: string[];
+  databases?: string[];
+  /** Why the rules cannot be changed here. */
+  editReason?: string;
+}
+
+export interface AssignmentCheck {
+  rule: string;
+  group: string;
+  roleGroup: string;
+  fallback: boolean;
+}
+
+export function getAssignment(options: RequestOptions = {}) {
+  return get<AssignmentResponse>("/api/workload/assignment", options);
+}
+
+export function saveAssignment(rules: AssignmentRule[], enabled: boolean, ruleVersion: string) {
+  return post<{ saved: boolean }>("/api/workload/assignment/save", { rules, enabled, ruleVersion });
+}
+
+export function checkAssignment(session: { role: string; database?: string; application?: string; tags?: string }) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(session)) {
+    if (value) params.set(name, value);
+  }
+  return get<AssignmentCheck>(`/api/workload/assignment/check?${params}`);
 }

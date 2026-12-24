@@ -51,6 +51,9 @@ export interface SessionInfo {
   rsgId: number;
   rsgName: string;
   rsgQueueDuration: string;
+  /** Tags and assignment rule of the session's last transaction, when the cluster has query_assignment. */
+  queryTags?: string;
+  assignmentRule?: string;
   /** Seconds waiting for a resource group or queue; null when not queued. */
   queuedSeconds: number | null;
   blockedBySessId: number;
@@ -125,6 +128,9 @@ export interface QueryInfo {
   user: string;
   database: string;
   rsgName: string;
+  /** Tags and assignment rule of the session's last transaction, when the cluster has query_assignment. */
+  queryTags?: string;
+  assignmentRule?: string;
   host: string;
   pid: number;
   state: string;

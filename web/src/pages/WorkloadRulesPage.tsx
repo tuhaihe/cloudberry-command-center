@@ -16,13 +16,14 @@
  * permissions and limitations under the License.
  */
 
-import { Alert, Button, Card, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { Alert, Button, Card, Space, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { getWorkloadRules, type WorkloadRuleEvent, type WorkloadRuleView } from "../api/client";
 import { useApi } from "../hooks/useApi";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import ErrorAlert from "../components/ErrorAlert";
+import AssignmentRulesTab from "./AssignmentRulesTab";
 
 const { Title, Text } = Typography;
 
@@ -82,7 +83,7 @@ function Stat({ label, value, color }: { label: string; value: number; color?: s
   );
 }
 
-export default function WorkloadRulesPage() {
+function RunningQueryRulesTab() {
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getWorkloadRules({ signal }), []);
   useLiveRefresh(refresh);
   const rules = data?.rules ?? [];
@@ -92,7 +93,6 @@ export default function WorkloadRulesPage() {
   return (
     <div>
       <Space align="center" wrap style={{ marginBottom: 16 }}>
-        <Title level={3} style={{ margin: 0 }}>Workload Rules</Title>
         <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={refresh}>Refresh</Button>
         {data && <Text type="secondary">evaluated every {data.evaluationIntervalSeconds}s</Text>}
       </Space>
@@ -200,6 +200,24 @@ export default function WorkloadRulesPage() {
           ]}
         />
       </Card>
+    </div>
+  );
+}
+
+export default function WorkloadRulesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  return (
+    <div>
+      <Title level={3} style={{ marginTop: 0 }}>Workload Rules</Title>
+      <Tabs
+        activeKey={searchParams.get("tab") === "assignment" ? "assignment" : "running"}
+        onChange={(tab) => setSearchParams(tab === "assignment" ? { tab } : {}, { replace: true })}
+        destroyInactiveTabPane
+        items={[
+          { key: "running", label: "Running queries", children: <RunningQueryRulesTab /> },
+          { key: "assignment", label: "Assignment", children: <AssignmentRulesTab /> },
+        ]}
+      />
     </div>
   );
 }
