@@ -40,7 +40,7 @@ func newTestBackgroundStorage() *BackgroundStorage {
 func TestGetQueryRunningMetrics_NilProcfsStorage(t *testing.T) {
 	bs := newTestBackgroundStorage()
 
-	metrics, skew, quality, err := bs.GetQueryRunningMetrics(&pbc.QueryKey{Ssid: 1})
+	metrics, skew, quality, err := bs.GetQueryRunningMetrics(&pbc.QueryKey{Ssid: 1}, time.Time{})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "procfs storage is nil")
@@ -64,7 +64,7 @@ func TestGetQueryRunningMetrics(t *testing.T) {
 		{GpSegmentId: 1, SessId: 100, Pid: 11, Ccnt: 7, SliceId: 1, Cmdline: "postgres: con100 cmd7 SELECT", ProcStat: &pbc.ProcStat{Utime: 40, Stime: 2}, ProcStatus: &pbc.ProcStatus{VmPeak: 200, VmRss: 100}, ProcIo: &pbc.ProcIO{ReadBytes: 400}, ProcSpill: &pbc.ProcSpill{Size: 4000, Files: 4}},
 	}, 3, 2)
 
-	metrics, skew, quality, err := bs.GetQueryRunningMetrics(&pbc.QueryKey{Ssid: 100, Ccnt: 7})
+	metrics, skew, quality, err := bs.GetQueryRunningMetrics(&pbc.QueryKey{Ssid: 100, Ccnt: 7}, time.Time{})
 
 	require.NoError(t, err)
 	require.Len(t, metrics, 2)

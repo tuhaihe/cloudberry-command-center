@@ -56,12 +56,15 @@ export default function PlanReplayPanel({
   ccnt: number;
   completed?: boolean;
 }) {
-  const { data, loading, refreshing, error, refresh } = useApi(
+  const { data: loaded, loading, refreshing, error, refresh } = useApi(
     (signal) => getQueryRuntimeReplay(ssid, ccnt, undefined, { signal }),
     [ssid, ccnt],
     completed ? 0 : 5000,
   );
+  // 404: an ended session, for a user who sees only their own work. The hook
+  // keeps the last data, which must not stay on the page.
   const notFound = isNotFound(error);
+  const data = notFound ? null : loaded;
   const frames = data?.frames ?? [];
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -179,7 +182,6 @@ export default function PlanReplayPanel({
         </Space>
       }
     >
-      {/* 404: an ended session, for a user who sees only their own work. */}
       <ErrorAlert error={notFound ? null : error} />
       <Spin spinning={loading}>
         {!data && !loading && (!error || notFound) && <Empty description="No replay data available" />}

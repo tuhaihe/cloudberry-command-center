@@ -683,6 +683,20 @@ func (s *SessionsStorage) RecalculateProcfsUsage() error {
 	return nil
 }
 
+// lastQueryOfOther reports whether the session's last query is recorded for a
+// user other than user. It is not when the new session has already sent a query.
+func (s *SessionsStorage) lastQueryOfOther(key SessionKey, data *SessionData, user string) bool {
+	if data.LastQuery == 0 {
+		return false
+	}
+	query, err := s.rqStorage.GetQueryInfo(storage.QueryKey{Ssid: int32(key.SessID), Ccnt: data.LastQuery}, 0)
+	if err != nil {
+		return false
+	}
+	recorded := query.GetQueryStat().GetQueryInfo().GetUserName()
+	return recorded != "" && recorded != user
+}
+
 func (s *SessionsStorage) RefreshSessionList(newList []*GpStatActivity, clearDeletedSessions bool) error {
 	s.l.Debug("Refreshing session list")
 	refreshedSessID := make(map[SessionKey]bool, 0)
@@ -723,6 +737,10 @@ func (s *SessionsStorage) RefreshSessionList(newList []*GpStatActivity, clearDel
 				valS.SessionData.LongRunningGPMetrics = &pbc.GPMetrics{}
 				valS.SessionData.QueryGPMetrics = &pbc.GPMetrics{}
 				valS.SessionData.AggregatedMetrics = &pbc.AggregatedMetrics{}
+				if s.lastQueryOfOther(sKey, &valS.SessionData, loginUser(valN)) {
+					valS.SessionData.RunningQueries = NewRunningQueriesInfo()
+					valS.SessionData.LastQuery = 0
+				}
 			}
 			valS.SessionData.LoginUser = loginUser(valN)
 			valS.SessionLock.Unlock()

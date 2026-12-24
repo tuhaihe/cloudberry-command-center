@@ -1041,3 +1041,34 @@ func TestLoginUserComesOnlyFromTheSessionList(t *testing.T) {
 	assert.Equal(t, "bobby", login(1))
 	assert.Zero(t, info.SessionData.TotalGPMetrics.GetSpill().GetTotalBytes(), "totals of another user are dropped")
 }
+
+func TestReusedSessionNumberDropsQueriesOfTheOldUser(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		queryUser string
+		want      int32
+	}{
+		{"the new session is still idle", "alice", 0},
+		{"the new session has sent a query", "bob", 5},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rq := storage.NewRunningQueriesStorage()
+			s := NewSessionsStorage(zap.NewNop().Sugar(), rq, nil)
+			require.NoError(t, s.RefreshSessionList([]*GpStatActivity{{SessID: 1, UsesysID: 16400, Usename: "alice"}}, true))
+
+			key, info := &pbc.QueryKey{Ssid: 1, Ccnt: 5}, &pbc.QueryInfo{UserName: test.queryUser, QueryText: "select 1"}
+			status := int32(pbc.QueryStatus_QUERY_STATUS_START)
+			isNew, err := rq.StoreInfoInStorage(
+				storage.NewQueryKey(key, &pbc.SegmentKey{Dbid: 1, Segindex: -1}, storage.UnsetSliceId),
+				status, storage.MeasuredQueryTimes{}, info, nil, &pbc.GPMetrics{})
+			require.NoError(t, err)
+			require.NoError(t, s.UpdateSessionQuery(key, info, status, nil, isNew))
+
+			require.NoError(t, s.RefreshSessionList([]*GpStatActivity{{SessID: 1, UsesysID: 16401, Usename: "bob"}}, true))
+			session, ok := s.GetSession(SessionKey{SessID: 1})
+			require.True(t, ok)
+			assert.Equal(t, test.want, session.SessionData.LastQuery)
+			assert.Equal(t, test.want == 0, session.SessionData.RunningQueries.IsEmpty())
+		})
+	}
+}

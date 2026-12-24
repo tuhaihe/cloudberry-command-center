@@ -476,15 +476,16 @@ func (s *Server) queryVisible(w http.ResponseWriter, r *http.Request, ssid, ccnt
 }
 
 func (s *Server) handleGetQueryRunningMetrics(w http.ResponseWriter, r *http.Request, ssid int32, ccnt int32) {
-	if _, ok := s.queryVisible(w, r, ssid, ccnt); !ok {
+	since, ok := s.queryVisible(w, r, ssid, ccnt)
+	if !ok {
 		return
 	}
 	req := &pbm.GetGPQueryRunningMatricsReq{
 		QueryKey: &pbc.QueryKey{Ssid: ssid, Ccnt: ccnt},
 	}
-	resp, err := s.grpcServer.GetGPQueryRunningMatrics(r.Context(), req)
+	resp, err := s.grpcServer.GetQueryRunningMetricsSince(req, since)
 	if err != nil {
-		s.logger.Errorf("UI GetGPQueryRunningMatrics error: %v", err)
+		s.logger.Errorf("UI GetQueryRunningMetricsSince error: %v", err)
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"sliceId":        []int64{},
 			"segindex":       []int32{},

@@ -55,6 +55,11 @@ const (
 
 func ownDataServer(t *testing.T) (*Server, *http.ServeMux) {
 	t.Helper()
+	return ownDataServerWithProcfs(t, storage.NewProcfsStorage())
+}
+
+func ownDataServerWithProcfs(t *testing.T, procfs *storage.ProcfsStorage) (*Server, *http.ServeMux) {
+	t.Helper()
 	logger := zap.NewNop().Sugar()
 	rq := storage.NewRunningQueriesStorage()
 	lister := &fakeActivityLister{}
@@ -104,7 +109,7 @@ func ownDataServer(t *testing.T) (*Server, *http.ServeMux) {
 			info.SessionData.LastQuery = 1
 		}
 	}
-	bg := coordinator.NewBackgroundStorage(logger, sessions, rq, storage.NewAggregatedStorage(logger), storage.NewProcfsStorage(), lister, nil)
+	bg := coordinator.NewBackgroundStorage(logger, sessions, rq, storage.NewAggregatedStorage(logger), procfs, lister, nil)
 	server := authTestServer(t, "")
 	server.auditLog = audit.NewLogger("", 100)
 	server.grpcServer = ygrpc.NewGetCoordinatorInfoServer("test", logger, 1<<20, bg, time.Minute, false)
@@ -215,6 +220,43 @@ func TestSelfCannotTellOthersFromMissing(t *testing.T) {
 		}
 		code, _ = get(fmt.Sprintf(format, bobSecond), authn.RoleSelf)
 		assert.Equal(t, http.StatusOK, code, format)
+	}
+}
+
+// The sessions of ownDataServer started an hour ago. A snapshot from before that
+// is of an older session with the same number.
+func TestSelfDoesNotSeeMetricsOfAnOlderSession(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		age  time.Duration
+		seen bool
+	}{{"older session", 2 * time.Hour, false}, {"own session", time.Minute, true}} {
+		t.Run(test.name, func(t *testing.T) {
+			procfs := storage.NewProcfsStorage()
+			for i, utime := range []int64{0, 4242} {
+				procfs.RegisterProcfsStat(time.Now().Add(time.Duration(i)*time.Second-test.age), []*pbc.GpPidProcInfo{{
+					SessId: bobSecond, Pid: 10, Ccnt: 7, SliceId: 1, Cmdline: "postgres: con4 cmd7 SELECT",
+					ProcStat: &pbc.ProcStat{Utime: utime}, ProcStatus: &pbc.ProcStatus{}, ProcIo: &pbc.ProcIO{},
+				}})
+			}
+			server, mux := ownDataServerWithProcfs(t, procfs)
+			for _, view := range []string{"running-metrics", "replay"} {
+				get := func(ccnt int, role authn.Role) (int, string) {
+					path := fmt.Sprintf("/api/query/%d/%d/%s", bobSecond, ccnt, view)
+					w := serveAs(t, server, server.authMiddleware(mux), http.MethodGet, path, role)
+					return w.Code, w.Body.String()
+				}
+				// Command 7 has no query record, like one that has finished.
+				code, body := get(7, authn.RoleSelf)
+				assert.Equal(t, http.StatusOK, code, view)
+				assert.Equal(t, test.seen, strings.Contains(body, "4242"), "%s: %s", view, body)
+				code, _ = get(0, authn.RoleSelf)
+				assert.Equal(t, http.StatusNotFound, code, "%s of every command", view)
+
+				_, body = get(0, authn.RoleBasic)
+				assert.Contains(t, body, "4242", "basic still sees everything")
+			}
+		})
 	}
 }
 

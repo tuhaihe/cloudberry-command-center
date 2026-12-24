@@ -61,7 +61,8 @@ const (
 // the enabled ClickHouse writer target. A nil Service means no archive target
 // is configured.
 type Service struct {
-	cfg config.ClickhouseConfig
+	cfg       config.ClickhouseConfig
+	clusterID string
 
 	// mu guards conn and table. The ClickHouse driver keeps its own pool and
 	// is safe for concurrent use, so one client serves all requests.
@@ -85,7 +86,7 @@ func NewService(cfg *config.Config) *Service {
 		target := &cfg.Writers.Targets[i]
 		if target.Enabled && target.Type == "clickhouse" {
 			chCfg := target.ClickhouseConfig()
-			return &Service{cfg: chCfg}
+			return &Service{cfg: chCfg, clusterID: cfg.ClusterID}
 		}
 	}
 	return nil
@@ -111,8 +112,8 @@ type SearchParams struct {
 	MinDiskWriteBytes  *uint64
 	MinPlanCost        *float64
 	ShowSystem         bool
-	// Owner limits the result to one user, compared exactly. User is then
-	// ignored: it matches a part of the name.
+	// Owner limits the result to one user of this cluster, compared exactly.
+	// User is then ignored: it matches a part of the name.
 	Owner    string
 	Page     int
 	PageSize int
@@ -329,7 +330,11 @@ func (s *Service) statementsTable(ctx context.Context, conn driver.Conn) (string
 	return s.cfg.Database + ".statements_part", nil
 }
 
-func buildWhere(p SearchParams) (string, []any) {
+// buildWhere returns the conditions for p. Only a request with an owner is
+// limited to this cluster: clusters can share an archive, and the same name is
+// another user there. Other requests keep the rows of every cluster, also those
+// written before cluster_id was changed.
+func (s *Service) buildWhere(p SearchParams) (string, []any) {
 	clauses := make([]string, 0, 10)
 	args := make([]any, 0, 10)
 
@@ -342,8 +347,8 @@ func buildWhere(p SearchParams) (string, []any) {
 		args = append(args, p.To)
 	}
 	if p.Owner != "" {
-		clauses = append(clauses, "user_name = ?")
-		args = append(args, p.Owner)
+		clauses = append(clauses, "cluster_id = ?", "user_name = ?")
+		args = append(args, s.clusterID, p.Owner)
 	} else if p.User != "" {
 		clauses = append(clauses, "positionCaseInsensitive(user_name, ?) > 0")
 		args = append(args, p.User)
@@ -437,7 +442,7 @@ func (s *Service) Search(ctx context.Context, p SearchParams) (*SearchResult, er
 	if err != nil {
 		return nil, err
 	}
-	where, args := buildWhere(p)
+	where, args := s.buildWhere(p)
 
 	var countRows []countRow
 	if err := conn.Select(ctx, &countRows,
@@ -473,7 +478,7 @@ func (s *Service) Detail(ctx context.Context, p DetailParams) (*QueryDetail, err
 		return nil, err
 	}
 
-	where, args := buildDetailWhere(p)
+	where, args := s.buildDetailWhere(p)
 	query := fmt.Sprintf("SELECT %s, %s FROM %s %s LIMIT 1", summarySelectColumns, detailSelectColumns, table, where)
 	rows := make([]QueryDetail, 0, 1)
 	if err := conn.Select(ctx, &rows, query, args...); err != nil {
@@ -485,7 +490,7 @@ func (s *Service) Detail(ctx context.Context, p DetailParams) (*QueryDetail, err
 	return &rows[0], nil
 }
 
-func buildDetailWhere(p DetailParams) (string, []any) {
+func (s *Service) buildDetailWhere(p DetailParams) (string, []any) {
 	where := `WHERE sess_id = ? AND tm_id = ? AND ccnt = ? AND collect_time = ? AND toString(query_id) = ? AND toString(plan_id) = ?`
 	args := []any{p.SessID, p.TmID, p.Ccnt, p.CollectTime, p.QueryID, p.PlanID}
 	if p.StatKind != "" {
@@ -493,8 +498,8 @@ func buildDetailWhere(p DetailParams) (string, []any) {
 		args = append(args, p.StatKind)
 	}
 	if p.Owner != "" {
-		where += " AND user_name = ?"
-		args = append(args, p.Owner)
+		where += " AND cluster_id = ? AND user_name = ?"
+		args = append(args, s.clusterID, p.Owner)
 	}
 	return where, args
 }

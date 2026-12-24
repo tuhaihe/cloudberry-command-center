@@ -79,9 +79,14 @@ func (s *GetCoordinatorInfoServer) ownsState(owner string, state *pbc.SessionSta
 // OwnsQuery reports whether the query belongs to a listed session of owner. It
 // also returns the start of that session: older data with the same query key is
 // not from it.
+//
+// A query without a record passes: the record of a finished query is soon
+// deleted, but its snapshots stay. They are safe to show only from a known start
+// of the session, and only for one command: 0 stands for every command, so
+// there would be no record to check.
 func (s *GetCoordinatorInfoServer) OwnsQuery(owner string, key *pbc.QueryKey) (since time.Time, ok bool) {
 	user, since := s.sessionLogin(int(key.GetSsid()))
-	if owner == "" || user != owner {
+	if owner == "" || user != owner || since.IsZero() || key.GetCcnt() == 0 {
 		return time.Time{}, false
 	}
 	data, err := s.backgroundStorage.RQStorage.GetQueryInfo(storage.QueryKey{Ssid: key.GetSsid(), Ccnt: key.GetCcnt()}, 0)
