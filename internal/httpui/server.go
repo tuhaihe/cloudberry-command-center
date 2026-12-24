@@ -60,6 +60,7 @@ type Server struct {
 	metricsHistory        metricsHistory
 	probes                *probes.Service
 	probeHistory          probeHistory
+	tableHistory          tableHistory
 	recommendationService *recommendations.Service
 	authConfig            config.AuthConfig
 	authManager           *authn.Manager
@@ -129,11 +130,11 @@ func (s *Server) SetMetricsHistory(service *metricshistory.Service) {
 	if service != nil {
 		s.metricsHistory = service
 		s.probeHistory = service
+		s.tableHistory = service
 	}
 }
 
-// SetRecommendationsService attaches the optional cached maintenance
-// recommendation service.
+// SetRecommendationsService attaches the optional maintenance scan.
 func (s *Server) SetRecommendationsService(service *recommendations.Service) {
 	s.recommendationService = service
 }
@@ -198,6 +199,9 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/configuration/hba/versions", s.handleGetHBAVersions)
 	handle("/api/storage", s.handleGetStorage)
 	handle("/api/recommendations", s.handleGetRecommendations)
+	handle("/api/tables/activity", s.handleGetTableActivity)
+	handle("/api/tables/growth", s.handleGetTableGrowth)
+	handle("/api/tables/history", s.handleGetTableHistory)
 	handle("/api/config-advisor", s.handleGetConfigAdvisor)
 	handle("/api/config-advisor/os", s.handleGetHostConfigAdvisor)
 	handle("/api/pxf", s.handleGetPXF)
@@ -222,6 +226,8 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	action("/api/action/move-query-rsg", "move-query-rsg", s.handleMoveQueryToResourceGroup)
 	action("/api/probes/save", "save-probe", s.handleSaveProbe)
 	action("/api/probes/delete", "delete-probe", s.handleDeleteProbe)
+	action("/api/recommendations/run", "run-maintenance-scan", s.handleRunRecommendations)
+	action("/api/recommendations/schedule", "set-scan-schedule", s.handleSetScanSchedule)
 	action("/api/alerts/ack", "ack-alert", s.handleAckAlert)
 	action("/api/alerts/rules/save", "save-alert-rule", s.handleSaveAlertRule)
 	action("/api/alerts/rules/delete", "delete-alert-rule", s.handleDeleteAlertRule)

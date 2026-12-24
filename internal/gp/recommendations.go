@@ -17,13 +17,36 @@
 package gp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"sort"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/apache/cloudberry-command-center/internal/config"
+)
+
+// Kinds of recommendations.
+const (
+	KindVacuum  = "VACUUM"
+	KindFreeze  = "FREEZE"
+	KindAnalyze = "ANALYZE"
+	KindReindex = "REINDEX"
+	KindSkew    = "SKEW"
+)
+
+const (
+	// maxFindings bounds the result of each check. The largest tables come
+	// first.
+	maxFindings = 1000
+	// maxParts is how many partitions a recommendation lists one by one.
+	maxParts = 20
+	// minBloatBytes keeps tables of a few pages out of the bloat check.
+	minBloatBytes = 1024 * 1024
+	// indexMaxCount bounds the index bloat check to the largest indexes.
+	indexMaxCount = 200
 )
 
 type RecommendationMeasurement struct {
@@ -43,385 +66,619 @@ type Recommendation struct {
 	Reason       string                      `json:"reason"`
 	Measurements []RecommendationMeasurement `json:"measurements"`
 	Suggestion   string                      `json:"suggestion"`
-	Hint         string                      `json:"hint,omitempty"`
+	// Lock says what the statement blocks, Cost how much work it is.
+	Lock string `json:"lock"`
+	Cost string `json:"cost"`
+	Hint string `json:"hint,omitempty"`
+	// PartitionCount is the number of partitions that need the action.
+	// Partitions has the first of them, worst first.
+	PartitionCount int                  `json:"partitionCount,omitempty"`
+	Partitions     []RecommendationPart `json:"partitions,omitempty"`
 }
 
-type RecommendationCounts struct {
-	Vacuum  int `json:"vacuum"`
-	Analyze int `json:"analyze"`
-	Skew    int `json:"skew"`
+// RecommendationPart is one partition of a recommendation.
+type RecommendationPart struct {
+	Schema       string                      `json:"schema"`
+	Table        string                      `json:"table"`
+	Reason       string                      `json:"reason"`
+	Measurements []RecommendationMeasurement `json:"measurements"`
+	Suggestion   string                      `json:"suggestion"`
 }
 
-type RecommendationSnapshot struct {
-	GeneratedAt     time.Time                    `json:"generatedAt"`
-	DurationMs      int64                        `json:"durationMs"`
-	ScannedTables   int                          `json:"scannedTables"`
-	Thresholds      config.RecommendationsConfig `json:"thresholds"`
-	Counts          RecommendationCounts         `json:"counts"`
-	Recommendations []Recommendation             `json:"recommendations"`
-	// DatabaseErrors lists databases that were skipped because they could
-	// not be read; recommendations for the other databases are still valid.
-	DatabaseErrors []DatabaseError `json:"databaseErrors,omitempty"`
-	// Warnings describes checks that were skipped, such as a failed skew
-	// analysis.
-	Warnings []string `json:"warnings,omitempty"`
+// finding is one problem of one table or partition. rootStatement does the
+// same as statement for the whole partitioned table. It is empty when that
+// would block or rewrite partitions that do not need it.
+type finding struct {
+	tableRef
+	kind          string
+	score         float64
+	reason        string
+	measurements  []RecommendationMeasurement
+	statement     string
+	rootStatement string
+	lock          string
+	cost          string
+	hint          string
+	bytes         int64 // what the statement has to read, for the sum of partitions
 }
 
-type recTableStats struct {
-	OID                  uint32     `db:"oid"`
-	Schema               string     `db:"schema_name"`
-	Table                string     `db:"table_name"`
-	RelKind              string     `db:"rel_kind"`
-	AccessMethod         string     `db:"access_method"`
-	RelTuples            int64      `db:"rel_tuples"`
-	LiveTuples           int64      `db:"live_tuples"`
-	DeadTuples           int64      `db:"dead_tuples"`
-	ModifiedSinceAnalyze int64      `db:"modified_since_analyze"`
-	LastAnalyze          *time.Time `db:"last_analyze"`
-	LastAutoanalyze      *time.Time `db:"last_autoanalyze"`
-}
-
-type recSizeRow struct {
+// tableRef names a table and, for a partition, its partitioned table.
+type tableRef struct {
 	OID        uint32 `db:"oid"`
-	TableBytes int64  `db:"table_bytes"`
-	IndexBytes int64  `db:"index_bytes"`
+	Schema     string `db:"schema_name"`
+	Table      string `db:"table_name"`
+	RootOID    uint32 `db:"root_oid"`
+	RootSchema string `db:"root_schema"`
+	RootTable  string `db:"root_table"`
 }
 
-type recBloatRow struct {
-	OID           uint32  `db:"oid"`
-	ActualPages   float64 `db:"actual_pages"`
-	ExpectedPages float64 `db:"expected_pages"`
+func (t tableRef) name() string {
+	return quoteSQLIdentifier(t.Schema) + "." + quoteSQLIdentifier(t.Table)
+}
+func (t tableRef) rootName() string {
+	return quoteSQLIdentifier(t.RootSchema) + "." + quoteSQLIdentifier(t.RootTable)
 }
 
-type recBloatDiagRow struct {
-	OID       uint32 `db:"oid"`
-	Diagnosis string `db:"diagnosis"`
-}
-
-type recAOHiddenRow struct {
-	OID        uint32 `db:"oid"`
-	HiddenRows int64  `db:"hidden_rows"`
-	TotalRows  int64  `db:"total_rows"`
-}
-
-// recTableStatsQ reads dead tuples and changes since the last analyze from
-// pg_stat_all_tables. On Cloudberry this view has only the coordinator's
-// counters. Rows of distributed tables live on the segments, so n_dead_tup
-// and n_mod_since_analyze are mostly zero here, and the VACUUM / ANALYZE
-// checks rely on bloat and never-analyzed signals instead.
-//
-// Checked on Cloudberry 2.2.0: there is no gp_stat_all_tables_summary view,
-// and gp_dist_random('pg_stat_all_tables') fails because the argument is a
-// view. Switch to a cluster-wide source if a later release adds one.
-const recTableStatsQ = `
-SELECT c.oid AS oid,
-       n.nspname AS schema_name,
-       c.relname AS table_name,
-       c.relkind::text AS rel_kind,
-       COALESCE(a.amname, '') AS access_method,
-       COALESCE(c.reltuples, 0)::bigint AS rel_tuples,
-       COALESCE(st.n_live_tup, 0)::bigint AS live_tuples,
-       COALESCE(st.n_dead_tup, 0)::bigint AS dead_tuples,
-       COALESCE(st.n_mod_since_analyze, 0)::bigint AS modified_since_analyze,
-       st.last_analyze,
-       st.last_autoanalyze
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
-LEFT JOIN pg_am a ON a.oid = c.relam
-LEFT JOIN pg_stat_all_tables st ON st.relid = c.oid
-WHERE c.relkind IN ('r', 'p')
-  AND n.nspname NOT LIKE 'pg_%'
-  AND n.nspname NOT IN ('information_schema', 'gp_toolkit')`
-
-const recSizesQ = `
-SELECT sotaidoid AS oid,
-       sotaidtablesize::bigint AS table_bytes,
-       sotaididxsize::bigint AS index_bytes
-FROM gp_toolkit.gp_size_of_table_and_indexes_disk`
-
-const recBloatQ = `
-SELECT btdrelid AS oid,
-       COALESCE(btdrelpages, 0)::double precision AS actual_pages,
-       COALESCE(btdexppages, 0)::double precision AS expected_pages
-FROM gp_toolkit.gp_bloat_expected_pages`
-
-const recBloatDiagQ = `
-SELECT bdirelid AS oid, COALESCE(bdidiag, '') AS diagnosis
-FROM gp_toolkit.gp_bloat_diag`
-
-// recAOHiddenQ reads visibility-map counters for the $1 largest
-// append-optimized tables only. Calling __gp_aovisimap_hidden_info for every
-// AO table on every refresh was the slowest part of the snapshot.
-const recAOHiddenQ = `
-SELECT pa.relid AS oid,
-       COALESCE(sum(h.hidden_tupcount), 0)::bigint AS hidden_rows,
-       COALESCE(sum(h.total_tupcount), 0)::bigint AS total_rows
-FROM (
-  SELECT a.relid
-  FROM pg_appendonly a
-  JOIN gp_toolkit.gp_size_of_table_disk s ON s.sotdoid = a.relid
-  ORDER BY s.sotdsize DESC
-  LIMIT $1
-) pa
-JOIN LATERAL gp_toolkit.__gp_aovisimap_hidden_info(pa.relid::regclass) h ON true
-GROUP BY pa.relid`
-
-// GetRecommendations builds a read-only maintenance recommendation snapshot
-// from catalog statistics. Callers are expected to cache the result.
-func GetRecommendations(ctx context.Context, thresholds config.RecommendationsConfig) (*RecommendationSnapshot, error) {
-	start := time.Now()
-	snapshot := &RecommendationSnapshot{
-		GeneratedAt:     start,
-		Thresholds:      thresholds,
-		Recommendations: make([]Recommendation, 0),
+// groupFindings makes one recommendation per action and table; partitions are
+// details of their partitioned table. VACUUM and VACUUM FULL stay apart,
+// because only one of them blocks the table.
+func groupFindings(database string, findings []finding) []Recommendation {
+	type key struct {
+		kind, lock string
+		root       uint32
 	}
-	// Skew comes from the shared, bounded skew analysis that also feeds the
-	// Storage page, so the expensive row counting runs once for both.
-	skew := make(map[string]map[uint32]float64)
-	if thresholds.SkewMinCoefficient > 0 && thresholds.SkewMaxTables > 0 {
-		analysis, err := GetSkewAnalysis(ctx, thresholds.SkewMaxTables)
-		if err != nil {
-			snapshot.Warnings = append(snapshot.Warnings, fmt.Sprintf("skew analysis unavailable: %v", err))
+	groups := make(map[key][]finding)
+	order := make([]key, 0)
+	for _, f := range findings {
+		k := key{f.kind, f.lock, f.RootOID}
+		if groups[k] == nil {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], f)
+	}
+
+	result := make([]Recommendation, 0, len(order))
+	for _, k := range order {
+		group := groups[k]
+		slices.SortStableFunc(group, func(a, b finding) int { return cmp.Compare(b.score, a.score) })
+		worst := group[0]
+		item := Recommendation{
+			ID:       recommendationID(worst, database),
+			Kind:     worst.kind,
+			Severity: recommendationSeverity(worst.score),
+			Score:    worst.score,
+			Database: database, Schema: worst.RootSchema, Table: worst.RootTable, OID: worst.RootOID,
+			Reason: worst.reason, Measurements: worst.measurements,
+			Suggestion: worst.statement, Lock: worst.lock, Cost: worst.cost, Hint: worst.hint,
+		}
+		switch {
+		case worst.OID != worst.RootOID:
+			describePartitions(&item, group)
+		case len(group) > 1:
+			mergeFindings(&item, group)
+		}
+		result = append(result, item)
+	}
+	sortRecommendations(result)
+	return result
+}
+
+// mergeFindings joins several findings for one table, such as two reasons for
+// ANALYZE or two bloated indexes.
+func mergeFindings(item *Recommendation, group []finding) {
+	statements, reasons := make([]string, 0, len(group)), make([]string, 0, len(group))
+	item.Measurements = nil
+	for _, f := range group {
+		if !slices.Contains(statements, f.statement) {
+			statements = append(statements, f.statement)
+		}
+		reasons = append(reasons, f.reason)
+		item.Measurements = append(item.Measurements, f.measurements...)
+	}
+	item.Reason = strings.Join(reasons, "; ")
+	item.Suggestion = strings.Join(statements, "\n")
+}
+
+func describePartitions(item *Recommendation, group []finding) {
+	partitions := make(map[uint32]bool)
+	statements := make([]string, 0, len(group))
+	bytes := int64(0)
+	for _, f := range group {
+		if !partitions[f.OID] {
+			bytes += f.bytes
+		}
+		partitions[f.OID] = true
+		if !slices.Contains(statements, f.statement) {
+			statements = append(statements, f.statement)
+		}
+		if len(item.Partitions) < maxParts {
+			item.Partitions = append(item.Partitions, RecommendationPart{
+				Schema: f.Schema, Table: f.Table, Reason: f.reason, Measurements: f.measurements, Suggestion: f.statement,
+			})
+		}
+	}
+	worst := group[0]
+	item.PartitionCount = len(partitions)
+	item.Suggestion = strings.Join(statements, "\n")
+	if len(partitions) > 1 {
+		item.Reason = fmt.Sprintf("%d partitions need this. Worst, %s: %s", len(partitions), worst.Table, worst.reason)
+		item.Measurements = []RecommendationMeasurement{
+			{Label: "Partitions", Value: fmt.Sprintf("%d", len(partitions))},
+			{Label: "Size of these partitions", Value: formatRecommendationBytes(bytes)},
+		}
+		if worst.kind != KindAnalyze {
+			item.Cost = fmt.Sprintf("For %s: %s", worst.Table, worst.cost)
+		}
+	} else {
+		item.Reason = fmt.Sprintf("Partition %s: %s", worst.Table, worst.reason)
+	}
+	if len(statements) > maxParts {
+		if worst.rootStatement != "" {
+			item.Suggestion = worst.rootStatement
 		} else {
-			skew = skewByDatabase(analysis)
+			item.Suggestion = strings.Join(statements[:maxParts], "\n")
+			item.Hint = strings.TrimSpace(fmt.Sprintf("Only the first %d of %d statements are shown. %s", maxParts, len(statements), item.Hint))
 		}
 	}
-	failures, err := forEachDatabase(ctx, func(ctx context.Context, database string, conn *Connection) error {
-		return collectDatabaseRecommendations(ctx, conn, database, thresholds, skew[database], snapshot)
-	}, skipFailedDatabases)
-	if err != nil {
-		return nil, fmt.Errorf("collect recommendations: %w", err)
-	}
-	snapshot.DatabaseErrors = failures
-	sort.SliceStable(snapshot.Recommendations, func(i, j int) bool {
-		left, right := snapshot.Recommendations[i], snapshot.Recommendations[j]
-		if left.Score != right.Score {
-			return left.Score > right.Score
-		}
-		if left.Kind != right.Kind {
-			return left.Kind < right.Kind
-		}
-		if left.Database != right.Database {
-			return left.Database < right.Database
-		}
-		if left.Schema != right.Schema {
-			return left.Schema < right.Schema
-		}
-		return left.Table < right.Table
-	})
-	for _, item := range snapshot.Recommendations {
-		switch item.Kind {
-		case "VACUUM":
-			snapshot.Counts.Vacuum++
-		case "ANALYZE":
-			snapshot.Counts.Analyze++
-		case "SKEW":
-			snapshot.Counts.Skew++
-		}
-	}
-	snapshot.DurationMs = time.Since(start).Milliseconds()
-	return snapshot, nil
 }
 
-func collectDatabaseRecommendations(ctx context.Context, conn *Connection, database string, thresholds config.RecommendationsConfig, skewByOID map[uint32]float64, snapshot *RecommendationSnapshot) error {
-	stats := make([]recTableStats, 0)
-	if err := queryOnDB(ctx, conn, recTableStatsQ, &stats); err != nil {
-		return fmt.Errorf("query table statistics: %w", err)
+func sortRecommendations(items []Recommendation) {
+	slices.SortStableFunc(items, func(a, b Recommendation) int {
+		return cmp.Or(
+			cmp.Compare(b.Score, a.Score), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Database, b.Database),
+			cmp.Compare(a.Schema, b.Schema), cmp.Compare(a.Table, b.Table),
+		)
+	})
+}
+
+// SortRecommendations puts the items of several databases in one order.
+func SortRecommendations(items []Recommendation) { sortRecommendations(items) }
+
+// rootColumns joins the partitioned table of oid column %[1]s.
+const rootColumns = `
+JOIN pg_class rc ON rc.oid = COALESCE(pg_partition_root(%[1]s)::oid, %[1]s)
+JOIN pg_namespace rn ON rn.oid = rc.relnamespace`
+
+type tableStateRow struct {
+	tableRef
+	AccessMethod  string     `db:"access_method"`
+	RowEstimate   int64      `db:"row_estimate"`
+	LiveRows      int64      `db:"live_rows"`
+	DeadRows      int64      `db:"dead_rows"`
+	ModifiedRows  int64      `db:"modified_rows"`
+	TableBytes    int64      `db:"table_bytes"`
+	IndexBytes    int64      `db:"index_bytes"`
+	LastAnalyze   *time.Time `db:"last_analyze"`
+	Analyzed      bool       `db:"analyzed"`
+	ActualPages   float64    `db:"actual_pages"`
+	ExpectedPages float64    `db:"expected_pages"`
+}
+
+// tableStateQ returns only tables that reach a threshold; 0 turns a check off.
+// The statistics views of the coordinator do not know the rows on the
+// segments, so the counters come from the segments.
+var tableStateQ = storedTablesCTE + `, state AS (
+  SELECT s.*, COALESCE(am.amname, '') AS amname, o.last_analyze,
+         o.last_analyze IS NOT NULL OR EXISTS (SELECT 1 FROM pg_statistic x WHERE x.starelid = s.oid) AS analyzed,
+         COALESCE(b.btdrelpages, 0)::float8 AS actual_pages, COALESCE(b.btdexppages, 0)::float8 AS expected_pages
+  FROM stored s
+  LEFT JOIN pg_am am ON am.oid = s.relam
+  LEFT JOIN gp_toolkit.gp_bloat_expected_pages b ON b.btdrelid = s.oid
+  LEFT JOIN (
+    SELECT objid, max(statime) AS last_analyze
+    FROM pg_stat_last_operation
+    WHERE classid = 'pg_class'::regclass AND staactionname = 'ANALYZE'
+    GROUP BY objid
+  ) o ON o.objid = s.oid
+)
+SELECT s.oid, s.nspname AS schema_name, s.relname AS table_name,
+       rc.oid AS root_oid, rn.nspname AS root_schema, rc.relname AS root_table,
+       s.amname AS access_method, s.reltuples::bigint AS row_estimate,
+       s.live_rows::bigint AS live_rows, s.dead_rows::bigint AS dead_rows, s.modified_rows::bigint AS modified_rows,
+       s.table_bytes::bigint AS table_bytes, s.index_bytes::bigint AS index_bytes, s.last_analyze, s.analyzed,
+       s.actual_pages, s.expected_pages
+FROM state s` + fmt.Sprintf(rootColumns, "s.oid") + `
+WHERE s.relkind = 'r' AND (
+  ($2::float8 > 0 AND s.amname = 'heap' AND s.dead_rows >= $3
+    AND s.dead_rows * 100 >= $2::float8 * (s.live_rows + s.dead_rows) AND s.dead_rows > 0)
+  OR ($4::float8 > 0 AND s.amname = 'heap' AND s.table_bytes >= $8 AND s.expected_pages > 0
+    AND (s.actual_pages - s.expected_pages) * 100 >= $4::float8 * s.expected_pages)
+  OR ($5::float8 > 0 AND s.analyzed AND s.modified_rows >= $6 AND s.modified_rows > 0
+    AND s.modified_rows * 100 >= $5::float8 * s.reltuples)
+  OR ($7::bigint > 0 AND NOT s.analyzed AND s.table_bytes >= $7)
+)
+ORDER BY s.table_bytes DESC, s.oid
+LIMIT ` + fmt.Sprint(maxFindings)
+
+func checkTables(ctx context.Context, conn *Connection, locked []uint32, t config.RecommendationsConfig) ([]finding, error) {
+	rows := make([]tableStateRow, 0)
+	if err := queryOnDB(ctx, conn, tableStateQ, &rows, oidArray(locked),
+		t.VacuumDeadTuplePercent, t.VacuumMinDeadTuples, t.VacuumBloatPercent,
+		t.AnalyzeModifiedPercent, t.AnalyzeMinModifiedRows, t.AnalyzeNeverMinTableBytes, minBloatBytes); err != nil {
+		return nil, err
 	}
-	sizes := make([]recSizeRow, 0)
-	if err := queryOnDB(ctx, conn, recSizesQ, &sizes); err != nil {
-		return fmt.Errorf("query table sizes: %w", err)
+	findings := make([]finding, 0, len(rows))
+	for _, row := range rows {
+		findings = append(findings, vacuumFindings(row, t)...)
+		findings = append(findings, analyzeFindings(row, t)...)
 	}
-	bloats := make([]recBloatRow, 0)
-	if err := queryOnDB(ctx, conn, recBloatQ, &bloats); err != nil {
-		return fmt.Errorf("query bloat estimates: %w", err)
+	return findings, nil
+}
+
+const (
+	lockVacuum    = "Queries and writes go on. Other maintenance and DDL on the table wait."
+	lockVacuumAO  = "Queries and writes go on, but both wait for a moment while old segment files are dropped."
+	lockAnalyze   = "Queries and writes go on. Other maintenance and DDL on the table wait."
+	lockExclusive = "Blocks all queries and writes on the table until it is done."
+)
+
+// vacuumedDeadPercent is the share of dead rows below which VACUUM has nothing
+// left to do against bloat.
+const vacuumedDeadPercent = 5
+
+func vacuumFindings(row tableStateRow, t config.RecommendationsConfig) []finding {
+	if row.AccessMethod != "heap" {
+		return nil
 	}
-	diagnoses := make([]recBloatDiagRow, 0)
-	if err := queryOnDB(ctx, conn, recBloatDiagQ, &diagnoses); err != nil {
-		return fmt.Errorf("query bloat diagnostics: %w", err)
+	reasons := make([]string, 0, 2)
+	score := 0.0
+	deadPercent := percent(row.DeadRows, row.LiveRows+row.DeadRows)
+	if t.VacuumDeadTuplePercent > 0 && row.DeadRows > 0 &&
+		row.DeadRows >= t.VacuumMinDeadTuples && deadPercent >= t.VacuumDeadTuplePercent {
+		reasons = append(reasons, fmt.Sprintf("%.0f%% of the rows are dead", deadPercent))
+		score = ratioScore(deadPercent, t.VacuumDeadTuplePercent)
 	}
-	hiddenRows := make([]recAOHiddenRow, 0)
-	if thresholds.VacuumAOInvisiblePercent > 0 && thresholds.AOHiddenMaxTables > 0 {
-		if err := queryOnDB(ctx, conn, recAOHiddenQ, &hiddenRows, thresholds.AOHiddenMaxTables); err != nil {
-			return fmt.Errorf("query AO hidden rows: %w", err)
+	measurements := []RecommendationMeasurement{
+		{Label: "Dead rows", Value: fmt.Sprintf("%s of %s (%.1f%%)", formatCount(row.DeadRows), formatCount(row.LiveRows+row.DeadRows), deadPercent)},
+	}
+	statement, rootStatement, lock := "VACUUM "+row.name()+";", "VACUUM "+row.rootName()+";", lockVacuum
+	cost := fmt.Sprintf("Reads up to %s (table and indexes).", formatRecommendationBytes(row.TableBytes+row.IndexBytes))
+	hint := "VACUUM makes the space reusable for new rows."
+	if row.ExpectedPages > 0 && row.TableBytes >= minBloatBytes {
+		bloat := max(0, (row.ActualPages-row.ExpectedPages)/row.ExpectedPages*100)
+		measurements = append(measurements, RecommendationMeasurement{
+			Label: "Bloat estimate",
+			Value: fmt.Sprintf("%.0f%% (%s pages, %s expected)", bloat, formatCount(int64(row.ActualPages)), formatCount(int64(row.ExpectedPages))),
+		})
+		if t.VacuumBloatPercent > 0 && bloat >= t.VacuumBloatPercent {
+			reasons = append(reasons, fmt.Sprintf("the table is %.0f%% larger than its rows need", bloat))
+			score = max(score, ratioScore(bloat, t.VacuumBloatPercent))
+			hint += " It does not make the files much smaller. VACUUM FULL does, but it rewrites the table and blocks all access meanwhile."
+			// Without live rows the counters were reset and say nothing.
+			if row.LiveRows > 0 && deadPercent < vacuumedDeadPercent {
+				statement, rootStatement, lock = "VACUUM FULL "+row.name()+";", "", lockExclusive
+				cost = fmt.Sprintf("Rewrites the table and its indexes. Needs up to %s of free disk space.",
+					formatRecommendationBytes(int64(float64(row.TableBytes)*row.ExpectedPages/row.ActualPages)+row.IndexBytes))
+				hint = "The free space can already be reused, so VACUUM has little to do. VACUUM FULL gives the space back and makes scans faster. It is not needed when the table will soon grow again."
+			}
 		}
 	}
+	if len(reasons) == 0 {
+		return nil
+	}
+	measurements = append(measurements, RecommendationMeasurement{Label: "Table size", Value: formatRecommendationBytes(row.TableBytes)})
+	return []finding{{
+		tableRef: row.tableRef, kind: KindVacuum, score: score,
+		reason: sentence(reasons), measurements: measurements,
+		statement: statement, rootStatement: rootStatement,
+		lock: lock, cost: cost, hint: hint, bytes: row.TableBytes + row.IndexBytes,
+	}}
+}
 
-	sizesByOID := make(map[uint32]recSizeRow, len(sizes))
-	for _, row := range sizes {
-		sizesByOID[row.OID] = row
+func analyzeFindings(row tableStateRow, t config.RecommendationsConfig) []finding {
+	f := finding{
+		tableRef: row.tableRef, kind: KindAnalyze,
+		statement:     "ANALYZE " + row.name() + ";",
+		rootStatement: "ANALYZE " + row.rootName() + ";",
+		lock:          lockAnalyze, cost: "Reads a sample of the rows, not the whole table.", bytes: row.TableBytes,
 	}
-	bloatByOID := make(map[uint32]recBloatRow, len(bloats))
-	for _, row := range bloats {
-		bloatByOID[row.OID] = row
+	changed := percent(row.ModifiedRows, max(row.RowEstimate, 1))
+	switch {
+	case !row.Analyzed && t.AnalyzeNeverMinTableBytes > 0 && row.TableBytes >= t.AnalyzeNeverMinTableBytes:
+		f.score = 120
+		f.reason = "The table was never analyzed, so the planner has no statistics for it"
+		f.measurements = []RecommendationMeasurement{{Label: "Last ANALYZE", Value: "never"}}
+	case row.Analyzed && t.AnalyzeModifiedPercent > 0 && row.ModifiedRows > 0 &&
+		row.ModifiedRows >= t.AnalyzeMinModifiedRows && changed >= t.AnalyzeModifiedPercent:
+		f.score = ratioScore(changed, t.AnalyzeModifiedPercent)
+		f.reason = fmt.Sprintf("%s rows changed since the last ANALYZE", formatCount(row.ModifiedRows))
+		f.measurements = []RecommendationMeasurement{
+			{Label: "Changed rows", Value: fmt.Sprintf("%s, the planner expects %s rows", formatCount(row.ModifiedRows), formatCount(max(row.RowEstimate, 0)))},
+		}
+		if row.LastAnalyze != nil {
+			f.measurements = append(f.measurements, RecommendationMeasurement{Label: "Last ANALYZE", Value: row.LastAnalyze.Format(time.RFC3339)})
+		}
+		// The segments report changes with a delay. A load and an ANALYZE right
+		// after it in one session look like changes after the ANALYZE.
+		if math.Abs(float64(row.LiveRows-row.RowEstimate)) <= 0.1*float64(row.RowEstimate) {
+			f.score = min(f.score, 100)
+			f.hint = "The number of rows is still right. If the table was analyzed directly after a load in the same session, these changes may be the load itself."
+		}
+	default:
+		return nil
 	}
-	diagByOID := make(map[uint32]string, len(diagnoses))
-	for _, row := range diagnoses {
-		diagByOID[row.OID] = row.Diagnosis
-	}
-	hiddenByOID := make(map[uint32]recAOHiddenRow, len(hiddenRows))
-	for _, row := range hiddenRows {
-		hiddenByOID[row.OID] = row
-	}
+	f.measurements = append(f.measurements, RecommendationMeasurement{Label: "Table size", Value: formatRecommendationBytes(row.TableBytes)})
+	return []finding{f}
+}
 
-	snapshot.ScannedTables += len(stats)
-	for _, table := range stats {
-		// Partitioned roots do not hold storage themselves; their leaf tables
-		// are covered individually by the stats query.
-		if table.RelKind == "p" {
+type storedTableRow struct {
+	tableRef
+	TableBytes int64 `db:"table_bytes"`
+	IndexBytes int64 `db:"index_bytes"`
+}
+
+// largestStoredQ lists the $2 largest tables that hold data themselves. With
+// $3 only append-optimized ones.
+var largestStoredQ = storedTablesCTE + `
+SELECT s.oid, s.nspname AS schema_name, s.relname AS table_name,
+       rc.oid AS root_oid, rn.nspname AS root_schema, rc.relname AS root_table,
+       s.table_bytes::bigint AS table_bytes, s.index_bytes::bigint AS index_bytes
+FROM (
+  SELECT stored.*
+  FROM stored
+  LEFT JOIN pg_am am ON am.oid = stored.relam
+  WHERE stored.relkind = 'r' AND (NOT $3::boolean OR am.amname IN ('ao_row', 'ao_column'))
+  ORDER BY table_bytes DESC, stored.oid
+  LIMIT $2
+) s` + fmt.Sprintf(rootColumns, "s.oid") + `
+ORDER BY s.table_bytes DESC, s.oid`
+
+func largestStoredTables(ctx context.Context, conn *Connection, locked []uint32, limit int, appendOptimized bool) ([]storedTableRow, error) {
+	rows := make([]storedTableRow, 0)
+	if err := queryOnDB(ctx, conn, largestStoredQ, &rows, oidArray(locked), limit, appendOptimized); err != nil {
+		return nil, fmt.Errorf("find the largest tables: %w", err)
+	}
+	return rows, nil
+}
+
+type hiddenRowsRow struct {
+	HiddenRows int64 `db:"hidden_rows"`
+	TotalRows  int64 `db:"total_rows"`
+}
+
+const hiddenRowsQ = `
+SELECT COALESCE(sum(hidden_tupcount), 0)::bigint AS hidden_rows,
+       COALESCE(sum(total_tupcount), 0)::bigint AS total_rows
+FROM gp_toolkit.__gp_aovisimap_hidden_info($1::oid::regclass)`
+
+func checkHiddenRows(ctx context.Context, conn *Connection, locked []uint32, t config.RecommendationsConfig) ([]finding, error) {
+	tables, err := largestStoredTables(ctx, conn, locked, t.AOHiddenMaxTables, true)
+	if err != nil {
+		return nil, err
+	}
+	findings := make([]finding, 0)
+	for _, table := range tables {
+		rows := make([]hiddenRowsRow, 0, 1)
+		if err := queryOnDB(ctx, conn, hiddenRowsQ, &rows, table.OID); err != nil {
+			return findings, err
+		}
+		if len(rows) > 0 {
+			findings = append(findings, hiddenRowFindings(table, rows[0], t)...)
+		}
+	}
+	return findings, nil
+}
+
+func hiddenRowFindings(table storedTableRow, hidden hiddenRowsRow, t config.RecommendationsConfig) []finding {
+	hiddenPercent := percent(hidden.HiddenRows, hidden.TotalRows)
+	if hidden.HiddenRows == 0 || hiddenPercent < t.VacuumAOInvisiblePercent {
+		return nil
+	}
+	return []finding{{
+		tableRef: table.tableRef, kind: KindVacuum, score: ratioScore(hiddenPercent, t.VacuumAOInvisiblePercent),
+		reason: fmt.Sprintf("%.0f%% of the rows in this append-optimized table are deleted or outdated", hiddenPercent),
+		measurements: []RecommendationMeasurement{
+			{Label: "Hidden rows", Value: fmt.Sprintf("%s of %s (%.1f%%)", formatCount(hidden.HiddenRows), formatCount(hidden.TotalRows), hiddenPercent)},
+			{Label: "Table size", Value: formatRecommendationBytes(table.TableBytes)},
+		},
+		statement:     "VACUUM " + table.name() + ";",
+		rootStatement: "VACUUM " + table.rootName() + ";",
+		lock:          lockVacuumAO,
+		cost: fmt.Sprintf("Copies the live rows of the affected segment files, up to %s, and then frees the old files.",
+			formatRecommendationBytes(int64(float64(table.TableBytes)*(1-hiddenPercent/100)))),
+		bytes: table.TableBytes + table.IndexBytes,
+	}}
+}
+
+type transactionAgeRow struct {
+	tableRef
+	Age        int64 `db:"xid_age"`
+	Limit      int64 `db:"freeze_max_age"`
+	TableBytes int64 `db:"table_bytes"`
+}
+
+// transactionAgeQ finds the oldest tables over all segments. TOAST tables and
+// the auxiliary tables of append-optimized tables count for their table.
+var transactionAgeQ = `
+WITH old AS (
+  SELECT c.oid, max(age(c.relfrozenxid)) AS xid_age
+  FROM gp_dist_random('pg_class') c
+  WHERE c.relkind IN ('r', 'm', 't', 'o', 'b', 'M') AND c.relfrozenxid <> '0'::xid
+    AND age(c.relfrozenxid) >= $1
+  GROUP BY c.oid
+  ORDER BY xid_age DESC
+  LIMIT ` + fmt.Sprint(5*maxFindings) + `
+), owner AS (
+  SELECT COALESCE(t.oid, ao.relid, old.oid) AS oid, max(old.xid_age) AS xid_age
+  FROM old
+  LEFT JOIN pg_class t ON t.reltoastrelid = old.oid
+  LEFT JOIN (
+    SELECT relid, unnest(ARRAY[segrelid, blkdirrelid, visimaprelid]) AS aux FROM pg_appendonly
+  ) ao ON ao.aux = old.oid
+  GROUP BY 1
+)
+SELECT c.oid, n.nspname AS schema_name, c.relname AS table_name,
+       rc.oid AS root_oid, rn.nspname AS root_schema, rc.relname AS root_table,
+       owner.xid_age::bigint AS xid_age, current_setting('autovacuum_freeze_max_age')::bigint AS freeze_max_age,
+       COALESCE(c.relpages, 0)::bigint * current_setting('block_size')::bigint AS table_bytes
+FROM owner
+JOIN pg_class c ON c.oid = owner.oid AND c.relkind IN ('r', 'm')
+JOIN pg_namespace n ON n.oid = c.relnamespace` + fmt.Sprintf(rootColumns, "c.oid") + `
+WHERE n.nspname !~ '^pg_'
+ORDER BY owner.xid_age DESC, c.oid
+LIMIT ` + fmt.Sprint(maxFindings)
+
+func checkTransactionAge(ctx context.Context, conn *Connection, t config.RecommendationsConfig) ([]finding, error) {
+	rows := make([]transactionAgeRow, 0)
+	if err := queryOnDB(ctx, conn, transactionAgeQ, &rows, t.FreezeMinAge); err != nil {
+		return nil, err
+	}
+	findings := make([]finding, 0, len(rows))
+	for _, row := range rows {
+		findings = append(findings, transactionAgeFinding(row, t))
+	}
+	return findings, nil
+}
+
+// xidWraparound is the highest possible transaction age.
+const xidWraparound = math.MaxInt32
+
+func transactionAgeFinding(row transactionAgeRow, t config.RecommendationsConfig) finding {
+	return finding{
+		tableRef: row.tableRef, kind: KindFreeze, score: ratioScore(float64(row.Age), float64(t.FreezeMinAge)),
+		reason: fmt.Sprintf("The oldest transaction ID in the table is %s transactions old", formatCount(row.Age)),
+		measurements: []RecommendationMeasurement{
+			{Label: "Transaction age", Value: fmt.Sprintf("%s (%.0f%% of the wraparound limit)", formatCount(row.Age), float64(row.Age)/xidWraparound*100)},
+			{Label: "autovacuum_freeze_max_age", Value: formatCount(row.Limit)},
+		},
+		statement:     "VACUUM FREEZE " + row.name() + ";",
+		rootStatement: "VACUUM FREEZE " + row.rootName() + ";",
+		lock:          lockVacuum,
+		cost:          "Reads the whole table once and rewrites each page that is not frozen yet, which also creates WAL.",
+		hint:          "The database stops taking writes when a transaction age comes close to the wraparound limit. Start with the oldest tables.",
+		bytes:         row.TableBytes,
+	}
+}
+
+type indexSizeRow struct {
+	tableRef
+	Index      string  `db:"index_name"`
+	IndexBytes int64   `db:"index_bytes"`
+	TableBytes int64   `db:"table_bytes"`
+	Rows       float64 `db:"rows"`
+	KeyWidth   float64 `db:"key_width"`
+}
+
+// indexSizeQ reads the largest plain B-tree indexes with the data for an
+// estimate of their size: rows, and the average width of the key from the
+// statistics. Expression and partial indexes have no such statistics. An index
+// whose table changed a lot since the last ANALYZE is left out, because the
+// number of rows would be wrong. A replicated table has all rows on each segment.
+var indexSizeQ = `
+WITH big AS (
+  SELECT c.oid, sum(pg_relation_size(c.oid)) AS index_bytes
+  FROM gp_dist_random('pg_class') c
+  JOIN pg_class i ON i.oid = c.oid
+  JOIN pg_am am ON am.oid = i.relam AND am.amname = 'btree'
+  JOIN pg_namespace n ON n.oid = i.relnamespace
+  WHERE c.relkind = 'i' AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'gp_toolkit')
+    AND c.oid <> ALL ($2::oid[])
+  GROUP BY c.oid
+  HAVING sum(pg_relation_size(c.oid)) >= $1
+  ORDER BY index_bytes DESC
+  LIMIT ` + fmt.Sprint(indexMaxCount) + `
+), changed AS (
+  SELECT c.oid, sum(pg_stat_get_mod_since_analyze(c.oid)) AS modified_rows
+  FROM gp_dist_random('pg_class') c
+  WHERE c.oid IN (SELECT x.indrelid FROM pg_index x JOIN big ON big.oid = x.indexrelid)
+  GROUP BY c.oid
+)
+SELECT t.oid, tn.nspname AS schema_name, t.relname AS table_name,
+       rc.oid AS root_oid, rn.nspname AS root_schema, rc.relname AS root_table,
+       ic.relname AS index_name, big.index_bytes::bigint AS index_bytes,
+       COALESCE(t.relpages, 0)::bigint * current_setting('block_size')::bigint AS table_bytes,
+       t.reltuples::float8 * CASE WHEN p.policytype = 'r' THEN p.numsegments ELSE 1 END AS rows,
+       w.key_width
+FROM big
+JOIN pg_index x ON x.indexrelid = big.oid
+JOIN pg_class ic ON ic.oid = big.oid
+JOIN pg_class t ON t.oid = x.indrelid
+JOIN pg_namespace tn ON tn.oid = t.relnamespace
+JOIN changed ON changed.oid = t.oid
+LEFT JOIN gp_distribution_policy p ON p.localoid = t.oid
+JOIN LATERAL (
+  SELECT sum(s.stawidth * (1 - s.stanullfrac))::float8 AS key_width, count(*) AS columns
+  FROM pg_statistic s
+  WHERE s.starelid = t.oid AND NOT s.stainherit AND s.staattnum = ANY (x.indkey::int2[])
+) w ON w.columns = x.indnatts` + fmt.Sprintf(rootColumns, "t.oid") + `
+WHERE x.indisvalid AND x.indpred IS NULL AND x.indexprs IS NULL AND t.reltuples > 0
+  AND changed.modified_rows * 5 <= t.reltuples
+ORDER BY big.index_bytes DESC, ic.oid`
+
+func checkIndexBloat(ctx context.Context, conn *Connection, locked []uint32, t config.RecommendationsConfig) ([]finding, error) {
+	rows := make([]indexSizeRow, 0)
+	if err := queryOnDB(ctx, conn, indexSizeQ, &rows, max(t.IndexMinBytes, 1), oidArray(locked)); err != nil {
+		return nil, err
+	}
+	findings := make([]finding, 0)
+	for _, row := range rows {
+		findings = append(findings, indexFindings(row, t)...)
+	}
+	return findings, nil
+}
+
+// expectedIndexBytes is the size of a newly built B-tree without
+// deduplication: 12 bytes for each entry, the key aligned to 8 bytes, and pages
+// filled to 90%. A real index with equal keys is smaller.
+func expectedIndexBytes(rows, keyWidth float64) float64 {
+	const pageBytes, pageOverhead, entryOverhead, fill = 8192, 40, 12, 0.9
+	entry := entryOverhead + math.Ceil(keyWidth/8)*8
+	return math.Ceil(rows*entry/((pageBytes-pageOverhead)*fill)) * pageBytes
+}
+
+func indexFindings(row indexSizeRow, t config.RecommendationsConfig) []finding {
+	expected := expectedIndexBytes(row.Rows, row.KeyWidth)
+	bloat := (float64(row.IndexBytes) - expected) / expected * 100
+	if bloat < t.IndexBloatPercent {
+		return nil
+	}
+	return []finding{{
+		tableRef: row.tableRef, kind: KindReindex, score: ratioScore(bloat, t.IndexBloatPercent),
+		reason: fmt.Sprintf("Index %s is about %.1f times as large as a new one", row.Index, float64(row.IndexBytes)/expected),
+		measurements: []RecommendationMeasurement{
+			{Label: "Size of " + row.Index, Value: fmt.Sprintf("%s, a new index needs about %s",
+				formatRecommendationBytes(row.IndexBytes), formatRecommendationBytes(int64(expected)))},
+		},
+		statement: "REINDEX INDEX " + quoteSQLIdentifier(row.Schema) + "." + quoteSQLIdentifier(row.Index) + ";",
+		lock:      lockExclusive,
+		cost: fmt.Sprintf("Reads the table and needs about %s of free disk space for the new index of each statement.",
+			formatRecommendationBytes(int64(expected))),
+		hint:  "The expected size is an estimate from the planner statistics.",
+		bytes: row.TableBytes,
+	}}
+}
+
+func skewFindings(tables []StorageSkew, t config.RecommendationsConfig) []finding {
+	findings := make([]finding, 0)
+	for _, table := range tables {
+		rows, bytes, largest := int64(0), int64(0), int64(0)
+		for _, segment := range table.Segments {
+			rows += segment.RowCount
+			bytes += segment.SizeBytes
+			largest = max(largest, segment.RowCount)
+		}
+		if table.Coefficient < t.SkewMinCoefficient || rows < max(t.SkewMinRows, 1) {
 			continue
 		}
-		size := sizesByOID[table.OID]
-		bloat := bloatByOID[table.OID]
-		hidden := hiddenByOID[table.OID]
-		coefficient := skewByOID[table.OID]
-		recommendations := classifyRecommendations(database, table, size, bloat, diagByOID[table.OID], hidden, coefficient, thresholds)
-		snapshot.Recommendations = append(snapshot.Recommendations, recommendations...)
-	}
-	return nil
-}
-
-func classifyRecommendations(database string, table recTableStats, size recSizeRow, bloat recBloatRow, diag string, hidden recAOHiddenRow, coefficient float64, thresholds config.RecommendationsConfig) []Recommendation {
-	result := make([]Recommendation, 0, 3)
-	rowEstimate := table.RelTuples
-	if rowEstimate < 0 {
-		rowEstimate = 0
-	}
-	liveRows := table.LiveTuples
-	if liveRows < 0 {
-		liveRows = 0
-	}
-	deadRatio := percent(table.DeadTuples, liveRows+table.DeadTuples)
-	bloatRatio := 0.0
-	if bloat.ExpectedPages > 0 && bloat.ActualPages > bloat.ExpectedPages {
-		bloatRatio = (bloat.ActualPages - bloat.ExpectedPages) / bloat.ExpectedPages * 100
-	}
-	hiddenRatio := percent(hidden.HiddenRows, hidden.TotalRows)
-	modifiedRatio := percent(table.ModifiedSinceAnalyze, rowEstimate)
-	neverAnalyzed := table.LastAnalyze == nil && table.LastAutoanalyze == nil
-
-	vacuumReasons := make([]string, 0, 3)
-	vacuumScore := 0.0
-	if thresholds.VacuumDeadTuplePercent > 0 &&
-		table.DeadTuples >= thresholds.VacuumMinDeadTuples &&
-		deadRatio >= thresholds.VacuumDeadTuplePercent {
-		vacuumReasons = append(vacuumReasons, fmt.Sprintf("high dead tuple ratio (%.1f%%)", deadRatio))
-		vacuumScore = maxFloat(vacuumScore, ratioScore(deadRatio, thresholds.VacuumDeadTuplePercent))
-	}
-	if thresholds.VacuumBloatPercent > 0 && bloatRatio >= thresholds.VacuumBloatPercent {
-		vacuumReasons = append(vacuumReasons, fmt.Sprintf("estimated table bloat is %.1f%%", bloatRatio))
-		vacuumScore = maxFloat(vacuumScore, ratioScore(bloatRatio, thresholds.VacuumBloatPercent))
-	}
-	if thresholds.VacuumAOInvisiblePercent > 0 &&
-		hidden.TotalRows > 0 &&
-		hiddenRatio >= thresholds.VacuumAOInvisiblePercent {
-		vacuumReasons = append(vacuumReasons, fmt.Sprintf("AO table has %d hidden rows (%.1f%%)", hidden.HiddenRows, hiddenRatio))
-		vacuumScore = maxFloat(vacuumScore, ratioScore(hiddenRatio, thresholds.VacuumAOInvisiblePercent))
-	}
-	if len(vacuumReasons) > 0 {
-		measurements := []RecommendationMeasurement{
-			{Label: "Dead tuples", Value: fmt.Sprintf("%d (%.1f%% of live + dead rows)", table.DeadTuples, deadRatio)},
+		ref := tableRef{
+			OID: table.OID, Schema: table.Schema, Table: table.Table,
+			RootOID: table.RootOID, RootSchema: table.RootSchema, RootTable: table.RootTable,
 		}
-		if bloat.ExpectedPages > 0 {
-			measurements = append(measurements, RecommendationMeasurement{
-				Label: "Estimated bloat",
-				Value: fmt.Sprintf("%.1f%% (%d actual / %d expected pages)", bloatRatio, int64(bloat.ActualPages), int64(bloat.ExpectedPages)),
-			})
-		}
-		if hidden.TotalRows > 0 {
-			measurements = append(measurements, RecommendationMeasurement{
-				Label: "AO hidden rows",
-				Value: fmt.Sprintf("%d / %d (%.1f%%)", hidden.HiddenRows, hidden.TotalRows, hiddenRatio),
-			})
-		}
-		if diag != "" {
-			measurements = append(measurements, RecommendationMeasurement{Label: "Bloat diagnosis", Value: diag})
-		}
-		result = append(result, Recommendation{
-			ID:           recommendationID("VACUUM", database, table.Schema, table.Table),
-			Kind:         "VACUUM",
-			Severity:     recommendationSeverity(vacuumScore),
-			Score:        vacuumScore,
-			Database:     database,
-			Schema:       table.Schema,
-			Table:        table.Table,
-			OID:          table.OID,
-			Reason:       strings.Join(vacuumReasons, "; "),
-			Measurements: measurements,
-			Suggestion:   fmt.Sprintf("VACUUM %s.%s;", quoteSQLIdentifier(table.Schema), quoteSQLIdentifier(table.Table)),
-			Hint:         "Run the statement during a maintenance window; the suggestion is not executed automatically.",
-		})
-	}
-
-	analyzeReasons := make([]string, 0, 2)
-	analyzeScore := 0.0
-	if thresholds.AnalyzeNeverMinTableBytes > 0 &&
-		neverAnalyzed &&
-		size.TableBytes >= thresholds.AnalyzeNeverMinTableBytes {
-		analyzeReasons = append(analyzeReasons, "table has never been analyzed")
-		analyzeScore = maxFloat(analyzeScore, 120)
-	}
-	if thresholds.AnalyzeModifiedPercent > 0 &&
-		table.ModifiedSinceAnalyze >= thresholds.AnalyzeMinModifiedRows &&
-		modifiedRatio >= thresholds.AnalyzeModifiedPercent {
-		analyzeReasons = append(analyzeReasons, fmt.Sprintf("%d rows changed since the last analyze (%.1f%%)", table.ModifiedSinceAnalyze, modifiedRatio))
-		analyzeScore = maxFloat(analyzeScore, ratioScore(modifiedRatio, thresholds.AnalyzeModifiedPercent))
-	}
-	if len(analyzeReasons) > 0 {
-		measurements := make([]RecommendationMeasurement, 0, 3)
-		if !neverAnalyzed {
-			measurements = append(measurements, RecommendationMeasurement{
-				Label: "Rows changed since analyze",
-				Value: fmt.Sprintf("%d (%.1f%% of estimated rows)", table.ModifiedSinceAnalyze, modifiedRatio),
-			})
-		}
-		measurements = append(measurements, RecommendationMeasurement{
-			Label: "Last analyze", Value: lastAnalyzeLabel(table),
-		})
-		if neverAnalyzed {
-			measurements = append(measurements, RecommendationMeasurement{
-				Label: "Table size", Value: formatRecommendationBytes(size.TableBytes),
-			})
-		}
-		result = append(result, Recommendation{
-			ID:           recommendationID("ANALYZE", database, table.Schema, table.Table),
-			Kind:         "ANALYZE",
-			Severity:     recommendationSeverity(analyzeScore),
-			Score:        analyzeScore,
-			Database:     database,
-			Schema:       table.Schema,
-			Table:        table.Table,
-			OID:          table.OID,
-			Reason:       strings.Join(analyzeReasons, "; "),
-			Measurements: measurements,
-			Suggestion:   fmt.Sprintf("ANALYZE %s.%s;", quoteSQLIdentifier(table.Schema), quoteSQLIdentifier(table.Table)),
-			Hint:         "ANALYZE refreshes planner statistics without changing table data.",
-		})
-	}
-
-	if thresholds.SkewMinCoefficient > 0 &&
-		coefficient >= thresholds.SkewMinCoefficient &&
-		rowEstimate >= thresholds.SkewMinRows {
-		score := ratioScore(coefficient, thresholds.SkewMinCoefficient)
-		result = append(result, Recommendation{
-			ID:       recommendationID("SKEW", database, table.Schema, table.Table),
-			Kind:     "SKEW",
-			Severity: recommendationSeverity(score),
-			Score:    score,
-			Database: database,
-			Schema:   table.Schema,
-			Table:    table.Table,
-			OID:      table.OID,
-			Reason:   fmt.Sprintf("skew coefficient %.2f is above the threshold %.2f", coefficient, thresholds.SkewMinCoefficient),
-			Measurements: []RecommendationMeasurement{
-				{Label: "Skew coefficient", Value: fmt.Sprintf("%.2f", coefficient)},
-				{Label: "Row estimate", Value: fmt.Sprintf("%d", rowEstimate)},
+		statement := "ALTER TABLE " + ref.rootName() + " SET DISTRIBUTED BY (<column>);"
+		findings = append(findings, finding{
+			tableRef: ref, kind: KindSkew, score: ratioScore(table.Coefficient, t.SkewMinCoefficient),
+			reason: fmt.Sprintf("One segment holds %.0f%% of the rows", percent(largest, rows)),
+			measurements: []RecommendationMeasurement{
+				{Label: "Skew coefficient", Value: fmt.Sprintf("%.0f%%, 0%% is even", table.Coefficient)},
+				{Label: "Rows", Value: fmt.Sprintf("%s on %d segments", formatCount(rows), len(table.Segments))},
 			},
-			Suggestion: fmt.Sprintf("ALTER TABLE %s.%s SET DISTRIBUTED BY (<column>);", quoteSQLIdentifier(table.Schema), quoteSQLIdentifier(table.Table)),
-			Hint:       "Pick a high-cardinality column used by joins that spreads rows evenly across segments; verify the new key before changing a large table.",
+			statement: statement, rootStatement: statement,
+			lock: lockExclusive,
+			cost: fmt.Sprintf("Rewrites the table and its indexes. Needs about %s of free disk space.", formatRecommendationBytes(bytes)),
+			hint: "Choose a column with many different values that queries use for joins.", bytes: bytes,
 		})
 	}
-	return result
+	return findings
 }
 
 func percent(value, total int64) float64 {
@@ -431,18 +688,12 @@ func percent(value, total int64) float64 {
 	return float64(value) / float64(total) * 100
 }
 
+// ratioScore is 100 at the threshold and at most 1000.
 func ratioScore(value, threshold float64) float64 {
 	if threshold <= 0 {
 		return 0
 	}
-	return value / threshold * 100
-}
-
-func maxFloat(left, right float64) float64 {
-	if left > right {
-		return left
-	}
-	return right
+	return min(value/threshold*100, 1000)
 }
 
 func recommendationSeverity(score float64) string {
@@ -452,8 +703,40 @@ func recommendationSeverity(score float64) string {
 	return "medium"
 }
 
-func recommendationID(kind, database, schema, table string) string {
-	return fmt.Sprintf("%s:%s.%s.%s", kind, database, schema, table)
+// recommendationID is unique for the groups of groupFindings.
+func recommendationID(f finding, database string) string {
+	action := f.kind
+	switch {
+	case f.kind == KindVacuum && f.lock == lockExclusive:
+		action += " FULL"
+	case f.kind == KindVacuum && f.lock == lockVacuumAO:
+		action += " AO"
+	}
+	return fmt.Sprintf("%s:%s.%s.%s", action, database, f.RootSchema, f.RootTable)
+}
+
+// sentence joins reasons and starts with a capital letter.
+func sentence(parts []string) string {
+	text := strings.Join(parts, "; ")
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
+// formatCount writes a number with thousands separators.
+func formatCount(value int64) string {
+	digits := fmt.Sprint(value)
+	start := len(digits) % 3
+	if start == 0 {
+		start = 3
+	}
+	if value < 0 || len(digits) <= 3 {
+		return digits
+	}
+	var out strings.Builder
+	out.WriteString(digits[:start])
+	for i := start; i < len(digits); i += 3 {
+		out.WriteString("," + digits[i:i+3])
+	}
+	return out.String()
 }
 
 func formatRecommendationBytes(value int64) string {
@@ -467,15 +750,5 @@ func formatRecommendationBytes(value int64) string {
 		size /= 1024
 		index++
 	}
-	return fmt.Sprintf("%.2f %s", size, units[index])
-}
-
-func lastAnalyzeLabel(table recTableStats) string {
-	if table.LastAnalyze != nil {
-		return table.LastAnalyze.Format(time.RFC3339)
-	}
-	if table.LastAutoanalyze != nil {
-		return table.LastAutoanalyze.Format(time.RFC3339)
-	}
-	return "never"
+	return fmt.Sprintf("%.1f %s", size, units[index])
 }

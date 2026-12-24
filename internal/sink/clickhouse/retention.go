@@ -31,7 +31,7 @@ type Retention struct {
 	RetentionDays int
 	// MetricsRetentionDays covers the host, cluster and resource group metric
 	// tables and the probe results, FilesystemRetentionDays the filesystem usage
-	// table.
+	// and table sizes.
 	MetricsRetentionDays    int
 	FilesystemRetentionDays int
 }
@@ -60,6 +60,7 @@ func (r Retention) tables() []tableRetention {
 		{TableResgroupMetrics, r.MetricsRetentionDays},
 		{TableProbeResults, r.MetricsRetentionDays},
 		{TableHostFilesystem, r.FilesystemRetentionDays},
+		{TableTableSizes, r.FilesystemRetentionDays},
 	}
 }
 
@@ -71,6 +72,9 @@ func (r Retention) templateParams(replicated bool) map[string]any {
 		"Replicated":              replicated,
 	}
 }
+
+// TableTableSizes has the sizes of the largest tables (migration 0004).
+const TableTableSizes = "table_sizes_part"
 
 // Tables of the metric history (migrations 0003 and 0006).
 const (

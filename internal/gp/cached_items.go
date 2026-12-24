@@ -163,7 +163,11 @@ func Init(ctx context.Context, log *zap.SugaredLogger, config *config.PGConfig, 
 	var err error
 	tries := 0
 	for {
-		db, err = GetAliveConnection(ctx, log, config)
+		var conn *Connection
+		conn, err = GetAliveConnection(ctx, log, config)
+		dbMutex.Lock()
+		db = conn
+		dbMutex.Unlock()
 		if err == nil {
 			return nil
 		}

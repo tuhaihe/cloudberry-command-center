@@ -17,7 +17,6 @@
 package recommendations
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,22 +26,19 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/apache/cloudberry-command-center/internal/config"
-	"github.com/apache/cloudberry-command-center/internal/gp"
 )
 
 func limitsService(t *testing.T, cfg config.RecommendationsConfig) *Service {
 	t.Helper()
-	return newService(cfg, zap.NewNop().Sugar(), func(_ context.Context, got config.RecommendationsConfig) (*gp.RecommendationSnapshot, error) {
-		return &gp.RecommendationSnapshot{Thresholds: got}, nil
-	})
+	service, err := NewService(cfg, nil, zap.NewNop().Sugar())
+	require.NoError(t, err)
+	return service
 }
 
 func TestSetLimits(t *testing.T) {
 	cfg := config.DefaultRecommendationsConfig()
-	cfg.SettingsFile = filepath.Join(t.TempDir(), "recommendations.json")
+	cfg.StateFile = filepath.Join(t.TempDir(), "recommendations.json")
 	service := limitsService(t, cfg)
-	_, err := service.Get(t.Context(), false)
-	require.NoError(t, err)
 
 	limits := limitsOf(cfg)
 	limits.VacuumBloatPercent = 55
@@ -50,62 +46,40 @@ func TestSetLimits(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 30, before.VacuumBloatPercent)
 	assert.EqualValues(t, 55, after.VacuumBloatPercent)
-	result, err := service.Get(t.Context(), false)
-	require.NoError(t, err)
-	assert.False(t, result.FromCache, "results of the old limits must not be served")
-	assert.EqualValues(t, 55, result.Snapshot.Thresholds.VacuumBloatPercent)
-	assert.Equal(t, cfg.SkewMaxTables, result.Snapshot.Thresholds.SkewMaxTables)
+	assert.Equal(t, cfg.SkewMaxTables, service.Config().SkewMaxTables)
 
 	_, _, err = service.SetLimits(&limits, 0, "bob")
 	assert.ErrorIs(t, err, ErrConflict)
-	limits.VacuumBloatPercent = -1
-	_, _, err = service.SetLimits(&limits, 1, "bob")
-	assert.ErrorIs(t, err, ErrInvalid)
+	invalid := limits
+	invalid.VacuumBloatPercent = -1
+	_, _, err = service.SetLimits(&invalid, 1, "bob")
+	assert.ErrorIs(t, err, ErrInvalidLimits)
+
+	// The schedule is in the same file and has its own version.
+	_, err = service.SetSchedule(Schedule{Enabled: true, Start: "02:00", End: "03:00"}, 0)
+	require.NoError(t, err)
 
 	service = limitsService(t, cfg)
-	assert.EqualValues(t, 55, service.Config().VacuumBloatPercent)
-	assert.Equal(t, "alice", service.LimitsState().UpdatedBy)
+	used, state := service.Limits()
+	assert.EqualValues(t, 55, used.VacuumBloatPercent)
+	assert.True(t, state.Changed)
+	assert.Equal(t, "alice", state.UpdatedBy)
+	assert.Equal(t, "02:00", service.Status().Schedule.Start)
 	_, _, err = service.SetLimits(nil, 1, "alice")
 	require.NoError(t, err)
-	assert.EqualValues(t, 30, service.Config().VacuumBloatPercent)
-	assert.False(t, service.LimitsState().Changed)
+	used, state = service.Limits()
+	assert.EqualValues(t, 30, used.VacuumBloatPercent)
+	assert.False(t, state.Changed)
 }
 
-func TestLimitsReadOnly(t *testing.T) {
+func TestLimitsNeedAStateFile(t *testing.T) {
 	cfg := config.DefaultRecommendationsConfig()
 	limits := limitsOf(cfg)
 	_, _, err := limitsService(t, cfg).SetLimits(&limits, 0, "")
-	assert.ErrorIs(t, err, ErrReadOnly)
+	assert.ErrorIs(t, err, ErrNoStateFile)
 
-	cfg.SettingsFile = filepath.Join(t.TempDir(), "recommendations.json")
-	require.NoError(t, os.WriteFile(cfg.SettingsFile, []byte("{broken"), 0o600))
-	service := limitsService(t, cfg)
-	assert.EqualValues(t, 30, service.Config().VacuumBloatPercent)
-	_, _, err = service.SetLimits(&limits, 0, "")
-	assert.ErrorIs(t, err, ErrReadOnly)
-}
-
-func TestGetReturnsStateOfItsLimits(t *testing.T) {
-	cfg := config.DefaultRecommendationsConfig()
-	cfg.SettingsFile = filepath.Join(t.TempDir(), "recommendations.json")
-	limits := limitsOf(cfg)
-	limits.VacuumBloatPercent = 55
-	started, release := make(chan struct{}, 1), make(chan struct{})
-	service := newService(cfg, zap.NewNop().Sugar(), func(_ context.Context, got config.RecommendationsConfig) (*gp.RecommendationSnapshot, error) {
-		started <- struct{}{}
-		<-release
-		return &gp.RecommendationSnapshot{Thresholds: got}, nil
-	})
-	results := make(chan Result, 1)
-	go func() {
-		result, _ := service.Get(context.Background(), false)
-		results <- result
-	}()
-	<-started
-	_, _, err := service.SetLimits(&limits, 0, "alice")
-	require.NoError(t, err)
-	close(release)
-	result := <-results
-	assert.EqualValues(t, 30, result.Snapshot.Thresholds.VacuumBloatPercent)
-	assert.Zero(t, result.Limits.Version, "a form filled from this result must not overwrite the change")
+	cfg.StateFile = filepath.Join(t.TempDir(), "recommendations.json")
+	require.NoError(t, os.WriteFile(cfg.StateFile, []byte(`{"format":1,"limits":{"version":1,"limits":{"vacuumBloatPercent":-5}}}`), 0o600))
+	_, err = NewService(cfg, nil, zap.NewNop().Sugar())
+	assert.ErrorIs(t, err, ErrInvalidLimits)
 }

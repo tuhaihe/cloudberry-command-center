@@ -138,6 +138,9 @@ var policies = map[string]Policy{
 	"/api/workload/groups/io":           readAll,
 	"/api/workload/assignment":          readAll,
 	"/api/workload/assignment/check":    readAll,
+	"/api/tables/activity":              readAll,
+	"/api/tables/growth":                readAll,
+	"/api/tables/history":               readAll,
 	"/api/workload/queues":              readAll,
 	"/api/workload/rules":               readAll,
 
@@ -151,6 +154,7 @@ var policies = map[string]Policy{
 	"/api/action/terminate-session":  operate,
 	"/api/action/terminate-sessions": operate,
 	"/api/alerts/ack":                operate,
+	"/api/recommendations/run":       operate,
 
 	"/api/alerts/rules/delete":      administer,
 	"/api/alerts/rules/mute":        administer,
@@ -160,6 +164,7 @@ var policies = map[string]Policy{
 	"/api/recommendations/limits":   administer,
 	"/api/probes/save":              {Method: http.MethodPost, MinRole: RoleAdmin},
 	"/api/probes/delete":            {Method: http.MethodPost, MinRole: RoleAdmin},
+	"/api/recommendations/schedule": {Method: http.MethodPost, MinRole: RoleAdmin},
 	"/api/audit-log":                readAdmin,
 
 	// The file says who may connect from where.

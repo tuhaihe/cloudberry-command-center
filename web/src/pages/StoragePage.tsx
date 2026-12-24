@@ -16,16 +16,23 @@
  * permissions and limitations under the License.
  */
 
-import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Statistic, Table, Tabs, Typography } from "antd";
+import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Statistic, Table, Tabs, Tooltip, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import { getStorage, type StorageSkew, type StorageTable, type StorageWorkfileQuery } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
-import { tableBrowserPath } from "../tableLinks";
+import TableActivityPanel from "../components/TableActivityPanel";
+import TableGrowthPanel from "../components/TableGrowthPanel";
+import TableName from "../components/TableName";
+import { useUrlParams } from "../hooks/useUrlParams";
+import { forecastText, formatGrowth, urgentForecasts } from "../tableInsights";
 import { formatBytes } from "../format";
 
 const { Title, Text } = Typography;
+
+/** A disk that may be full within this time is worth a warning. */
+const FORECAST_WARNING_DAYS = 60;
 
 function formatCollectedAt(value?: string): string {
   if (!value) return "";
@@ -39,6 +46,7 @@ function tableTotal(table: StorageTable): number {
 
 export default function StoragePage() {
   const navigate = useNavigate();
+  const [params, change] = useUrlParams();
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getStorage({ signal }), []);
 
   const databases = data?.databases ?? [];
@@ -48,6 +56,10 @@ export default function StoragePage() {
   const workfileSegments = data?.workfileSegments ?? [];
   const workfileQueries = data?.workfileQueries ?? [];
   const hostDisks = data?.hostDisks ?? [];
+  const forecasts = data?.forecasts ?? [];
+  const urgent = urgentForecasts(forecasts, FORECAST_WARNING_DAYS);
+  const scanned = data?.scannedAt ? `As of the last maintenance scan, ${formatCollectedAt(data.scannedAt)}.` : "";
+  const noScan = data && !data.scannedAt ? "No scan result yet. The first maintenance scan starts with Command Center." : "No data";
 
   const totalDatabaseBytes = databases.reduce((sum, database) => sum + database.sizeBytes, 0);
   const largestTable = tables[0];
@@ -58,6 +70,7 @@ export default function StoragePage() {
     host.filesystems.map((filesystem) => ({
       hostname: host.hostname,
       ...filesystem,
+      forecast: forecasts.find((item) => item.hostname === host.hostname && item.mountPoint === filesystem.mountPoint),
     })),
   );
 
@@ -100,35 +113,15 @@ export default function StoragePage() {
 
   const tableColumns = [
     { title: "Database", dataIndex: "database", key: "database" },
-    { title: "Schema", dataIndex: "schema", key: "schema" },
     {
       title: "Table",
-      dataIndex: "table",
       key: "table",
-      render: (value: string, row: StorageTable) => (
-        <Link to={tableBrowserPath(row.database, row.schema, row.table)}>
-          <span className="mono">{value}</span>
-        </Link>
-      ),
+      render: (_: unknown, row: StorageTable) => <TableName {...row} />,
     },
     {
       title: "Data",
-      dataIndex: "dataBytes",
-      key: "dataBytes",
-      align: "right" as const,
-      render: (value: number) => formatBytes(value),
-    },
-    {
-      title: "TOAST",
-      dataIndex: "toastBytes",
-      key: "toastBytes",
-      align: "right" as const,
-      render: (value: number) => formatBytes(value),
-    },
-    {
-      title: "Additional",
-      dataIndex: "additionalBytes",
-      key: "additionalBytes",
+      dataIndex: "tableBytes",
+      key: "tableBytes",
       align: "right" as const,
       render: (value: number) => formatBytes(value),
     },
@@ -149,16 +142,10 @@ export default function StoragePage() {
 
   const skewColumns = [
     { title: "Database", dataIndex: "database", key: "database" },
-    { title: "Schema", dataIndex: "schema", key: "schema" },
     {
       title: "Table",
-      dataIndex: "table",
       key: "table",
-      render: (value: string, row: StorageSkew) => (
-        <Link to={tableBrowserPath(row.database, row.schema, row.table)}>
-          <span className="mono">{value}</span>
-        </Link>
-      ),
+      render: (_: unknown, row: StorageSkew) => <TableName {...row} />,
     },
     {
       title: "Skew coefficient",
@@ -238,6 +225,45 @@ export default function StoragePage() {
       key: "mountPoint",
       render: (value: string) => <code>{value}</code>,
     },
+    {
+      title: "Usage",
+      dataIndex: "usedPercent",
+      key: "usedPercent",
+      width: 150,
+      render: (value: number) => (
+        <Progress
+          percent={Math.round(value)}
+          size="small"
+          status={value >= 90 ? "exception" : value >= 75 ? "active" : "normal"}
+        />
+      ),
+    },
+    {
+      title: "Growth",
+      key: "growth",
+      align: "right" as const,
+      render: (_: unknown, row: (typeof flatHostDisks)[number]) =>
+        row.forecast && row.forecast.status !== "too_short" ? formatGrowth(row.forecast.bytesPerDay) : "—",
+    },
+    {
+      title: (
+        <Tooltip title="Compares the usual growth of the last 7, 30 and 90 days and the average of the whole history. The range shows how far they disagree. It is an estimate: a large load or a cleanup changes it.">
+          Full (estimate)
+        </Tooltip>
+      ),
+      key: "forecast",
+      width: 200,
+      render: (_: unknown, row: (typeof flatHostDisks)[number]) => (
+        <>
+          {forecastText(row.forecast)}
+          {row.forecast?.status === "filling" && (
+            <div>
+              <Text type="secondary">from {row.forecast.days} days of history</Text>
+            </div>
+          )}
+        </>
+      ),
+    },
     { title: "Device", dataIndex: "device", key: "device", ellipsis: true },
     { title: "FS type", dataIndex: "fsType", key: "fsType" },
     {
@@ -260,19 +286,6 @@ export default function StoragePage() {
       key: "availableBytes",
       align: "right" as const,
       render: (value: number) => formatBytes(value),
-    },
-    {
-      title: "Usage",
-      dataIndex: "usedPercent",
-      key: "usedPercent",
-      width: 180,
-      render: (value: number) => (
-        <Progress
-          percent={Math.round(value)}
-          size="small"
-          status={value >= 90 ? "exception" : value >= 75 ? "active" : "normal"}
-        />
-      ),
     },
   ];
 
@@ -298,6 +311,38 @@ export default function StoragePage() {
           style={{ marginBottom: 16 }}
           message="Host filesystem data is partially unavailable"
           description={data.hostDisksError}
+        />
+      )}
+
+      {data && data.databaseErrors.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Some databases could not be scanned. Their table sizes are older or missing."
+          description={data.databaseErrors.map((item) => (
+            <div key={item.database}>
+              {item.database}: {item.error}
+            </div>
+          ))}
+        />
+      )}
+      {urgent.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={urgent.length === 1 ? "A disk may be full soon" : `${urgent.length} disks may be full soon`}
+          description={urgent.slice(0, 5).map((item) => (
+            <div key={`${item.hostname}-${item.mountPoint}`}>
+              {item.hostname} {item.mountPoint}: {forecastText(item)}, {formatGrowth(item.bytesPerDay)}
+            </div>
+          ))}
+          action={
+            <Button size="small" onClick={() => change({ tab: "growth" })}>
+              What grows
+            </Button>
+          }
         />
       )}
 
@@ -341,7 +386,11 @@ export default function StoragePage() {
       </Row>
 
       <Tabs
-        defaultActiveKey="databases"
+        activeKey={params.get("tab") ?? "databases"}
+        onChange={(tab) =>
+          change({ tab, database: "", search: "", days: "", use: "", sort: "", order: "", page: "", pageSize: "" })
+        }
+        destroyInactiveTabPane
         items={[
           {
             key: "databases",
@@ -358,14 +407,15 @@ export default function StoragePage() {
                     pagination={false}
                   />
                 </Card>
-                <Card title="Schema sizes (tables + indexes)">
+                <Card title="Schema sizes (tables + indexes)" extra={<Text type="secondary">{scanned}</Text>}>
                   <Table
                     size="small"
                     loading={loading}
                     dataSource={schemas}
                     columns={schemaColumns}
                     rowKey={(row) => `${row.database}-${row.schema}`}
-                    pagination={false}
+                    pagination={{ pageSize: 20, showSizeChanger: true, hideOnSinglePage: true }}
+                    locale={{ emptyText: <Empty description={noScan} /> }}
                     scroll={{ x: 700 }}
                   />
                 </Card>
@@ -376,7 +426,7 @@ export default function StoragePage() {
             key: "tables",
             label: "Largest Tables",
             children: (
-              <Card title="Largest tables (top 50 across databases)">
+              <Card title="Largest tables (top 50 across databases)" extra={<Text type="secondary">{scanned}</Text>}>
                 <Table
                   size="small"
                   loading={loading}
@@ -384,11 +434,14 @@ export default function StoragePage() {
                   columns={tableColumns}
                   rowKey={(row) => `${row.database}-${row.oid}`}
                   pagination={{ pageSize: 20, showSizeChanger: true }}
-                  scroll={{ x: 1100 }}
+                  scroll={{ x: 900 }}
+                  locale={{ emptyText: <Empty description={noScan} /> }}
                 />
               </Card>
             ),
           },
+          { key: "cold", label: "Cold Tables", children: <TableActivityPanel /> },
+          { key: "growth", label: "Growth", children: <TableGrowthPanel /> },
           {
             key: "skew",
             label: "Data Skew",
@@ -398,7 +451,13 @@ export default function StoragePage() {
                   type="info"
                   showIcon
                   style={{ marginBottom: 16 }}
-                  message="Skew coefficient from gp_toolkit.gp_skew_coefficients. Expand a row to see rows and size per segment."
+                  message={
+                    data?.skewMaxTables === 0
+                      ? "The check is turned off: recommendations.skew_max_tables is 0 in the configuration file."
+                      : data?.skewCheckedAt
+                        ? `Rows were counted per segment in the ${data.skewMaxTables} largest tables of each database on ${formatCollectedAt(data.skewCheckedAt)}. Expand a row to see rows and size per segment.`
+                        : "Skew is not checked yet. The check reads whole tables, so it runs only in the scheduled maintenance scan or with Run now in Recommendations."
+                  }
                 />
                 <Table
                   size="small"
@@ -406,8 +465,9 @@ export default function StoragePage() {
                   dataSource={skew}
                   columns={skewColumns}
                   rowKey={(row) => `${row.database}-${row.oid}`}
-                  pagination={false}
+                  pagination={{ pageSize: 20, showSizeChanger: true, hideOnSinglePage: true }}
                   scroll={{ x: 800 }}
+                  locale={{ emptyText: <Empty description={data?.skewCheckedAt ? "No skew was found" : "Not checked yet"} /> }}
                   expandable={{
                     expandedRowRender: (row: StorageSkew) => (
                       <Table
@@ -475,6 +535,9 @@ export default function StoragePage() {
             label: "Host Disks",
             children: (
               <Card title="Disk usage per host and mount point">
+                {data?.forecastsError && (
+                  <Alert type="info" showIcon style={{ marginBottom: 16 }} message={data.forecastsError} />
+                )}
                 {flatHostDisks.length === 0 ? (
                   <Empty description="No host filesystem data reported yet" />
                 ) : (
@@ -485,7 +548,7 @@ export default function StoragePage() {
                     columns={hostDiskColumns}
                     rowKey={(row) => `${row.hostname}-${row.mountPoint}`}
                     pagination={false}
-                    scroll={{ x: 1200 }}
+                    scroll={{ x: 1400 }}
                   />
                 )}
               </Card>

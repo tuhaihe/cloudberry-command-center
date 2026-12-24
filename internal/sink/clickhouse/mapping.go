@@ -667,6 +667,7 @@ func StatementsMapping() *tableMapping {
 		col("plan_text", kindString, true, keys("queryInfo", "query_info"), keys("planText", "plan_text")),
 		col("plan_json", kindString, true, keys("queryInfo", "query_info"), keys("planJson", "plan_json")),
 		col("analyze_json", kindString, true, keys("queryInfo", "query_info"), keys("analyzeJson", "analyze_json")),
+		col("analyze_text", kindString, true, keys("queryInfo", "query_info"), keys("analyzeText", "analyze_text")),
 		col("template_query_text", kindString, true, keys("queryInfo", "query_info"), keys("templateQueryText", "template_query_text")),
 		col("template_plan_text", kindString, true, keys("queryInfo", "query_info"), keys("templatePlanText", "template_plan_text")),
 		col("user_name", kindString, false, keys("queryInfo", "query_info"), keys("userName")),

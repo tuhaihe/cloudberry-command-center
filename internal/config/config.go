@@ -96,31 +96,68 @@ type WriterTarget struct {
 }
 
 // RecommendationsConfig controls when a table becomes a maintenance
-// recommendation and how long a generated recommendation snapshot is cached.
+// recommendation and when the maintenance scan looks for them.
 type RecommendationsConfig struct {
-	CacheTTL                  time.Duration `config:"cache_ttl" yaml:"cache_ttl" json:"cacheTtl"`
-	VacuumMinDeadTuples       int64         `config:"vacuum_min_dead_tuples" yaml:"vacuum_min_dead_tuples" json:"vacuumMinDeadTuples"`
-	VacuumDeadTuplePercent    float64       `config:"vacuum_dead_tuple_percent" yaml:"vacuum_dead_tuple_percent" json:"vacuumDeadTuplePercent"`
-	VacuumBloatPercent        float64       `config:"vacuum_bloat_percent" yaml:"vacuum_bloat_percent" json:"vacuumBloatPercent"`
-	VacuumAOInvisiblePercent  float64       `config:"vacuum_ao_invisible_percent" yaml:"vacuum_ao_invisible_percent" json:"vacuumAoInvisiblePercent"`
-	AnalyzeMinModifiedRows    int64         `config:"analyze_min_modified_rows" yaml:"analyze_min_modified_rows" json:"analyzeMinModifiedRows"`
-	AnalyzeModifiedPercent    float64       `config:"analyze_modified_percent" yaml:"analyze_modified_percent" json:"analyzeModifiedPercent"`
-	AnalyzeNeverMinTableBytes int64         `config:"analyze_never_min_table_bytes" yaml:"analyze_never_min_table_bytes" json:"analyzeNeverMinTableBytes"`
-	SkewMinCoefficient        float64       `config:"skew_min_coefficient" yaml:"skew_min_coefficient" json:"skewMinCoefficient"`
-	SkewMinRows               int64         `config:"skew_min_rows" yaml:"skew_min_rows" json:"skewMinRows"`
+	// The scan runs once a day between ScanStart and ScanEnd (HH:MM, local time
+	// of the coordinator host). A schedule saved in the UI has priority.
+	ScanEnabled bool   `config:"scan_enabled" yaml:"scan_enabled" json:"-"`
+	ScanStart   string `config:"scan_start" yaml:"scan_start" json:"-"`
+	ScanEnd     string `config:"scan_end" yaml:"scan_end" json:"-"`
+	// StateFile keeps the last result, the start of the activity observation
+	// and the schedule and limits set in the UI. Without it results are lost in
+	// a restart, and nothing can be changed in the UI.
+	StateFile string `config:"state_file" yaml:"state_file" json:"-"`
+
+	VacuumMinDeadTuples       int64   `config:"vacuum_min_dead_tuples" yaml:"vacuum_min_dead_tuples" json:"vacuumMinDeadTuples"`
+	VacuumDeadTuplePercent    float64 `config:"vacuum_dead_tuple_percent" yaml:"vacuum_dead_tuple_percent" json:"vacuumDeadTuplePercent"`
+	VacuumBloatPercent        float64 `config:"vacuum_bloat_percent" yaml:"vacuum_bloat_percent" json:"vacuumBloatPercent"`
+	VacuumAOInvisiblePercent  float64 `config:"vacuum_ao_invisible_percent" yaml:"vacuum_ao_invisible_percent" json:"vacuumAoInvisiblePercent"`
+	AnalyzeMinModifiedRows    int64   `config:"analyze_min_modified_rows" yaml:"analyze_min_modified_rows" json:"analyzeMinModifiedRows"`
+	AnalyzeModifiedPercent    float64 `config:"analyze_modified_percent" yaml:"analyze_modified_percent" json:"analyzeModifiedPercent"`
+	AnalyzeNeverMinTableBytes int64   `config:"analyze_never_min_table_bytes" yaml:"analyze_never_min_table_bytes" json:"analyzeNeverMinTableBytes"`
+	SkewMinCoefficient        float64 `config:"skew_min_coefficient" yaml:"skew_min_coefficient" json:"skewMinCoefficient"`
+	SkewMinRows               int64   `config:"skew_min_rows" yaml:"skew_min_rows" json:"skewMinRows"`
 	// SkewMaxTables and AOHiddenMaxTables bound the costly checks to the
 	// largest tables of each database (0 turns the check off). Skew counts
 	// rows per segment, so it reads whole tables.
 	SkewMaxTables     int `config:"skew_max_tables" yaml:"skew_max_tables" json:"skewMaxTables"`
 	AOHiddenMaxTables int `config:"ao_hidden_max_tables" yaml:"ao_hidden_max_tables" json:"aoHiddenMaxTables"`
-	// SettingsFile stores the limits that an admin changed in the UI. When it
-	// is empty they can only be changed here.
-	SettingsFile string `config:"settings_file" yaml:"settings_file" json:"-"`
+	// IndexBloatPercent is how much larger than a new index an index of at
+	// least IndexMinBytes may be.
+	IndexBloatPercent float64 `config:"index_bloat_percent" yaml:"index_bloat_percent" json:"indexBloatPercent"`
+	IndexMinBytes     int64   `config:"index_min_bytes" yaml:"index_min_bytes" json:"indexMinBytes"`
+	// FreezeMinAge is the transaction age of a table that needs VACUUM FREEZE.
+	FreezeMinAge int64 `config:"freeze_min_age" yaml:"freeze_min_age" json:"freezeMinAge"`
+}
+
+// ParseScanWindow reads the start and end of the scan window as the time since
+// midnight. The window may cross midnight.
+func ParseScanWindow(start, end string) (from, to time.Duration, err error) {
+	if from, err = parseTimeOfDay(start); err != nil {
+		return 0, 0, fmt.Errorf("scan start: %w", err)
+	}
+	if to, err = parseTimeOfDay(end); err != nil {
+		return 0, 0, fmt.Errorf("scan end: %w", err)
+	}
+	if from == to {
+		return 0, 0, fmt.Errorf("scan start and scan end must differ")
+	}
+	return from, to, nil
+}
+
+func parseTimeOfDay(value string) (time.Duration, error) {
+	at, err := time.Parse("15:04", value)
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a time in the form HH:MM", value)
+	}
+	return time.Duration(at.Hour())*time.Hour + time.Duration(at.Minute())*time.Minute, nil
 }
 
 func DefaultRecommendationsConfig() RecommendationsConfig {
 	return RecommendationsConfig{
-		CacheTTL:                  5 * time.Minute,
+		ScanEnabled:               true,
+		ScanStart:                 "01:00",
+		ScanEnd:                   "05:00",
 		VacuumMinDeadTuples:       1000,
 		VacuumDeadTuplePercent:    20,
 		VacuumBloatPercent:        30,
@@ -132,6 +169,9 @@ func DefaultRecommendationsConfig() RecommendationsConfig {
 		SkewMinRows:               1000,
 		SkewMaxTables:             50,
 		AOHiddenMaxTables:         50,
+		IndexBloatPercent:         100,
+		IndexMinBytes:             10 * 1024 * 1024,
+		FreezeMinAge:              200_000_000,
 	}
 }
 
@@ -526,8 +566,8 @@ func (cfg *Config) Validate() error {
 			return err
 		}
 	}
-	if cfg.Recommendations.CacheTTL <= 0 {
-		return fmt.Errorf("recommendations.cache_ttl must be > 0")
+	if _, _, err := ParseScanWindow(cfg.Recommendations.ScanStart, cfg.Recommendations.ScanEnd); err != nil {
+		return fmt.Errorf("recommendations: %w", err)
 	}
 	if cfg.Recommendations.VacuumMinDeadTuples < 0 ||
 		cfg.Recommendations.VacuumDeadTuplePercent < 0 ||
@@ -539,7 +579,10 @@ func (cfg *Config) Validate() error {
 		cfg.Recommendations.SkewMinCoefficient < 0 ||
 		cfg.Recommendations.SkewMinRows < 0 ||
 		cfg.Recommendations.SkewMaxTables < 0 ||
-		cfg.Recommendations.AOHiddenMaxTables < 0 {
+		cfg.Recommendations.AOHiddenMaxTables < 0 ||
+		cfg.Recommendations.IndexBloatPercent < 0 ||
+		cfg.Recommendations.IndexMinBytes < 0 ||
+		cfg.Recommendations.FreezeMinAge < 0 {
 		return fmt.Errorf("recommendations thresholds must be >= 0")
 	}
 	return nil

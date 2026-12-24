@@ -82,6 +82,8 @@ type AgentApp struct {
 	sqlEditorService     *sqleditor.Service
 	workloadRuleService  *workload.RuleService
 	backgroundStorage    *coordinator.BackgroundStorage
+	metricsHistory       *metricshistory.Service
+	maintenanceScan      *recommendations.Service
 	filelock             *flock.Flock
 }
 
@@ -372,6 +374,18 @@ func NewApp(
 		workloadRuleService: workload.NewRuleService(config.WorkloadRules, baseApp.L()),
 		backgroundStorage:   backgroundStorage,
 		probeService:        probes.NewService(config.Probes, config.CoordinatorConnection, baseApp.L()),
+		metricsHistory:      metricshistory.NewService(config),
+	}
+	// Only the UI shows the results of the scan.
+	if config.Role == "coordinator" && config.UIPort > 0 {
+		// A nil *Service in the interface would not be nil.
+		var history recommendations.History
+		if agentApp.metricsHistory != nil {
+			history = agentApp.metricsHistory
+		}
+		if agentApp.maintenanceScan, err = recommendations.NewService(config.Recommendations, history, baseApp.L()); err != nil {
+			return nil, err
+		}
 	}
 	if config.Role == "coordinator" && config.Alerts.Enabled {
 		if err = agentApp.alertService.ConfigureNotifications(config.ClusterID, os.LookupEnv); err != nil {
@@ -477,9 +491,9 @@ func (app *AgentApp) RunCSVHandler() error {
 func (app *AgentApp) RunUIHandler() error {
 	uiServer := httpui.NewServer(app.L(), app.getCoordinatorServer, app.actionServer, app.Config.ClusterID)
 	uiServer.SetHistoryService(queryhistory.NewService(app.Config))
-	uiServer.SetMetricsHistory(metricshistory.NewService(app.Config))
+	uiServer.SetMetricsHistory(app.metricsHistory)
 	uiServer.SetProbes(app.probeService)
-	uiServer.SetRecommendationsService(recommendations.NewService(app.Config.Recommendations, app.L()))
+	uiServer.SetRecommendationsService(app.maintenanceScan)
 	uiServer.ConfigureAuth(app.Config.Auth, app.Config.CoordinatorConnection)
 	uiServer.SetAuditLogger(app.auditLog())
 	uiServer.SetAuthManager(app.authManager)
@@ -777,6 +791,9 @@ func Run(ctx context.Context, configFile string) error {
 		agentApp.RunWorkloadRules(ctxC)
 		backgroundStorage.ProbeResults = agentApp.probeService.Results()
 		agentApp.RunProbes(ctxC)
+		if agentApp.maintenanceScan != nil {
+			go agentApp.maintenanceScan.Run(ctxC)
+		}
 		if err = coordinator.InitBG(ctxC, logger, coordinatorSentinel, cfg, backgroundStorage); err != nil {
 			agentApp.awaitOutageNotice(ctxC, agentApp.probeCoordinator)
 			logger.Fatal(err.Error())

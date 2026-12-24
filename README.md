@@ -730,20 +730,6 @@ alert because its rule was changed, disabled or deleted; `alert.closeReason` say
 Alerts of rules made in the UI also have `alert.ruleName`. A reminder is a `fired` event
 with `"repeat": true` and a new `eventId`. Resolved events have `resolvedAt`.
 
-### Recommendations
-
-An admin can change the main limits (dead rows, bloat, changed rows, skew coefficient)
-on **Advisor → Recommendations → Edit limits** when a file to store them is configured.
-They then replace the values of the config file until the admin goes back to those.
-
-```yaml
-recommendations:
-  settings_file: /var/lib/cloudberry-command-center/recommendations.json
-```
-
-The settings that bound the cost of a scan (`skew_max_tables`, `ao_hidden_max_tables`,
-`cache_ttl`) can only be changed in the config file.
-
 ### Probe queries
 
 Command Center regularly runs small queries to see whether the database answers and how
@@ -894,6 +880,102 @@ workload:
   the database can find. Otherwise the database refuses the change.
 - `cpuset` is read-only. The CPU limit of a group with a `cpuset` cannot
   be set, because that would remove the `cpuset`.
+
+### Maintenance scan and table insights
+
+Once a day Command Center scans every database: sizes and use of the tables, and the checks
+behind **Advisor → Recommendations** and **Data → Storage**. The pages show the last result, so
+opening them costs nothing. The scan works on one database at a time and stops at the end of its
+time window; the next one starts with the databases that were left out.
+
+```yaml
+recommendations:
+  # Keeps the last result, the start of the activity observation and a schedule
+  # and limits changed in the UI. Without it they are lost at a restart, and the
+  # schedule and limits can only be changed here.
+  state_file: /var/lib/cloudberry-command-center/recommendations.json
+  scan_enabled: true
+  scan_start: "01:00"   # local time of the coordinator host; may cross midnight
+  scan_end: "05:00"
+  # Limits. 0 turns a check off.
+  vacuum_min_dead_tuples: 1000
+  vacuum_dead_tuple_percent: 20
+  vacuum_bloat_percent: 30
+  vacuum_ao_invisible_percent: 10
+  analyze_min_modified_rows: 1000
+  analyze_modified_percent: 20
+  analyze_never_min_table_bytes: 1048576
+  index_bloat_percent: 100      # at least twice as large as a new index
+  index_min_bytes: 10485760
+  freeze_min_age: 200000000     # transactions
+  skew_min_coefficient: 50
+  skew_min_rows: 1000
+  # Skew counts all rows, and hidden rows need a query per table, so both
+  # checks cover only the largest tables of each database.
+  skew_max_tables: 50
+  ao_hidden_max_tables: 50
+```
+
+An operator can start a scan with **Run now**, and an admin can change the schedule
+and the main limits (**Edit limits**), which the next scan uses. The settings that bound the cost of a
+scan (`skew_max_tables`, `ao_hidden_max_tables`) can only be changed in the config file. When there is
+no result yet, Command Center makes a quick scan without the checks for skew and hidden rows, which can take long.
+`cache_ttl` of earlier versions has no effect any more.
+
+- The scan lists the 1,000 largest tables of each database one by one, and the rest as a sum per
+  schema. A partitioned table counts as one table.
+- Tables with an exclusive lock are left out and keep their last known size.
+- Every statement in a recommendation comes with its lock and cost. Command Center never runs it.
+- The check of row estimates compares the plans of finished queries with the rows they read. It
+  needs ClickHouse and `gp_stats_collector`, which sends such plans only for queries longer than
+  `gpsc.min_analyze_time`.
+
+#### Cold tables
+
+**Storage → Cold Tables** lists tables that nobody read for a number of days. A table counts as not
+read only when it was observed for that long; until then it is shown as "Too early to say".
+
+The exact answer comes from the extension `gp_relaccess_stats`, which is part of Cloudberry after
+2.2. It records the time and the user of the last read and write of each table. Command Center uses
+it in each database where it is active, but never installs it:
+
+```sh
+gpconfig -s shared_preload_libraries
+gpconfig -c shared_preload_libraries -v '<current value>,gp_relaccess_stats'
+gpstop -ar
+```
+
+```sql
+-- in each database, as a superuser; works for new sessions
+CREATE EXTENSION gp_relaccess_stats;
+ALTER DATABASE "sales" SET gp_relaccess_stats.enabled = on;
+```
+
+What to know about its data:
+
+- New records stay in the memory of the coordinator until they are saved. The scan saves them once
+  a day. A crash or a failover loses the records since then, so the observation starts again.
+- It has room for `gp_relaccess_stats.max_tables` tables (65,536). When it is full, new tables are
+  not recorded, and the observation starts again too.
+- A backup with `COPY` counts as a read. Reads by functions on the segments are not recorded.
+- The use of a partitioned table is that of the table and all its partitions.
+
+Without the extension Command Center compares the statistics counters of the segments between two
+scans. This shows only that a table was used in between, not when or by whom, and it also counts
+backups. Sessions with `track_counts = off` are not seen.
+
+When `gp_relsizes_stats` is installed and has data of today or yesterday, the lists also show when
+the files of a table changed. Command Center measures sizes itself, because that extension has no
+index sizes and keeps no history.
+
+#### Growth and disk forecast
+
+With ClickHouse each scan saves the size of the 1,000 largest tables of each database and one sum
+for the rest of each schema (schema version 4). **Storage → Growth** shows the growth of databases
+and tables. **Storage → Host Disks** estimates when a disk is full, from up to 90 days of file
+system history: it compares the usual growth of the last 7, 30 and 90 days and the average of the
+whole period, and shows how far they disagree. There is no estimate with less than 7 days of
+history, and none for more than a year. Without ClickHouse only the current sizes are shown.
 
 ### Workload rules
 
@@ -1051,10 +1133,11 @@ The binary exposes schema-management subcommands (they exit after running, and a
 
 Exit codes: `0` on success, `2` on failure. The `--migrate-only`/`--verify-schema` commands always render the standalone (non-clustered) DDL; the clustered variant is bootstrapped out of band.
 
-The current schema version is **3**. Version 2 added the `plan_json` / `analyze_json` columns to
+The current schema version is **4**. Version 2 added the `plan_json` / `analyze_json` columns to
 `statements_part` and `segments_part` (empty string when the extension sends no payload,
 `NULL` only for rows written before the upgrade). Version 3 adds the metric history of hosts,
 the cluster, file systems and resource groups, which the trend charts use for ranges over 30 minutes.
+Version 4 adds the table sizes over time and the `analyze_text` column in `statements_part`.
 Without ClickHouse the charts show the last 30 minutes, kept in memory.
 
 Upgrade the agents on the segment hosts too: older agents do not send the CPU, network, disk and
@@ -1074,7 +1157,7 @@ tables keep. The default is `0`: leave the TTL the tables already have. New tabl
 60 days for sessions and 180 days for statements and segments.
 
 The metric history has its own options: `metrics_retention_days` (default 30) for hosts, cluster,
-resource groups and probe results, and `filesystem_retention_days` (default 400). `0` leaves the TTL unchanged.
+resource groups and probe results, and `filesystem_retention_days` (default 400) for file systems and table sizes. `0` leaves the TTL unchanged.
 Use these options instead of changing the TTL by hand, because `--migrate-only` sets it back.
 
 A value above 0 makes `--migrate-only` run `ALTER TABLE ... MODIFY TTL` on tables with a

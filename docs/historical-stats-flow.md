@@ -133,6 +133,7 @@ the table is not used.
 | 2 | `0002_plan_json` | `plan_json` and `analyze_json` columns in `statements_part` and `segments_part`. |
 | 3 | `0003_metrics` | Metric history: `host_metrics_part`, `cluster_metrics_part`, `host_filesystem_part`, `resgroup_metrics_part` (plus the `Distributed` wrappers in the replicated variant). |
 | 6 | `0006_probes` | Results of the probe queries: `probe_results_part` (plus the `Distributed` wrapper in the replicated variant). |
+| 4 | `0004_table_sizes` | `table_sizes_part` with the table sizes of each maintenance scan (plus the `Distributed` wrapper in the replicated variant), and the `analyze_text` column in `statements_part`. |
 
 Schema v2 adds `plan_json` and `analyze_json` (`Nullable(String) CODEC(ZSTD(3))`) right
 after `plan_text`. They carry the `EXPLAIN (FORMAT JSON)` and `EXPLAIN (ANALYZE, FORMAT JSON)`
@@ -171,6 +172,18 @@ refresh periods, and for agents that do not send the counter.
 
 The samples go through their own bounded queue. When ClickHouse is slow or down, samples are
 dropped and counted in `writer_dropped_messages_total{stream="metrics"}`; live collection does not wait.
+
+#### Table sizes (schema v4)
+
+`table_sizes_part` has one row per scan for each of the 1,000 largest tables of a database, and one
+row with an empty `table_name` for the rest of each schema, with their number in `tables`. A
+partitioned table is one row. The default TTL is 400 days and follows
+`clickhouse.filesystem_retention_days`.
+
+`analyze_text` has the text of `EXPLAIN ANALYZE` when the extension sends it. The maintenance scan
+compares the estimated with the real rows in it.
+
+#### Retention and replicated schemas
 
 The TTLs follow `clickhouse.metrics_retention_days` and `clickhouse.filesystem_retention_days`, see
 "Retention" in the README. `--migrate-only` covers the standalone schema only. For a replicated

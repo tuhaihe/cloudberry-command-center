@@ -33,6 +33,7 @@ export * from "./hba";
 export * from "./hosts";
 export * from "./cluster";
 export * from "./storage";
+export * from "./tables";
 export * from "./catalog";
 export * from "./advisor";
 export * from "./operations";

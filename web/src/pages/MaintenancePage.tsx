@@ -18,6 +18,7 @@
 
 import { Alert, Button, Card, Progress, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
+import { Link } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import {
@@ -61,7 +62,7 @@ function SummaryItem({ label, value, color }: { label: string; value: string | n
 }
 
 export default function MaintenancePage() {
-  const vacuum = useApi((signal) => getClusterVacuum(false, { signal }), []);
+  const vacuum = useApi((signal) => getClusterVacuum({ signal }), []);
   useLiveRefresh(() => vacuum.refresh());
 
   const data = vacuum.data;
@@ -182,7 +183,7 @@ export default function MaintenancePage() {
       dataIndex: "suggestion",
       key: "suggestion",
       width: 240,
-      render: (suggestion: string) => <code>{suggestion}</code>,
+      render: (suggestion: string) => <code style={{ whiteSpace: "pre-wrap" }}>{suggestion}</code>,
     },
   ];
 
@@ -192,7 +193,7 @@ export default function MaintenancePage() {
       <Alert
         type="info"
         showIcon
-        message="Vacuum backlog is from the latest maintenance snapshot"
+        message="The VACUUM backlog is from the last maintenance scan"
         description="This page is read-only. VACUUM/ANALYZE actions are not included yet; a backlog item is not an automatic command."
         style={{ marginBottom: 16 }}
       />
@@ -220,8 +221,8 @@ export default function MaintenancePage() {
             />
           </div>
           <Text type="secondary">
-            Last snapshot: {data ? new Date(data.generatedAt).toLocaleString() : "—"}. Backlog
-            {data ? (data.backlogFromCache ? " is from cache." : " was just scanned.") : ""}
+            Running VACUUMs as of {data ? new Date(data.generatedAt).toLocaleString() : "—"}.{" "}
+            <Link to="/recommendations">Time and result of the scan are in Recommendations →</Link>
           </Text>
           <Button
             icon={<ReloadOutlined />}

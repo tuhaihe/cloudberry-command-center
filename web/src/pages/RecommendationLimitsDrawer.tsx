@@ -32,6 +32,8 @@ const FIELDS: Array<{ name: keyof RecommendationLimits; label: string; unit: str
   { name: "vacuumAoInvisiblePercent", label: "VACUUM: hidden rows of append-optimized tables, at least", unit: "%" },
   { name: "analyzeMinModifiedRows", label: "ANALYZE: changed rows, at least", unit: "rows", whole: true },
   { name: "analyzeModifiedPercent", label: "ANALYZE: share of changed rows, at least", unit: "%" },
+  { name: "indexBloatPercent", label: "Index bloat, at least", unit: "%" },
+  { name: "freezeMinAge", label: "Transaction age, at least", unit: "transactions", whole: true },
   { name: "skewMinCoefficient", label: "Data skew: coefficient, at least", unit: "" },
 ];
 
@@ -49,7 +51,7 @@ export default function RecommendationLimitsDrawer({ thresholds, state, onClose,
     setError(null);
     try {
       await setRecommendationLimits(state.version, limits);
-      message.success("Limits saved. The tables are scanned again.");
+      message.success("Limits saved. The next scan uses them.");
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -78,9 +80,9 @@ export default function RecommendationLimitsDrawer({ thresholds, state, onClose,
             />
           </Form.Item>
         ))}
-        <Alert type="info" style={{ marginBottom: 16 }} message="0 turns a limit off. The limits apply to all users and also to the VACUUM backlog in Maintenance." />
+        <Alert type="info" style={{ marginBottom: 16 }} message="0 turns a limit off. The next scan uses the new limits, for all users and also for the VACUUM backlog in Maintenance." />
         <Space wrap>
-          <Button type="primary" htmlType="submit" loading={saving}>Save and scan again</Button>
+          <Button type="primary" htmlType="submit" loading={saving}>Save</Button>
           {state.changed && <Button disabled={saving} onClick={() => void save(null)}>Use the config file</Button>}
           <Button onClick={onClose}>Cancel</Button>
         </Space>

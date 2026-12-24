@@ -236,12 +236,11 @@ func TestStatementsMapping_Golden(t *testing.T) {
 	assert.Nil(t, row["plan_json"])
 	assert.Nil(t, row["analyze_json"])
 
-	// message + analyzeText are unmapped and land in _rest.
+	// message is unmapped and lands in _rest; analyzeText has a column since v4.
 	rest := restMap(t, row)
 	assert.Equal(t, "hello", rest["message"])
-	qi, ok := rest["queryInfo"].(map[string]any)
-	require.True(t, ok)
-	assert.Contains(t, qi, "analyzeText")
+	assert.NotContains(t, rest["queryInfo"], "analyzeText")
+	assert.Contains(t, row, "analyze_text")
 }
 
 const segmentGolden = `{
@@ -478,7 +477,11 @@ func TestMapping_PlanJSONColumnPosition(t *testing.T) {
 		}
 		assert.Equal(t, idx["plan_text"]+1, idx["plan_json"], tm.Table())
 		assert.Equal(t, idx["plan_json"]+1, idx["analyze_json"], tm.Table())
-		assert.Equal(t, idx["analyze_json"]+1, idx["template_query_text"], tm.Table())
+		next := "template_query_text"
+		if tm.Table() == TableStatements {
+			next = "analyze_text" // 0004
+		}
+		assert.Equal(t, idx["analyze_json"]+1, idx[next], tm.Table())
 	}
 }
 

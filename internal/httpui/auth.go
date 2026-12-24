@@ -533,6 +533,15 @@ func describeActionTarget(action string, body []byte) string {
 		if json.Unmarshal(body, &request) == nil {
 			return "alert=" + request.ID
 		}
+	case "run-maintenance-scan":
+		return "all databases"
+	case "set-scan-schedule":
+		var request scanScheduleRequest
+		if json.Unmarshal(body, &request) == nil {
+			if _, _, err := config.ParseScanWindow(request.Start, request.End); err == nil {
+				return "schedule new=" + describeSchedule(request.Schedule)
+			}
+		}
 	case "test-notification":
 		var request testNotificationRequest
 		if json.Unmarshal(body, &request) == nil {
