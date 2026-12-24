@@ -33,10 +33,6 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/config"
 )
 
-// OwnApplicationNamePrefix marks connections opened by Command Center itself
-// (collector, SQL editor, ...). Workload rules never act on them.
-const OwnApplicationNamePrefix = "cloudberry-command-center"
-
 type RuleSession struct {
 	SessID          int64
 	TmID            int64
@@ -341,7 +337,8 @@ func evaluateRuleSnapshot(snapshot RuleSnapshot, cfg config.WorkloadRulesConfig)
 		}
 		unit := ruleConditionUnit(rule.Condition)
 		for _, session := range snapshot.Sessions {
-			if strings.HasPrefix(session.ApplicationName, OwnApplicationNamePrefix) {
+			// Never act on Command Center itself, including its SQL editor.
+			if strings.HasPrefix(session.ApplicationName, config.OwnApplicationName) {
 				continue
 			}
 			if session.Superuser && !rule.IncludeSuperusers {

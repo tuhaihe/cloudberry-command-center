@@ -156,10 +156,7 @@ func (s *Service) connect(ctx context.Context, database string) (*pgx.Conn, erro
 	defer cancel()
 	conn, err := authn.ConnectCoordinator(connectCtx, s.pg, func(connConfig *pgx.ConnConfig) {
 		connConfig.Database = database
-		if connConfig.RuntimeParams == nil {
-			connConfig.RuntimeParams = make(map[string]string)
-		}
-		connConfig.RuntimeParams["application_name"] = "cloudberry-command-center-sql-editor"
+		connConfig.RuntimeParams["application_name"] = config.OwnApplicationName + "-sql-editor"
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)

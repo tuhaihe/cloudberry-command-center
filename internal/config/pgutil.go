@@ -25,6 +25,11 @@ import (
 	"github.com/jackc/pgx/v4/stdlib"
 )
 
+// OwnApplicationName is the application_name of every database connection that
+// Command Center opens for itself. SQL editor connections run user statements
+// and add a suffix, so an exact match never covers them.
+const OwnApplicationName = "cloudberry-command-center"
+
 func RegisterConfigForConnString(connString string, cfg PGConfig) (string, error) {
 	pgxCfg, err := pgx.ParseConfig(connString)
 	if err != nil {
@@ -163,6 +168,8 @@ func ConnString(addr, dbname, user, password, sslMode, sslRootCert string, state
 	if statementTimeout != 0 {
 		add("statement_timeout", fmt.Sprintf("%d", statementTimeout))
 	}
+
+	add("application_name", OwnApplicationName)
 
 	return strings.Join(connParams, " ")
 }

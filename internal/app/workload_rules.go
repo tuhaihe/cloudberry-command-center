@@ -22,7 +22,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v4"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	pbm "github.com/apache/cloudberry-command-center/api/proto/agent_coordinator"
@@ -96,12 +95,7 @@ func (c *superuserCache) Superusers(ctx context.Context) (map[string]bool, error
 func querySuperusers(ctx context.Context, pg config.PGConfig) (map[string]bool, error) {
 	// Same failover as the other coordinator connections, so rule cycles
 	// keep working after a coordinator switch.
-	conn, err := authn.ConnectCoordinator(ctx, pg, func(connConfig *pgx.ConnConfig) {
-		if connConfig.RuntimeParams == nil {
-			connConfig.RuntimeParams = make(map[string]string)
-		}
-		connConfig.RuntimeParams["application_name"] = workload.OwnApplicationNamePrefix + "-workload-rules"
-	})
+	conn, err := authn.ConnectCoordinator(ctx, pg, nil)
 	if err != nil {
 		return nil, fmt.Errorf("connect to coordinator database: %w", err)
 	}
