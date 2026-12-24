@@ -430,6 +430,9 @@ func (cfg *Config) Validate() error {
 	if err := cfg.Auth.normalizeDefaultRole(); err != nil {
 		return err
 	}
+	if err := cfg.Auth.normalizeOIDC(); err != nil {
+		return err
+	}
 	if cfg.Auth.Enabled {
 		if cfg.Auth.SessionTTL <= 0 {
 			return fmt.Errorf("auth.session_ttl must be > 0, got %v", cfg.Auth.SessionTTL)

@@ -196,3 +196,17 @@ func TestAuthenticateRevokesOnPasswordChange(t *testing.T) {
 	_, err = manager.Verify(token)
 	assert.Error(t, err)
 }
+
+func TestIssueCheckedNeedsAWorkingDatabase(t *testing.T) {
+	accept := func(RoleState) error { return nil }
+	manager := NewManager("secret", time.Hour)
+	_, err := manager.IssueChecked(context.Background(), "alice", accept)
+	assert.ErrorIs(t, err, ErrSessionCheckUnavailable)
+
+	manager.SetRoleValidator(func(context.Context, string) (RoleState, error) {
+		return RoleState{}, errors.New("connection refused")
+	}, time.Hour)
+	_, err = manager.IssueChecked(context.Background(), "alice", accept)
+	assert.ErrorIs(t, err, ErrSessionCheckUnavailable)
+	assert.Zero(t, manager.SessionCount())
+}
