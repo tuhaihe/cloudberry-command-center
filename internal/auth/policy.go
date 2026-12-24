@@ -106,6 +106,7 @@ var policies = map[string]Policy{
 
 	"/api/alerts":                       readAll,
 	"/api/backups":                      readAll,
+	"/api/cluster/failover-history":     readAll,
 	"/api/cluster/health":               readAll,
 	"/api/cluster/info":                 readAll,
 	"/api/cluster/replication":          readAll,

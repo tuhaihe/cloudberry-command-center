@@ -176,6 +176,7 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/cluster/xid-age", s.handleGetClusterXIDAge)
 	handle("/api/cluster/replication", s.handleGetClusterReplication)
 	handle("/api/cluster/vacuum", s.handleGetClusterVacuum)
+	handle("/api/cluster/failover-history", s.handleGetFailoverHistory)
 	handle("/api/configuration", s.handleGetConfiguration)
 	handle("/api/storage", s.handleGetStorage)
 	handle("/api/recommendations", s.handleGetRecommendations)

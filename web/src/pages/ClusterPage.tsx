@@ -16,7 +16,8 @@
  * permissions and limitations under the License.
  */
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Table, Card, Typography, Button, Space, Tag, Tabs } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { useApi } from "../hooks/useApi";
@@ -30,6 +31,7 @@ import {
   type XIDAgeDatabase,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
+import FailoverHistoryTab from "./FailoverHistoryTab";
 
 const { Title, Text } = Typography;
 
@@ -77,10 +79,15 @@ function SummaryItem({
 }
 
 export default function ClusterPage() {
-  const [activeTab, setActiveTab] = useState(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "replication" || tab === "xid" ? tab : "topology";
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab");
+  const activeTab =
+    tab === "replication" || tab === "xid" || tab === "failover" ? tab : "topology";
+  const setActiveTab = (key: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", key);
+    setSearchParams(next, { replace: true });
+  };
   const clusterHealth = useApi((signal) => getClusterHealth({ signal }), []);
   const xidAge = useApi((signal) => getClusterXIDAge({ signal }), []);
   const replication = useApi((signal) => getClusterReplication({ signal }), []);
@@ -497,6 +504,7 @@ export default function ClusterPage() {
   return (
     <div>
       <Title level={3}>Cluster Health</Title>
+      <Link to="/config-advisor">Compare settings across hosts in Config Advisor →</Link>
 
       <Tabs
         activeKey={activeTab}
@@ -504,6 +512,7 @@ export default function ClusterPage() {
         items={[
           { key: "topology", label: "Topology", children: topologyTab },
           { key: "replication", label: "Replication", children: replicationTab },
+          { key: "failover", label: "Failover history", children: <FailoverHistoryTab active={activeTab === "failover"} /> },
           { key: "xid", label: "Transaction ID Age", children: xidTab },
         ]}
       />
