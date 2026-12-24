@@ -136,6 +136,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/cluster/xid-age", s.handleGetClusterXIDAge)
 	mux.HandleFunc("/api/cluster/replication", s.handleGetClusterReplication)
 	mux.HandleFunc("/api/cluster/vacuum", s.handleGetClusterVacuum)
+	mux.HandleFunc("/api/cluster/failover-history", s.handleGetFailoverHistory)
 	mux.HandleFunc("/api/configuration", s.handleGetConfiguration)
 	mux.HandleFunc("/api/storage", s.handleGetStorage)
 	mux.HandleFunc("/api/recommendations", s.handleGetRecommendations)

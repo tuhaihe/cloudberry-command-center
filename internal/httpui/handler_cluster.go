@@ -18,8 +18,11 @@ package httpui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/apache/cloudberry-command-center/internal/gp"
@@ -96,4 +99,62 @@ func (s *Server) handleGetClusterHealth(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writeJSON(w, http.StatusOK, ClusterHealthResponse{Segments: segments})
+}
+
+const maxFailoverPageSize = 200
+
+// handleGetFailoverHistory handles
+// GET /api/cluster/failover-history?from=&to=&page=&page_size=.
+func (s *Server) handleGetFailoverHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	query := r.URL.Query()
+	from, fromErr := timeParam(query, "from")
+	to, toErr := timeParam(query, "to")
+	page, pageErr := positiveIntParam(query, "page", 1)
+	pageSize, sizeErr := positiveIntParam(query, "page_size", 50)
+	if err := errors.Join(fromErr, toErr, pageErr, sizeErr); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !from.IsZero() && !to.IsZero() && from.After(to) {
+		writeJSONError(w, http.StatusBadRequest, "from must not be after to")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	history, err := gp.GetFailoverHistory(ctx, from, to, page, min(pageSize, maxFailoverPageSize))
+	if err != nil {
+		s.logger.Errorf("UI GetFailoverHistory error: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "cannot read the failover history: check that the coordinator is up, and see the Command Center log")
+		return
+	}
+	writeJSON(w, http.StatusOK, history)
+}
+
+func timeParam(query url.Values, name string) (time.Time, error) {
+	raw := query.Get(name)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s must be an RFC 3339 time", name)
+	}
+	return parsed, nil
+}
+
+func positiveIntParam(query url.Values, name string, fallback int64) (int64, error) {
+	raw := query.Get(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || parsed <= 0 {
+		return 0, fmt.Errorf("%s must be a positive integer", name)
+	}
+	return parsed, nil
 }

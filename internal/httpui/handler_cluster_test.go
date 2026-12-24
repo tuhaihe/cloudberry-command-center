@@ -44,3 +44,23 @@ func TestClusterInfoEndpoint(t *testing.T) {
 	assert.Equal(t, "13d3c58eaa0", got.Build)
 	assert.Equal(t, raw, got.Raw)
 }
+
+func TestFailoverHistoryRejectsBadRequests(t *testing.T) {
+	s := newTestServer()
+	for _, query := range []string{
+		"from=yesterday",
+		"to=1",
+		"page=0",
+		"page=99999999999",
+		"page_size=-1",
+		"from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z",
+	} {
+		rec := httptest.NewRecorder()
+		s.handleGetFailoverHistory(rec, httptest.NewRequest(http.MethodGet, "/api/cluster/failover-history?"+query, nil))
+		assert.Equal(t, http.StatusBadRequest, rec.Code, query)
+	}
+
+	rec := httptest.NewRecorder()
+	s.handleGetFailoverHistory(rec, httptest.NewRequest(http.MethodPost, "/api/cluster/failover-history", nil))
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+}
