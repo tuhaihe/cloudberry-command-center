@@ -846,6 +846,28 @@ These options of the `clickhouse:` block never had an effect and were removed: `
 `min_duration_ms`, `session_snapshot_interval_sec`, `batch_size`, `flush_interval`,
 `buffer_max_rows` and `on_buffer_overflow`. A config file that still has them loads as before.
 
+## Checking a host before installation
+
+`--check-host` runs the OS checks of the Config Advisor on the local host and exits. It needs no database, config file or running agent, so you can use it before you install a cluster. It changes nothing. Run it on every host as the database user (for example `gpadmin`), because the process limits are those of the calling shell while no database is running:
+
+```bash
+cloudberry-command-center --check-host --data-dir /data1 --data-dir /data2
+```
+
+| Flag | Effect |
+|------|--------|
+| `--data-dir DIR` | Also check the filesystem, read-ahead and I/O scheduler of the disk for this data directory. May be repeated; the directory does not have to exist yet. |
+| `--json` | Print the result as JSON. |
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | All checks are fine. |
+| `1` | At least one warning, or a setting that is not set or could not be read (`unknown`). |
+| `2` | The check could not run, for example because of a wrong flag. |
+| `3` | At least one critical result. The current OS checks report at most warnings. |
+
+A normal user often cannot read `sshd_config`; that check is then `unknown`. Checks that need a running cluster are listed as skipped.
+
 ## Running
 
 1. Use a config file for the correct role (coordinator or segment) and save it as **`cloudberry-command-center.yaml`** in the directory where you will run the binary.

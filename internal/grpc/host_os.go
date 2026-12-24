@@ -18,10 +18,14 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/apache/cloudberry-command-center/internal/gp"
+	"github.com/apache/cloudberry-command-center/internal/storage"
 )
 
 var hostOSProcValues = map[string]string{
@@ -122,7 +126,7 @@ func collectHostOSConfig(ctx context.Context) map[string]string {
 	if value := sshd["MaxSessions"]; value != "" {
 		values["sshd.maxsessions"] = value
 	}
-	if _, err := os.Stat("/run/systemd/timesync/synchronized"); err == nil {
+	if _, err := os.Stat("/run/systemd/timesync/synchronized"); err == nil || kernelClockSynchronized() {
 		values["ntp.synchronized"] = "true"
 	}
 
@@ -137,11 +141,6 @@ func collectPostgresLimitValues(ctx context.Context, values map[string]string) {
 		return
 	}
 	count := 0
-	limits := map[string][2]string{
-		"nofile": {"", ""},
-		"nproc":  {"", ""},
-		"core":   {"", ""},
-	}
 	for i, entry := range entries {
 		if i%256 == 0 && ctx.Err() != nil {
 			break
@@ -156,50 +155,65 @@ func collectPostgresLimitValues(ctx context.Context, values map[string]string) {
 		if err != nil || strings.TrimSpace(string(comm)) != "postgres" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "limits"))
-		if err != nil {
-			continue
+		if mergeProcessLimits(entry.Name(), values) {
+			count++
 		}
-		count++
-		for _, line := range strings.Split(string(data), "\n") {
-			var key string
-			switch {
-			case strings.HasPrefix(line, "Max open files"):
-				key = "nofile"
-			case strings.HasPrefix(line, "Max processes"):
-				key = "nproc"
-			case strings.HasPrefix(line, "Max core file size"):
-				key = "core"
-			default:
+	}
+	if count > 0 {
+		values[gp.PostgresProcessesKey] = strconv.Itoa(count)
+	}
+}
+
+var processLimitPrefixes = map[string]string{
+	"nofile": "Max open files",
+	"nproc":  "Max processes",
+	"core":   "Max core file size",
+}
+
+// mergeProcessLimits lowers the limits in values to those of one process.
+func mergeProcessLimits(pid string, values map[string]string) bool {
+	data, err := os.ReadFile(filepath.Join("/proc", pid, "limits"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		for key, prefix := range processLimitPrefixes {
+			rest, ok := strings.CutPrefix(line, prefix)
+			fields := strings.Fields(rest)
+			if !ok || len(fields) < 2 {
 				continue
 			}
-			prefix := map[string]string{
-				"nofile": "Max open files",
-				"nproc":  "Max processes",
-				"core":   "Max core file size",
-			}[key]
-			tail := strings.Fields(strings.TrimSpace(strings.TrimPrefix(line, prefix)))
-			if len(tail) < 2 {
-				continue
-			}
-			current := limits[key]
-			current[0] = minLimitValue(current[0], tail[0])
-			current[1] = minLimitValue(current[1], tail[1])
-			limits[key] = current
+			soft, hard := "limits."+key+".soft", "limits."+key+".hard"
+			values[soft] = minLimitValue(values[soft], fields[0])
+			values[hard] = minLimitValue(values[hard], fields[1])
 		}
 	}
-	if count == 0 {
-		return
+	return true
+}
+
+// CollectLocalHost reads the settings and the memory of this host for a check
+// without a running agent. Without a postgres process it takes the limits of
+// the calling shell. The own limits are no use: Go raises the open file limit
+// when a program starts.
+func CollectLocalHost(ctx context.Context) (*storage.HostOSInfo, *storage.HostMemoryInfo, error) {
+	hostname, err := os.Hostname()
+	if err != nil {
+		return nil, nil, err
 	}
-	values["limits.postgres_processes"] = strconv.Itoa(count)
-	for key, pair := range limits {
-		if pair[0] != "" {
-			values["limits."+key+".soft"] = pair[0]
-		}
-		if pair[1] != "" {
-			values["limits."+key+".hard"] = pair[1]
-		}
+	memory := readHostMemoryInfo()
+	if memory.TotalBytes == 0 {
+		return nil, nil, errors.New("cannot read /proc/meminfo; the check needs Linux")
 	}
+	values := collectHostOSConfig(ctx)
+	if values[gp.PostgresProcessesKey] == "" {
+		mergeProcessLimits(strconv.Itoa(os.Getppid()), values)
+	}
+	return &storage.HostOSInfo{Hostname: hostname, Values: values},
+		&storage.HostMemoryInfo{
+			Hostname:         hostname,
+			MemoryTotalBytes: memory.TotalBytes,
+			SwapTotalBytes:   memory.SwapTotalBytes,
+		}, nil
 }
 
 func minLimitValue(existing, candidate string) string {
@@ -227,6 +241,10 @@ func blockDeviceNames(device string) []string {
 	if !strings.HasPrefix(device, "/dev/") {
 		return nil
 	}
+	// /dev/mapper/<name> is a link to the dm-<n> device that /sys lists.
+	if resolved, err := filepath.EvalSymlinks(device); err == nil {
+		device = resolved
+	}
 	base := filepath.Base(device)
 	names := []string{base}
 	if index := strings.LastIndex(base, "p"); index > 0 {
@@ -242,13 +260,23 @@ func blockDeviceNames(device string) []string {
 	return names
 }
 
+// isNetworkFilesystemType finds mounts that are no local disk but can hold a
+// data directory. Without them the directory would seem to be on the parent.
+func isNetworkFilesystemType(fsType string) bool {
+	switch fsType {
+	case "nfs", "nfs4", "cifs", "ceph", "lustre", "gpfs", "glusterfs":
+		return true
+	}
+	return strings.HasPrefix(fsType, "fuse.")
+}
+
 func collectDiskTuningValues(values map[string]string) {
 	data, err := os.ReadFile("/proc/mounts")
 	if err != nil {
 		return
 	}
 	for _, mount := range parseHostMounts(string(data)) {
-		if !isDiskFilesystemType(mount.FSType) {
+		if !isDiskFilesystemType(mount.FSType) && !isNetworkFilesystemType(mount.FSType) {
 			continue
 		}
 		prefix := "disk." + mount.MountPoint + "."
