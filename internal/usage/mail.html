@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  contributor license agreements. See the NOTICE file for details.
+  Licensed under the Apache License, Version 2.0:
+  http://www.apache.org/licenses/LICENSE-2.0
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>{{.Name}}</title></head>
+<body style="margin:0;padding:24px;background:#ffffff;color:#1f2329;font:14px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif">
+<h1 style="margin:0;font-size:20px">{{.Name}}</h1>
+<p style="margin:4px 0 20px;color:#5c6370">Cluster {{.Cluster}} · {{.Period}}</p>
+
+<h2 style="margin:0 0 8px;font-size:16px">Total</h2>
+<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:24px">
+<tr>
+<th style="padding:6px 16px 6px 0;text-align:left;border-bottom:1px solid #c9cdd4">Measure</th>
+<th style="padding:6px 16px;text-align:right;border-bottom:1px solid #c9cdd4">This period</th>
+<th style="padding:6px 16px;text-align:right;border-bottom:1px solid #c9cdd4">Previous period</th>
+<th style="padding:6px 0 6px 16px;text-align:right;border-bottom:1px solid #c9cdd4">Change</th>
+</tr>
+{{range .Totals}}<tr>
+<td style="padding:6px 16px 6px 0;border-bottom:1px solid #eceef1">{{.Title}}</td>
+<td style="padding:6px 16px;text-align:right;border-bottom:1px solid #eceef1">{{.Value}}</td>
+<td style="padding:6px 16px;text-align:right;border-bottom:1px solid #eceef1">{{.Previous}}</td>
+<td style="padding:6px 0 6px 16px;text-align:right;border-bottom:1px solid #eceef1">{{.Change}}</td>
+</tr>
+{{end}}</table>
+
+<h2 style="margin:0 0 8px;font-size:16px">By {{.Group}}</h2>
+{{if .Rows}}<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:8px">
+<tr>
+<th style="padding:6px 16px 6px 0;text-align:left;border-bottom:1px solid #c9cdd4">{{.Group}}</th>
+<th style="padding:6px 12px;text-align:right;border-bottom:1px solid #c9cdd4">Share of {{.SortTitle}}</th>
+{{range .Columns}}<th style="padding:6px 12px;text-align:right;border-bottom:1px solid #c9cdd4">{{.}}</th>
+{{end}}</tr>
+{{range .Rows}}<tr>
+<td style="padding:6px 16px 6px 0;border-bottom:1px solid #eceef1">{{.Name}}</td>
+<td style="padding:6px 12px;text-align:right;border-bottom:1px solid #eceef1">{{.Share}}</td>
+{{range .Values}}<td style="padding:6px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #eceef1">{{.}}</td>
+{{end}}</tr>
+{{end}}</table>
+{{if .More}}<p style="margin:0;color:#5c6370">{{.More}} more in the attached CSV file.</p>
+{{end}}{{else}}<p style="margin:0">No queries were recorded in this period.</p>
+{{end}}
+<p style="margin:16px 0 0;color:#5c6370">Previous period: {{.PreviousPeriod}}. CPU time, disk and spill are sums over all segments. The attached CSV file has all rows.</p>
+<ul style="margin:8px 0 0;padding-left:20px;color:#5c6370">
+{{range .Notes}}<li>{{.}}</li>
+{{end}}</ul>
+</body>
+</html>
