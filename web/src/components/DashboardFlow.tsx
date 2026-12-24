@@ -485,7 +485,7 @@ export default function DashboardFlow({
                 <Metric
                   label="Queue waiters"
                   value={queueWaiters === null || queueWaiters === undefined ? "—" : queueWaiters.toLocaleString()}
-                  hint="resource queue waiters"
+                  hint="in resource queues or groups"
                 />
               </div>
               <SessionStateMix stats={sessionStats} />
