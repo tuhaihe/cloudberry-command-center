@@ -131,6 +131,41 @@ uds_file: /path/to/collector.sock
 When upgrading an existing deployment, check for an explicit `uds_file` setting:
 it overrides the default and must still match `gpsc.uds_path`.
 
+### Collector overhead
+
+By default, the `gp_stats_collector` extension of Cloudberry 2.2 measures time and
+buffer use in every plan node of every query. We compared the CPU time of queries on
+Cloudberry 2.2.0 with these measurements on and off:
+
+| Query | Extra CPU time |
+|-------|----------------|
+| Sequential scan with `count` | about 16% to 21% |
+| Hash join | about 17% to 18% |
+| Grouped aggregate | about 14% to 20% |
+| Nested loop, 9 million inner rows | about 31% to 32% |
+| Short query (17 ms) | no measurable change |
+
+These queries do very little work per row, so they are close to the worst case. The
+numbers come from one test machine with other work on it. Measure your own workload
+before you decide.
+
+Two settings ask for the measurements, and both are on by default. Turning off only
+one of them changes nothing:
+
+| Setting | What you lose when it is off |
+|---------|------------------------------|
+| `gpsc.enable_analyze` | The `EXPLAIN ANALYZE` text in the query history |
+| `pg_query_state.enable` | `gpsc.pg_query_state`, which reports the progress of running queries. To keep it, turn off only `pg_query_state.enable_timing` and `pg_query_state.enable_buffers`: counting rows costs little |
+
+To turn off the measurements but keep the progress reports, run this on the coordinator:
+
+```bash
+gpconfig -c gpsc.enable_analyze -v off
+gpconfig -c pg_query_state.enable_timing -v off
+gpconfig -c pg_query_state.enable_buffers -v off
+gpstop -u
+```
+
 ### Web UI
 
 To enable the web UI, add `ui_port` to the **coordinator** config:
