@@ -3,11 +3,15 @@
 	dh $@
 
 override_dh_auto_build:
-	make build-all
-
-override_dh_auto_test:
-
+	$(MAKE) build-release
 
 override_dh_auto_install:
-	mkdir -p $(PWD)/debian/build
-	cp $(PWD)/devbin/* $(PWD)/debian/build
+	$(MAKE) install DESTDIR=$(CURDIR)/debian/apache-cloudberry-command-center-incubating UNITDIR=/lib/systemd/system
+
+# The Go binary is static and already stripped.
+override_dh_strip override_dh_dwz:
+
+# Never enable or start the agent on install; restart it on upgrade if it runs.
+# --no-start also leaves out the stop on removal, see debian/prerm.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --restart-after-upgrade

@@ -1,13 +1,21 @@
-Source: cloudberry-command-center
+Source: apache-cloudberry-command-center-incubating
 Section: database
 Priority: optional
-Maintainer: Apache Cloudberry <dev@cloudberry.apache.org>
-Build-Depends: 
-Standards-Version: 3.8.0
-Homepage: https://github.com/apache/cloudberry-command-center
+Maintainer: Apache Cloudberry (Incubating) <dev@cloudberry.apache.org>
+# Go and Node.js are needed too (see AGENTS.md), but Ubuntu's versions are too old.
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.0
+Homepage: https://cloudberry.apache.org
 
-Package: cloudberry-command-center
-Conflicts: 
+Package: apache-cloudberry-command-center-incubating
 Architecture: any
-Depends: 
-Description: Apache Cloudberry Command Center is a diagnostic and monitoring agent for Apache Cloudberry clusters. It collects query and session telemetry from the database (via the gp_stats_collector extension), aggregates it across Coordinator and Segment hosts, and exposes it over gRPC for real-time and historical use
+Depends: ${misc:Depends}
+# The former name of this package.
+Conflicts: cloudberry-command-center
+Replaces: cloudberry-command-center
+Description: Command Center for Apache Cloudberry (Incubating)
+ Diagnostic and monitoring agent with a web UI for Apache Cloudberry clusters.
+ The same package runs as coordinator or segment agent, depending on its config.
+ .
+ Apache Cloudberry is an effort undergoing incubation at The Apache Software
+ Foundation (ASF), sponsored by the Apache Incubator. See DISCLAIMER.

@@ -152,7 +152,8 @@ make lint          # golangci-lint (requires golangci-lint installed)
 | `make check-node` | Verify Node.js ≥ 18 is installed (runs automatically before `build-ui`) |
 | `make build-ui` | Build frontend (web/) and copy dist to `internal/httpui/dist` |
 | `make build-all` | `genproto` → `build-ui` → compile binary with embedded UI |
-| `make package` | Build a Debian package |
+| `make deb` | Build the Debian package into `devbin/packages/` |
+| `make rpm` | Build the RPM into `devbin/packages/` |
 
 ---
 

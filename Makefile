@@ -84,7 +84,39 @@ fmt:
 lint:
 	golangci-lint run --timeout=10m
 
-version = $(shell git describe --tags --abbrev=0)
-package:
-	sed -i 's/PACKAGE_VERSION/${version}/g' debian/changelog
-	dpkg-buildpackage -us -uc
+####################### PACKAGES #######################
+
+NAME := cloudberry-command-center
+# pom.xml holds the release version, for example 0.1.0-incubating. Packages
+# carry "incubating" in their name and use the plain number as version.
+VERSION := $(shell sed -n 's:^  <version>\(.*\)-incubating</version>:\1:p' pom.xml)
+RELEASE ?= 1
+UNITDIR ?= /usr/lib/systemd/system
+DATADIR := $(DESTDIR)/usr/share/$(NAME)
+
+# A static binary runs on every supported distribution, whatever its glibc.
+build-release: build-ui genbin
+	CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o devbin/$(NAME) ./cmd/server
+	packaging/collect-licenses.sh
+
+# Shared by the Debian and RPM packages, so both have the same file layout.
+install:
+	install -D -m 0755 devbin/$(NAME) $(DESTDIR)/usr/bin/$(NAME)
+	install -D -m 0644 packaging/$(NAME).service $(DESTDIR)$(UNITDIR)/$(NAME).service
+	install -d -m 0755 $(DESTDIR)/etc/$(NAME) $(DATADIR)
+	install -m 0644 cmd/server/coordinator.yaml cmd/server/segment.yaml LICENSE NOTICE DISCLAIMER $(DATADIR)
+	cp -r devbin/licenses $(DATADIR)/
+
+deb:
+	dpkg-buildpackage -us -uc -b
+	mkdir -p devbin/packages
+	mv ../apache-$(NAME)-incubating_$(VERSION)_* devbin/packages/
+
+rpm: build-release
+	rpmbuild -bb --define '_topdir $(CURDIR)/devbin/rpmbuild' \
+		--define '_rpmdir $(CURDIR)/devbin/packages' \
+		--define '_rpmfilename %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm' \
+		--define 'cc_source $(CURDIR)' --define 'cc_version $(VERSION)' \
+		--define 'cc_release $(RELEASE)' packaging/$(NAME).spec
+
+.PHONY: build-release install deb rpm

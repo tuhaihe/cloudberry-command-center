@@ -1,5 +1,5 @@
-cloudberry-command-center (PACKAGE_VERSION) stable; urgency=low
+apache-cloudberry-command-center-incubating (0.1.0) unstable; urgency=low
 
-  * Package build
+  * Convenience package of the Apache release.
 
- -- Apache Cloudberry <dev@cloudberry.apache.org>  Fri, 27 Mar 2026 12:00:00 +0000
+ -- Apache Cloudberry (Incubating) <dev@cloudberry.apache.org>  Thu, 24 Dec 2026 12:00:00 +0000

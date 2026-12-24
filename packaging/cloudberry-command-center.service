@@ -1,0 +1,45 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements. See the NOTICE file distributed
+# with this work for additional information regarding copyright
+# ownership. The ASF licenses this file to You under the Apache
+# License, Version 2.0 (the "License"); you may not use this file
+# except in compliance with the License. You may obtain a copy of the
+# License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+
+# One unit for both roles: `role` in the config file decides whether the agent
+# runs as coordinator or segment.
+#
+# Do not set PrivateTmp: the database reaches the agent through a socket in /tmp.
+
+[Unit]
+Description=Command Center agent for Apache Cloudberry (Incubating)
+Documentation=https://github.com/apache/cloudberry-command-center
+Wants=network-online.target
+After=network-online.target
+# The packages ship no active config, so a fresh install cannot start.
+AssertPathExists=/etc/cloudberry-command-center/cloudberry-command-center.yaml
+
+[Service]
+User=gpadmin
+StateDirectory=cloudberry-command-center
+StateDirectoryMode=0750
+# Relative paths in the config (server.log, sessions.json, ...) end up here.
+WorkingDirectory=/var/lib/cloudberry-command-center
+# Optional, for CLOUDBERRY_COMMAND_CENTER_CH_PASSWORD.
+EnvironmentFile=-/etc/cloudberry-command-center/environment
+# Refuse a copied template whose password placeholder was not replaced.
+ExecStartPre=/bin/sh -c 'if grep -q "^[^#]*place_here" /etc/cloudberry-command-center/cloudberry-command-center.yaml; then echo "edit the config first: it still contains place_here" >&2; exit 1; fi'
+ExecStart=/usr/bin/cloudberry-command-center --config-path /etc/cloudberry-command-center
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

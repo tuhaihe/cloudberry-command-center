@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Command Center for Apache Cloudberry (Incubating)
+Source: https://github.com/apache/cloudberry-command-center
+Comment: LICENSE, NOTICE, DISCLAIMER and the licences of the bundled Go and npm
+ packages are in /usr/share/cloudberry-command-center.
+
+Files: *
+Copyright: 2024-2026 The Apache Software Foundation
+License: Apache-2.0
+ On Debian systems the full text is in /usr/share/common-licenses/Apache-2.0.

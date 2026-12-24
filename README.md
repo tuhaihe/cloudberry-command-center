@@ -61,6 +61,56 @@ go build -o devbin/cloudberry-command-center ./cmd/server
 
 The binary is produced at `devbin/cloudberry-command-center`.
 
+## Packages
+
+`make rpm` (on Rocky Linux 8, 9 or 10) and `make deb` (on Ubuntu 22.04 or 24.04)
+build the UI and the binary and write a package to `devbin/packages/`. The binary
+is static, so one RPM and one DEB per architecture serve all these versions. The
+**Convenience packages** workflow builds both for amd64 and arm64 and tests them
+in clean containers.
+
+Both packages install the same files:
+
+| Path | Content |
+|------|---------|
+| `/usr/bin/cloudberry-command-center` | Binary |
+| `/usr/share/cloudberry-command-center/` | Config templates, LICENSE, NOTICE, DISCLAIMER and third-party licences |
+| `cloudberry-command-center.service` | systemd unit for both roles, runs as `gpadmin` |
+| `/etc/cloudberry-command-center/` | Empty; your config goes here |
+| `/var/lib/cloudberry-command-center/` | Created on first start: working directory for logs and collected data |
+
+The `gpadmin` user must exist. Install the package on every host, then create the
+config from the template for the role of the host, edit it and start the agent,
+segment hosts first:
+
+```bash
+sudo install -m 0640 -g gpadmin /usr/share/cloudberry-command-center/segment.yaml \
+  /etc/cloudberry-command-center/cloudberry-command-center.yaml
+sudo systemctl enable --now cloudberry-command-center
+```
+
+A new installation neither enables nor starts the agent, and it refuses to start
+without a config or with the `place_here` password of the template. An upgrade
+restarts a running agent. The packages do not own your config: upgrades and
+removal leave it alone, only `apt purge` deletes it. Collected data always stays.
+
+To keep the ClickHouse password out of the config, put
+`CLOUDBERRY_COMMAND_CENTER_CH_PASSWORD=...` in
+`/etc/cloudberry-command-center/environment` (mode `0600`).
+
+## Source releases
+
+Set the version in `pom.xml`, `debian/changelog` and `web/package.json`, tag the
+commit, check the tag out, then run:
+
+```bash
+packaging/command-center-release.sh --tag 0.1.0-incubating-rc1 --gpg-user you@apache.org
+```
+
+It checks the versions, the licence files and that the tree is clean, and writes
+the tarball, its SHA-512 checksum and the signature to `../artifacts`. It never
+tags, pushes or uploads.
+
 ## Configuration
 
 The application reads **`cloudberry-command-center.yaml`** from the current working directory by default. A valid config file is required to run. Use `--config-path` to specify a different directory.

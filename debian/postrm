@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+# The administrator creates the config, so dpkg does not know about it.
+# Collected data in /var/lib/cloudberry-command-center stays.
+if [ "$1" = purge ]; then
+	rm -rf /etc/cloudberry-command-center
+fi
+
+#DEBHELPER#

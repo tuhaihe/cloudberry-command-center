@@ -1,0 +1,131 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements. See the NOTICE file distributed
+# with this work for additional information regarding copyright
+# ownership. The ASF licenses this file to You under the Apache
+# License, Version 2.0 (the "License"); you may not use this file
+# except in compliance with the License. You may obtain a copy of the
+# License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+
+# Builds the convenience packages (deb and rpm, amd64 and arm64) and tests them
+# in clean containers. The packages are kept as workflow artifacts only:
+# nothing is published or signed here. For a release, run the workflow on the
+# release tag after the source release has been approved.
+
+name: Convenience packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/package.yml'
+      - 'Makefile'
+      - 'debian/**'
+      - 'packaging/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.format }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [deb, rpm]
+        arch: [amd64, arm64]
+        include:
+          # The oldest supported distribution of each family.
+          - format: deb
+            image: ubuntu:22.04
+          - format: rpm
+            image: rockylinux/rockylinux:8
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    steps:
+      - name: Install build tools
+        run: |
+          if command -v dnf; then
+            dnf install -y git make rpm-build systemd
+          else
+            apt-get update
+            apt-get install -y ca-certificates debhelper git make
+          fi
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Build package
+        run: |
+          # The checkout belongs to another user than the container's root,
+          # and go asks git for the revision.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make ${{ matrix.format }}
+          cd devbin/packages
+          for file in *."${{ matrix.format }}"; do sha512sum "$file" > "$file.sha512"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: command-center-${{ matrix.format }}-${{ matrix.arch }}
+          path: |
+            devbin/packages/*.${{ matrix.format }}
+            devbin/packages/*.sha512
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build a newer package for the upgrade test
+        if: matrix.format == 'rpm'
+        run: make -o build-release rpm RELEASE=2
+      - uses: actions/upload-artifact@v7
+        if: matrix.format == 'rpm'
+        with:
+          name: upgrade-test-rpm-${{ matrix.arch }}
+          path: devbin/packages/*-2.*.rpm
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: Test ${{ matrix.image }} ${{ matrix.arch }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - rockylinux/rockylinux:8
+          - rockylinux/rockylinux:9
+          - rockylinux/rockylinux:10
+          - ubuntu:22.04
+          - ubuntu:24.04
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          name: command-center-${{ startsWith(matrix.image, 'ubuntu') && 'deb' || 'rpm' }}-${{ matrix.arch }}
+          path: packages
+      - uses: actions/download-artifact@v8
+        if: startsWith(matrix.image, 'rockylinux')
+        with:
+          name: upgrade-test-rpm-${{ matrix.arch }}
+          path: newer
+      - name: Install, start, upgrade and remove
+        run: |
+          (cd packages && sha512sum -c ./*.sha512)
+          shopt -s nullglob
+          packaging/test-package.sh "${{ matrix.image }}" packages/*.{deb,rpm} newer/*.rpm
