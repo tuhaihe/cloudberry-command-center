@@ -586,6 +586,11 @@ func (bs *BackgroundStorage) GetQueryRunningMetrics(queryKey *pbc.QueryKey) ([]*
 	return bs.procfsStorage.GetQueryRunningMetrics(queryKey)
 }
 
+// QueryUsageTracker returns a new tracker on the process samples.
+func (bs *BackgroundStorage) QueryUsageTracker() *storage.QueryUsageTracker {
+	return storage.NewQueryUsageTracker(bs.procfsStorage)
+}
+
 func (bs *BackgroundStorage) GetQueryRuntimeReplay(queryKey *pbc.QueryKey, since time.Time) (*storage.QueryRuntimeReplay, error) {
 	if bs.procfsStorage == nil {
 		return nil, fmt.Errorf("procfs storage is nil")

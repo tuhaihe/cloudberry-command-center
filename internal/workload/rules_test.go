@@ -18,204 +18,526 @@ package workload
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/apache/cloudberry-command-center/internal/audit"
 	"github.com/apache/cloudberry-command-center/internal/config"
 )
 
+var testStart = time.Unix(1700000000, 0)
+
+// fakeExecutor records "rule/session" and answers with err.
 type fakeExecutor struct {
-	queries int
-	times   int
-	moves   int
-	err     error
+	acts []string
+	err  error
 }
 
-func (f *fakeExecutor) TerminateQuery(context.Context, int32, int32) error {
-	f.queries++
-	return f.err
-}
-func (f *fakeExecutor) TerminateSession(context.Context, int64, int64) error {
-	f.times++
-	return f.err
-}
-func (f *fakeExecutor) MoveQueryToResourceGroup(context.Context, int32, int32, string) error {
-	f.moves++
+func (f *fakeExecutor) Act(_ context.Context, match RuleMatch) error {
+	f.acts = append(f.acts, fmt.Sprintf("%s/%d", match.Rule.ID, match.Session.SessID))
 	return f.err
 }
 
-func testRuleConfig(t *testing.T) config.WorkloadRulesConfig {
+func testService(t *testing.T, rules ...config.WorkloadRuleConfig) *RuleService {
+	t.Helper()
 	cfg := config.DefaultWorkloadRulesConfig()
-	cfg.StateFile = filepath.Join(t.TempDir(), "workload_rules_state.json")
-	return cfg
+	cfg.StateFile = filepath.Join(t.TempDir(), "state.json")
+	cfg.Rules = rules
+	require.NoError(t, cfg.NormalizeAndValidate())
+	return NewRuleService(cfg, nil)
 }
 
-func TestEvaluateRuleSnapshotConditionsAndScope(t *testing.T) {
-	cfg := config.DefaultWorkloadRulesConfig()
-	cfg.Rules = []config.WorkloadRuleConfig{
+// restart returns a service that reads what service wrote.
+func restart(service *RuleService) *RuleService {
+	return NewRuleService(service.cfg, nil)
+}
+
+// longQuery is a rule in the form that was there before rules could have
+// several conditions.
+func longQuery(id string, enforce bool) config.WorkloadRuleConfig {
+	return config.WorkloadRuleConfig{
+		ID: id, Enabled: true, Condition: "query_duration_seconds", Threshold: 60,
+		Action: "terminate_query", Role: "etl", Enforce: enforce,
+	}
+}
+
+func runningQuery(sessID int64, values map[string]float64) RuleSession {
+	return RuleSession{
+		SessID: sessID, SSID: int32(sessID), CCNT: 5, User: "etl", Database: "dw", State: "active", Active: true,
+		BackendStart: testStart.Add(-time.Hour), QueryStart: testStart, QueryText: "SELECT 1 FROM big", Values: values,
+	}
+}
+
+func idleSession(sessID int64, seconds float64) RuleSession {
+	return RuleSession{
+		SessID: sessID, SSID: int32(sessID), User: "etl", Database: "dw", State: "idle",
+		BackendStart: testStart.Add(-time.Hour), IdleSince: testStart,
+		Values: map[string]float64{config.RuleConditionIdle: seconds},
+	}
+}
+
+func long(sessID int64) RuleSession {
+	return runningQuery(sessID, map[string]float64{config.RuleConditionDuration: 90})
+}
+
+func evaluate(t *testing.T, service *RuleService, executor RuleActionExecutor, after time.Duration, sessions ...RuleSession) {
+	t.Helper()
+	require.NoError(t, service.Evaluate(context.Background(), RuleSnapshot{Time: testStart.Add(after), Sessions: sessions}, executor))
+}
+
+// events returns "rule result session", oldest first.
+func events(service *RuleService) []string {
+	result := []string{}
+	for _, event := range service.history {
+		result = append(result, fmt.Sprintf("%s %s %d", event.RuleID, event.Result, event.SessID))
+	}
+	return result
+}
+
+func TestRuleMatch(t *testing.T) {
+	duration := config.WorkloadRuleCondition{Type: config.RuleConditionDuration, Threshold: 60}
+	cpu := config.WorkloadRuleCondition{Type: config.RuleConditionCPU, Threshold: 100}
+	idle := config.WorkloadRuleCondition{Type: config.RuleConditionIdle, Threshold: 60}
+	busy := runningQuery(1, map[string]float64{config.RuleConditionDuration: 60, config.RuleConditionCPU: 100})
+	busy.ResourceGroup, busy.ApplicationName = "rg", "loader"
+	for _, tc := range []struct {
+		name    string
+		rule    config.WorkloadRuleConfig
+		session func(*RuleSession)
+		want    bool
+	}{
+		{name: "all conditions hold", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration, cpu}}, want: true},
 		{
-			ID: "long-alice", Name: "Long alice", Enabled: true, Condition: "query_duration_seconds",
-			Threshold: 60, Action: "terminate_query", Role: "alice", Database: "db1", ResourceGroup: "rg1",
+			name: "one is below", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration, cpu}},
+			session: func(s *RuleSession) { s.Values = map[string]float64{duration.Type: 60, cpu.Type: 99} },
 		},
-		{ID: "idle", Enabled: true, Condition: "idle_seconds", Threshold: 100, Action: "terminate_session"},
-		{ID: "spill", Enabled: true, Condition: "query_spill_bytes", Threshold: 1024, Action: "terminate_query"},
-	}
-	snapshot := RuleSnapshot{Sessions: []RuleSession{
-		{SessID: 1, SSID: 11, CCNT: 1, User: "alice", Database: "db1", ResourceGroup: "rg1", State: "active", Active: true, DurationSeconds: 120, SpillBytes: 2048},
-		{SessID: 2, SSID: 12, CCNT: 1, User: "bob", Database: "db1", ResourceGroup: "rg1", State: "active", Active: true, DurationSeconds: 120, SpillBytes: 2048},
-		{SessID: 3, State: "idle", IdleSeconds: 101},
-		{SessID: 4, State: "active", Active: true, DurationSeconds: 10, IdleSeconds: 101},
-	}}
-	matches := evaluateRuleSnapshot(snapshot, cfg)
-	ids := make(map[string]int)
-	for _, match := range matches {
-		ids[match.Rule.ID]++
-	}
-	if ids["long-alice"] != 1 || ids["idle"] != 1 || ids["spill"] != 2 {
-		t.Fatalf("unexpected matches: %+v", ids)
-	}
-	for _, match := range matches {
-		if match.Rule.ID == "long-alice" && match.User != "alice" {
-			t.Fatalf("role scope failed: %+v", match)
-		}
-	}
-}
-
-func TestRuleServiceDryRunForAndPersistence(t *testing.T) {
-	cfg := testRuleConfig(t)
-	cfg.Rules = []config.WorkloadRuleConfig{{
-		ID: "long", Name: "Long query", Enabled: true, Condition: "query_duration_seconds",
-		Threshold: 60, For: 30 * time.Second, Action: "terminate_query",
-	}}
-	service := NewRuleService(cfg, zap.NewNop().Sugar())
-	base := time.Unix(1700000000, 0)
-	session := RuleSession{SessID: 10, SSID: 42, CCNT: 1, State: "active", Active: true, DurationSeconds: 120}
-	hot := RuleSnapshot{Time: base, Sessions: []RuleSession{session}}
-	if err := service.Evaluate(context.Background(), hot, nil); err != nil {
-		t.Fatal(err)
-	}
-	if len(service.StateView().History) != 0 {
-		t.Fatal("rule fired before for duration")
-	}
-	hot.Time = base.Add(30 * time.Second)
-	if err := service.Evaluate(context.Background(), hot, nil); err != nil {
-		t.Fatal(err)
-	}
-	view := service.StateView()
-	if len(view.History) != 1 || view.History[0].Result != "dry_run" || view.History[0].Action != "terminate_query" {
-		t.Fatalf("expected one dry-run event, got %+v", view.History)
-	}
-	if err := service.Evaluate(context.Background(), hot, nil); err != nil {
-		t.Fatal(err)
-	}
-	if len(service.StateView().History) != 1 {
-		t.Fatal("dry-run event repeated while condition continues")
-	}
-	reloaded := NewRuleService(cfg, zap.NewNop().Sugar()).StateView()
-	if len(reloaded.History) != 1 {
-		t.Fatalf("history did not persist: %+v", reloaded.History)
+		{
+			name: "one is unknown", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration, cpu}},
+			session: func(s *RuleSession) { s.Values = map[string]float64{duration.Type: 60} },
+		},
+		{name: "all filters", rule: config.WorkloadRuleConfig{
+			Conditions: []config.WorkloadRuleCondition{duration},
+			Role:       "etl", Database: "dw", ResourceGroup: "rg", ApplicationName: "loader", QueryPattern: `from\s+BIG\b`,
+		}, want: true},
+		{name: "other role", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}, Role: "bob"}},
+		{name: "other database", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}, Database: "x"}},
+		{name: "other group", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}, ResourceGroup: "x"}},
+		{name: "other application", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}, ApplicationName: "x"}},
+		{name: "other text", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}, QueryPattern: "delete"}},
+		{
+			name: "superuser", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}},
+			session: func(s *RuleSession) { s.Superuser = true },
+		},
+		{
+			name: "superuser included", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}, IncludeSuperusers: true},
+			session: func(s *RuleSession) { s.Superuser = true }, want: true,
+		},
+		{
+			name: "query rule on an idle session", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{duration}},
+			session: func(s *RuleSession) { s.Active = false },
+		},
+		{name: "idle rule on a running query", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{idle}}},
+		{
+			name: "idle in transaction", rule: config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{idle}},
+			session: func(s *RuleSession) { *s = idleSession(1, 61); s.State = "idle in transaction" }, want: true,
+		},
+		{
+			name:    "idle in transaction excluded",
+			rule:    config.WorkloadRuleConfig{Conditions: []config.WorkloadRuleCondition{idle}, ExcludeIdleInTransaction: true},
+			session: func(s *RuleSession) { *s = idleSession(1, 61); s.State = "idle in transaction" },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rule, err := compileRule(tc.rule)
+			require.NoError(t, err)
+			session := busy
+			if tc.session != nil {
+				tc.session(&session)
+			}
+			_, ok := rule.match(&session)
+			assert.Equal(t, tc.want, ok && rule.patternMatches(&session))
+		})
 	}
 }
 
-func TestRuleServiceEnforceCallsExecutor(t *testing.T) {
-	cfg := testRuleConfig(t)
-	cfg.Rules = []config.WorkloadRuleConfig{{
-		ID: "cancel", Name: "Cancel query", Enabled: true, Condition: "query_duration_seconds",
-		Threshold: 60, Action: "terminate_query", Enforce: true, Role: "etl",
-	}}
+func TestDryRunWaitsForTheTimeAndRecordsOnce(t *testing.T) {
+	rule := longQuery("long", false)
+	rule.For = 30 * time.Second
+	service := testService(t, rule)
+	evaluate(t, service, nil, 0, long(1))
+	evaluate(t, service, nil, 15*time.Second, long(1))
+	assert.Empty(t, events(service))
+	evaluate(t, service, nil, 30*time.Second, long(1))
+	evaluate(t, service, nil, 45*time.Second, long(1))
+	assert.Equal(t, []string{"long dry_run 1"}, events(service))
+
+	// A restart does not lead to a second record.
+	service = restart(service)
+	evaluate(t, service, nil, 60*time.Second, long(1))
+	evaluate(t, service, nil, 90*time.Second, long(1))
+	assert.Equal(t, []string{"long dry_run 1"}, events(service))
+}
+
+func TestWaitingStartsAgainAfterAGap(t *testing.T) {
+	rule := longQuery("long", false)
+	rule.For = 30 * time.Second
+	service := testService(t, rule)
+	evaluate(t, service, nil, 0, long(1))
+	evaluate(t, service, nil, 5*time.Minute, long(1))
+	assert.Empty(t, events(service), "nobody saw the query during the gap")
+}
+
+func TestFirstEnforcingRuleActsOnce(t *testing.T) {
+	waiting := longQuery("waiting", true)
+	waiting.For = time.Hour
+	service := testService(t, longQuery("watch", false), waiting, longQuery("first", true), longQuery("second", true))
 	executor := &fakeExecutor{}
-	service := NewRuleService(cfg, zap.NewNop().Sugar())
-	snapshot := RuleSnapshot{Time: time.Unix(1700000000, 0), Sessions: []RuleSession{
-		{SessID: 1, SSID: 42, CCNT: 1, User: "etl", State: "active", Active: true, DurationSeconds: 90},
-	}}
-	if err := service.Evaluate(context.Background(), snapshot, executor); err != nil {
-		t.Fatal(err)
-	}
-	if executor.queries != 1 {
-		t.Fatalf("TerminateQuery calls = %d, want 1", executor.queries)
-	}
-	view := service.StateView()
-	if len(view.History) != 1 || view.History[0].Result != "success" || view.History[0].DryRun {
-		t.Fatalf("unexpected enforce history: %+v", view.History)
-	}
-	if err := service.Evaluate(context.Background(), snapshot, executor); err != nil {
-		t.Fatal(err)
-	}
-	if executor.queries != 1 {
-		t.Fatalf("same continuous condition should not trigger twice, got %d", executor.queries)
-	}
+	evaluate(t, service, executor, 0, long(1), long(2))
+	evaluate(t, service, executor, 15*time.Second, long(1), long(2))
+	assert.Equal(t, []string{"first/1", "first/2"}, executor.acts)
+	assert.Equal(t, []string{"watch dry_run 1", "watch dry_run 2", "first success 1", "first success 2"}, events(service))
+
+	// Neither a restart nor a short gap leads to a second action.
+	service = restart(service)
+	evaluate(t, service, executor, 30*time.Second)
+	evaluate(t, service, executor, 45*time.Second, long(1))
+	assert.Len(t, executor.acts, 2)
+
+	next := long(1)
+	next.CCNT = 6
+	evaluate(t, service, executor, time.Minute, next)
+	assert.Equal(t, "first/1", executor.acts[len(executor.acts)-1], "the next query of the session is another target")
+	assert.Len(t, executor.acts, 3)
 }
 
-func TestEvaluateRuleSnapshotSkipsSuperusersAndOwnSessions(t *testing.T) {
-	cfg := config.DefaultWorkloadRulesConfig()
-	cfg.Rules = []config.WorkloadRuleConfig{
-		{ID: "long", Enabled: true, Condition: "query_duration_seconds", Threshold: 60, Action: "terminate_query"},
-		{ID: "long-su", Enabled: true, Condition: "query_duration_seconds", Threshold: 60, Action: "terminate_query", IncludeSuperusers: true},
-	}
-	snapshot := RuleSnapshot{Sessions: []RuleSession{
-		{SessID: 1, SSID: 11, CCNT: 1, User: "gpadmin", Superuser: true, Active: true, DurationSeconds: 120},
-		{SessID: 2, SSID: 12, CCNT: 1, User: "cc", ApplicationName: "cloudberry-command-center-sql-editor", Active: true, DurationSeconds: 120},
-		{SessID: 3, SSID: 13, CCNT: 1, User: "cc", ApplicationName: "cloudberry-command-center", Superuser: true, Active: true, DurationSeconds: 120},
-		{SessID: 4, SSID: 14, CCNT: 1, User: "alice", ApplicationName: "psql", Active: true, DurationSeconds: 120},
-	}}
-	got := make(map[string][]int64)
-	for _, match := range evaluateRuleSnapshot(snapshot, cfg) {
-		got[match.Rule.ID] = append(got[match.Rule.ID], match.SessID)
-	}
-	if len(got["long"]) != 1 || got["long"][0] != 4 {
-		t.Fatalf("default rule must skip superuser and CC sessions, got %v", got["long"])
-	}
-	if len(got["long-su"]) != 2 || got["long-su"][0] != 1 || got["long-su"][1] != 4 {
-		t.Fatalf("include_superusers rule should match superuser but never CC sessions, got %v", got["long-su"])
-	}
-}
-
-func TestRuleServiceEnforceWritesAuditLog(t *testing.T) {
-	cfg := testRuleConfig(t)
-	cfg.Rules = []config.WorkloadRuleConfig{
-		{ID: "cancel", Enabled: true, Condition: "query_duration_seconds", Threshold: 60, Action: "terminate_query", Enforce: true, Role: "etl"},
-		{ID: "watch", Enabled: true, Condition: "query_spill_bytes", Threshold: 1, Action: "terminate_query"},
-	}
-	logger := audit.NewLogger(filepath.Join(t.TempDir(), "audit.jsonl"), 10)
-	service := NewRuleService(cfg, zap.NewNop().Sugar())
-	service.SetAuditLogger(logger)
+func TestFailedActionIsRetriedAFewTimes(t *testing.T) {
+	service := testService(t, longQuery("cancel", true), longQuery("next", true))
 	executor := &fakeExecutor{err: errors.New("boom")}
-	snapshot := RuleSnapshot{Time: time.Unix(1700000000, 0), Sessions: []RuleSession{
-		{SessID: 1, SSID: 42, CCNT: 3, User: "etl", Database: "dw", Active: true, DurationSeconds: 90, SpillBytes: 10},
-	}}
-	if err := service.Evaluate(context.Background(), snapshot, executor); err != nil {
-		t.Fatal(err)
+	evaluate(t, service, executor, 0, long(1))
+	evaluate(t, service, executor, 5*time.Second, long(1))
+	assert.Len(t, executor.acts, 1, "too early for the second attempt")
+	for i := 1; i < 9; i++ {
+		evaluate(t, service, executor, time.Duration(i)*retryDelay, long(1))
 	}
+	assert.Equal(t, []string{"cancel/1", "cancel/1", "cancel/1", "next/1", "next/1", "next/1"}, executor.acts)
+}
+
+func TestSkippedActionIsNotRetried(t *testing.T) {
+	service := testService(t, longQuery("cancel", true), longQuery("next", true))
+	executor := &fakeExecutor{err: SkippedError("the query has already ended")}
+	evaluate(t, service, executor, 0, long(1))
+	executor.err = nil
+	evaluate(t, service, executor, time.Minute, long(1))
+	assert.Equal(t, []string{"cancel/1", "next/1"}, executor.acts, "another rule can still act")
+	assert.Equal(t, []string{"cancel skipped 1", "next success 1"}, events(service))
+	assert.Equal(t, "the query has already ended", service.history[0].Error)
+}
+
+func TestAttemptsCountPerRule(t *testing.T) {
+	first := longQuery("first", true)
+	first.Condition, first.Threshold = config.RuleConditionMemory, 1
+	service := testService(t, first, longQuery("second", true))
+	executor := &fakeExecutor{err: errors.New("boom")}
+	big := long(1)
+	big.Values = map[string]float64{config.RuleConditionDuration: 90, config.RuleConditionMemory: 5}
+	evaluate(t, service, executor, 0, big)
+	evaluate(t, service, executor, retryDelay, big)
+	for i := 2; i < 7; i++ {
+		evaluate(t, service, executor, time.Duration(i)*retryDelay, long(1))
+	}
+	assert.Equal(t, []string{"first/1", "first/1", "second/1", "second/1", "second/1"}, executor.acts)
+}
+
+func TestQueryKeepsItsStateWhenItStopsWaiting(t *testing.T) {
+	waiting := long(1)
+	waiting.CCNT, waiting.ListedStart = 0, testStart
+	running := long(1)
+	running.ListedStart = testStart
+	rule := longQuery("later", false)
+	rule.For = 20 * time.Second
+	service := testService(t, longQuery("now", false), rule)
+	evaluate(t, service, nil, 0, waiting)
+	evaluate(t, service, nil, 15*time.Second, running)
+	evaluate(t, service, nil, 30*time.Second, running)
+	assert.Equal(t, []string{"now dry_run 1", "later dry_run 1"}, events(service))
+}
+
+func TestChangedRuleWaitsAgain(t *testing.T) {
+	service := testService(t)
+	view := ruleView("a")
+	view.ForSeconds = 30
+	_, saved, err := service.SaveRule(view, 0, "admin")
+	require.NoError(t, err)
+	evaluate(t, service, nil, 0, long(1))
+	saved.Conditions = []config.WorkloadRuleCondition{{Type: config.RuleConditionDuration, Threshold: 80}}
+	_, _, err = service.SaveRule(saved, 1, "admin")
+	require.NoError(t, err)
+	_, _, err = service.SaveRule(ruleView("b"), 2, "admin") // changes nothing for "a"
+	require.NoError(t, err)
+	evaluate(t, service, nil, 20*time.Second, long(1))
+	evaluate(t, service, nil, 40*time.Second, long(1))
+	assert.Equal(t, []string{"custom-2 dry_run 1"}, events(service))
+	evaluate(t, service, nil, 50*time.Second, long(1))
+	assert.Equal(t, []string{"custom-2 dry_run 1", "custom-1 dry_run 1"}, events(service))
+}
+
+func TestActionLimitPerCycle(t *testing.T) {
+	service := testService(t, longQuery("cancel", true))
+	service.cfg.MaxActionsPerCycle = 2
+	executor := &fakeExecutor{}
+	evaluate(t, service, executor, 0, long(1), long(2), long(3))
+	assert.Equal(t, []string{"cancel/1", "cancel/2"}, executor.acts)
+	assert.Equal(t, 1, service.StateView().LastCheck.Deferred)
+	evaluate(t, service, executor, 15*time.Second, long(1), long(2), long(3))
+	assert.Equal(t, []string{"cancel/1", "cancel/2", "cancel/3"}, executor.acts)
+}
+
+func TestOwnSessionsAreNeverTouched(t *testing.T) {
+	rule := longQuery("all", true)
+	rule.IncludeSuperusers = true
+	service := testService(t, rule)
+	own := long(1)
+	own.ApplicationName = "cloudberry-command-center-sql-editor"
+	executor := &fakeExecutor{}
+	evaluate(t, service, executor, 0, own)
+	assert.Empty(t, executor.acts)
+}
+
+func TestEachIdleTimeIsATarget(t *testing.T) {
+	service := testService(t, config.WorkloadRuleConfig{
+		ID: "idle", Enabled: true, Condition: "idle_seconds", Threshold: 60, Action: "log", Enforce: true,
+	})
+	first := idleSession(1, 61)
+	evaluate(t, service, nil, 0, first)
+	evaluate(t, service, nil, 15*time.Second, first)
+	second := first
+	second.IdleSince = testStart.Add(time.Minute)
+	evaluate(t, service, nil, 2*time.Minute, second)
+	assert.Equal(t, []string{"idle logged 1", "idle logged 1"}, events(service))
+	assert.Zero(t, service.history[0].CCNT)
+}
+
+func TestActionsAreAudited(t *testing.T) {
+	service := testService(t, longQuery("cancel", true), longQuery("watch", false))
+	logger := audit.NewLogger(filepath.Join(t.TempDir(), "audit.jsonl"), 10)
+	service.SetAuditLogger(logger)
+	evaluate(t, service, &fakeExecutor{err: errors.New("boom")}, 0, long(42))
 	entries := logger.List(10)
-	if len(entries) != 1 {
-		t.Fatalf("expected one audit entry for the enforced rule only, got %+v", entries)
-	}
-	entry := entries[0]
-	if entry.User != "workload-rule:cancel" || entry.Action != "workload_rule.terminate_query" || entry.Outcome != "failure" {
-		t.Fatalf("unexpected audit entry: %+v", entry)
-	}
-	if !strings.Contains(entry.Target, "ssid=42 ccnt=3") || !strings.Contains(entry.Target, "error=boom") {
-		t.Fatalf("audit target should name the query and the error: %q", entry.Target)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "workload-rule:cancel", entries[0].User)
+	assert.Equal(t, "workload_rule.terminate_query", entries[0].Action)
+	assert.Equal(t, "failure", entries[0].Outcome)
+	assert.Equal(t, "ssid=42 ccnt=5 user=etl database=dw error=boom", entries[0].Target)
+}
+
+func TestOldStateFileIsRead(t *testing.T) {
+	service := testService(t)
+	require.NoError(t, os.WriteFile(service.cfg.StateFile, []byte(`{"version":1,"active":{"x":true},"nextId":7,"history":[
+		{"id":"workload-000007","ruleId":"long","ruleName":"Long","condition":"query_duration_seconds","value":90,"threshold":60,
+		 "ssid":4,"ccnt":2,"action":"terminate_query","dryRun":true,"result":"dry_run"}]}`), 0o600))
+	view := restart(service).StateView()
+	require.Len(t, view.History, 1)
+	assert.Equal(t, []RuleConditionValue{{Type: "query_duration_seconds", Value: 90, Threshold: 60}}, view.History[0].Conditions)
+	assert.EqualValues(t, 4, view.History[0].SSID)
+}
+
+func TestHistoryKeepsActionsApartFromDryRuns(t *testing.T) {
+	history := []RuleEvent{{ID: "old", Result: "success"}, {Result: "dry_run"}, {Result: "dry_run"}, {ID: "new", Result: "dry_run"}}
+	trimmed := trimHistory(history, 1)
+	require.Len(t, trimmed, 2)
+	assert.Equal(t, "old", trimmed[0].ID)
+	assert.Equal(t, "new", trimmed[1].ID)
+}
+
+func ruleView(name string) RuleView {
+	return RuleView{
+		Name: name, Enabled: true, Role: "etl", Action: "terminate_query",
+		Conditions: []config.WorkloadRuleCondition{{Type: config.RuleConditionDuration, Threshold: 60}},
 	}
 }
 
-func TestNeedsSuperuserInfo(t *testing.T) {
+func names(service *RuleService) []string {
+	result := []string{}
+	for _, rule := range service.StateView().Rules {
+		result = append(result, rule.Source+":"+rule.Name)
+	}
+	return result
+}
+
+func TestRulesOfTheUI(t *testing.T) {
+	service := testService(t, longQuery("from-file", false))
+
+	enforced := ruleView("a")
+	enforced.Enforce = true
+	_, _, err := service.SaveRule(enforced, 0, "admin")
+	require.ErrorAs(t, err, new(RuleError), "a new rule must not act")
+
+	previous, a, err := service.SaveRule(ruleView("a"), 0, "admin")
+	require.NoError(t, err)
+	assert.Nil(t, previous)
+	assert.Equal(t, "admin", a.UpdatedBy)
+	_, b, err := service.SaveRule(ruleView("b"), 1, "admin")
+	require.NoError(t, err)
+
+	_, _, err = service.SaveRule(ruleView("c"), 1, "admin")
+	require.ErrorIs(t, err, ErrRuleConflict)
+	_, _, err = service.SaveRule(ruleView("B"), 2, "admin")
+	require.ErrorContains(t, err, "has this name")
+
+	enforced.ID = a.ID
+	previous, _, err = service.SaveRule(enforced, 2, "other")
+	require.NoError(t, err)
+	assert.False(t, previous.Enforce)
+
+	old, err := service.ReorderRules([]string{b.ID, a.ID}, 3)
+	require.NoError(t, err)
+	assert.Equal(t, []string{a.ID, b.ID}, old)
+	_, err = service.ReorderRules([]string{b.ID, b.ID}, 4)
+	require.ErrorAs(t, err, new(RuleError))
+
+	service = restart(service)
+	assert.Equal(t, []string{"file:from-file", "ui:b", "ui:a"}, names(service), "the config file comes first")
+	executor := &fakeExecutor{}
+	evaluate(t, service, executor, 0, long(1))
+	assert.Equal(t, []string{a.ID + "/1"}, executor.acts)
+
+	_, err = service.DeleteRule("from-file", 4)
+	require.ErrorIs(t, err, ErrRuleNotFound, "rules of the config file are read only")
+	_, err = service.DeleteRule(b.ID, 4)
+	require.NoError(t, err)
+	_, c, err := service.SaveRule(ruleView("c"), 5, "admin")
+	require.NoError(t, err)
+	assert.NotEqual(t, b.ID, c.ID, "an id is never used again, the history refers to it")
+}
+
+func TestImportAddsDryRunsOrNothing(t *testing.T) {
+	service := testService(t)
+	enforced := ruleView("a")
+	enforced.Enforce = true
+	added, err := service.ImportRules([]RuleView{enforced, ruleView("a")}, 0, "admin")
+	require.NoError(t, err)
+	require.Len(t, added, 2)
+	assert.False(t, added[0].Enforce)
+	assert.Equal(t, []string{"ui:a", "ui:a (2)"}, names(service))
+
+	longName := ruleView(strings.Repeat("é", 200))
+	_, err = service.ImportRules([]RuleView{longName, longName}, 1, "admin")
+	require.NoError(t, err)
+	assert.Empty(t, restart(service).StateView().ReadOnlyReason, "the file must be readable after a restart")
+
+	bad := ruleView("bad")
+	bad.Action = "explode"
+	_, err = service.ImportRules([]RuleView{ruleView("c"), bad}, 2, "admin")
+	require.ErrorContains(t, err, `rule 2 ("bad")`)
+	assert.Len(t, names(service), 4)
+}
+
+func TestRulesAreReadOnlyWhenTheFileIsBroken(t *testing.T) {
+	service := testService(t)
+	require.NoError(t, os.WriteFile(service.rulesPath, []byte(`{"version":3,"rules":[{"id":"custom-1","name":"x"}]}`), 0o600))
+	service = restart(service)
+	_, _, err := service.SaveRule(ruleView("a"), service.StateView().Version, "admin")
+	require.ErrorIs(t, err, ErrRulesReadOnly)
+	assert.NotEmpty(t, service.StateView().ReadOnlyReason)
+	data, err := os.ReadFile(service.rulesPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "custom-1", "the file must stay for the repair")
+}
+
+func TestChangedPatternIsCheckedAgain(t *testing.T) {
+	service := testService(t)
+	rule := ruleView("a")
+	rule.QueryPattern = "nothing"
+	_, saved, err := service.SaveRule(rule, 0, "admin")
+	require.NoError(t, err)
+	evaluate(t, service, nil, 0, long(1))
+	saved.QueryPattern = `FROM\s+big`
+	_, _, err = service.SaveRule(saved, 1, "admin")
+	require.NoError(t, err)
+	evaluate(t, service, nil, 15*time.Second, long(1))
+	assert.Equal(t, []string{saved.ID + " dry_run 1"}, events(service))
+}
+
+func TestPreview(t *testing.T) {
+	service := testService(t)
+	view := ruleView("")
+	view.Conditions = append(view.Conditions, config.WorkloadRuleCondition{Type: config.RuleConditionCPU, Threshold: 10})
+	_, err := service.TestRule(context.Background(), view)
+	require.Error(t, err, "no session list yet")
+
+	both := map[string]float64{config.RuleConditionDuration: 90, config.RuleConditionCPU: 20}
+	super := runningQuery(3, both)
+	super.Superuser = true
+	other := runningQuery(4, both)
+	other.User = "bob"
+	unseen := RuleSession{SessID: 5, State: "active"}
+	service.gather = func(context.Context) (RuleSnapshot, error) {
+		return RuleSnapshot{Time: testStart, Sessions: []RuleSession{runningQuery(1, both), long(2), super, other, unseen}}, nil
+	}
+	preview, err := service.TestRule(context.Background(), view)
+	require.NoError(t, err)
+	assert.Equal(t, 2, preview.InScope)
+	assert.Equal(t, 1, preview.Protected)
+	assert.Equal(t, 1, preview.Unseen)
+	assert.Equal(t, map[string]int{config.RuleConditionCPU: 1}, preview.Unknown)
+	require.Equal(t, 1, preview.Total)
+	assert.EqualValues(t, 1, preview.Matches[0].SessID)
+	assert.Empty(t, events(service))
+}
+
+func TestFailedCheckIsShown(t *testing.T) {
+	service := testService(t, longQuery("long", true))
+	executor := &fakeExecutor{}
+	service.runOnce(context.Background(), func(context.Context) (RuleSnapshot, error) {
+		return RuleSnapshot{}, errors.New("host db1 is down")
+	}, executor)
+	check := service.StateView().LastCheck
+	require.NotNil(t, check)
+	assert.NotEmpty(t, check.Error)
+	assert.NotContains(t, check.Error, "db1")
+	assert.Empty(t, executor.acts)
+}
+
+func TestLongTextIsCut(t *testing.T) {
+	assert.Equal(t, "a", cutText("aé", 2))
+	data, err := json.Marshal(cutText("aé", 3))
+	require.NoError(t, err)
+	assert.Equal(t, `"aé"`, string(data))
+}
+
+// BenchmarkEvaluate has 500 sessions with 8 kB of SQL text and ten rules. The
+// first evaluation is the expensive one.
+func BenchmarkEvaluate(b *testing.B) {
 	cfg := config.DefaultWorkloadRulesConfig()
-	if NeedsSuperuserInfo(cfg) {
-		t.Fatal("no rules should not need superuser info")
+	for i := range 10 {
+		rule := longQuery(fmt.Sprintf("r%d", i), false)
+		rule.QueryPattern = `insert\s+into\s+(\w+\.)?target_table\b`
+		cfg.Rules = append(cfg.Rules, rule)
 	}
-	cfg.Rules = []config.WorkloadRuleConfig{{ID: "a", Enabled: true, IncludeSuperusers: true}}
-	if NeedsSuperuserInfo(cfg) {
-		t.Fatal("include_superusers rules do not need superuser info")
+	if err := cfg.NormalizeAndValidate(); err != nil {
+		b.Fatal(err)
 	}
-	cfg.Rules = append(cfg.Rules, config.WorkloadRuleConfig{ID: "b", Enabled: true})
-	if !NeedsSuperuserInfo(cfg) {
-		t.Fatal("a rule that skips superusers needs superuser info")
+	service := NewRuleService(cfg, nil)
+	text := make([]byte, maxPatternText)
+	for i := range text {
+		text[i] = "insert "[i%7]
+	}
+	sessions := make([]RuleSession, 500)
+	for i := range sessions {
+		sessions[i] = long(int64(i + 1))
+		sessions[i].QueryText = string(text)
+	}
+	for b.Loop() {
+		service.patterns = nil
+		_ = service.Evaluate(context.Background(), RuleSnapshot{Time: testStart, Sessions: sessions}, nil)
 	}
 }
