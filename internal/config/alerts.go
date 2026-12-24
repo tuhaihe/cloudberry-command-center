@@ -64,6 +64,10 @@ type AlertsConfig struct {
 	HostDiskCritical AlertRuleConfig `config:"host_disk_critical" yaml:"host_disk_critical" json:"hostDiskCritical"`
 	// CoordinatorUnreachable fires when a separate SELECT 1 gets no answer.
 	CoordinatorUnreachable AlertRuleConfig `config:"coordinator_unreachable" yaml:"coordinator_unreachable" json:"coordinatorUnreachable"`
+	// ProbeFailed and ProbeSlow watch the last run of each probe query. A probe
+	// can have its own limit, which replaces the threshold of ProbeSlow.
+	ProbeFailed AlertRuleConfig `config:"probe_failed" yaml:"probe_failed" json:"probeFailed"`
+	ProbeSlow   AlertRuleConfig `config:"probe_slow" yaml:"probe_slow" json:"probeSlow"`
 	// Notifications delivers alert events by webhook and email.
 	Notifications NotificationsConfig `config:"notifications" yaml:"notifications" json:"notifications"`
 }
@@ -90,6 +94,8 @@ func DefaultAlertsConfig() AlertsConfig {
 		HostDiskHigh:           AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 85, For: 5 * time.Minute},
 		HostDiskCritical:       AlertRuleConfig{Enabled: true, Severity: "critical", Threshold: 95, For: time.Minute},
 		CoordinatorUnreachable: AlertRuleConfig{Enabled: true, Severity: "critical", For: 30 * time.Second},
+		ProbeFailed:            AlertRuleConfig{Enabled: true, Severity: "warning", For: 90 * time.Second},
+		ProbeSlow:              AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 5, For: 90 * time.Second},
 		Notifications:          DefaultNotificationsConfig(),
 	}
 }
@@ -113,6 +119,8 @@ func (cfg AlertsConfig) RulesByID() map[string]AlertRuleConfig {
 		"host_disk_critical":      cfg.HostDiskCritical,
 		"data_collection_error":   cfg.DataCollectionError,
 		"coordinator_unreachable": cfg.CoordinatorUnreachable,
+		"probe_failed":            cfg.ProbeFailed,
+		"probe_slow":              cfg.ProbeSlow,
 	}
 }
 
