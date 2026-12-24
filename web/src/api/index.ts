@@ -29,6 +29,7 @@ export * from "./workload";
 export * from "./queries";
 export * from "./actions";
 export * from "./hosts";
+export * from "./errors";
 export * from "./cluster";
 export * from "./storage";
 export * from "./catalog";

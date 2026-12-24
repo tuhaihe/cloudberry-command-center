@@ -47,6 +47,7 @@ import {
 import ErrorAlert from "../components/ErrorAlert";
 import PlanText from "../components/PlanText";
 import PlanReplayPanel from "../components/PlanReplayPanel";
+import { QueryLogErrorsCard } from "../components/LogErrors";
 import QueryDiagnosisPanel from "../components/QueryDiagnosisPanel";
 import { diagnosisSourceFromHistory } from "../diagnosis";
 import QueryStatusBadge from "../components/QueryStatusBadge";
@@ -191,6 +192,7 @@ function QueryHistoryDetailDrawer({
 
             {query.ssid > 0 && (
               <>
+                <QueryLogErrorsCard ssid={query.ssid} ccnt={query.ccnt} start={detail.startTime} end={detail.endTime} />
                 <QueryDiagnosisPanel
                   source={diagnosisSourceFromHistory(detail)}
                   ssid={query.ssid}

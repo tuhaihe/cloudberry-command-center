@@ -34,6 +34,7 @@ const WorkloadRulesPage = lazy(() => import("./pages/WorkloadRulesPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const SessionsPage = lazy(() => import("./pages/SessionsPage"));
 const SessionDetailPage = lazy(() => import("./pages/SessionDetailPage"));
+const ErrorsPage = lazy(() => import("./pages/ErrorsPage"));
 const LocksPage = lazy(() => import("./pages/LocksPage"));
 const QueriesPage = lazy(() => import("./pages/QueriesPage"));
 const QueryDetailPage = lazy(() => import("./pages/QueryDetailPage"));
@@ -91,6 +92,7 @@ export default function App() {
         <Route path="/audit-log" element={<RequireRole role="admin"><AuditLogPage /></RequireRole>} />
         <Route path="/users" element={<RequireRole role="admin"><UsersRolesPage /></RequireRole>} />
         <Route path="/settings" element={<RequireRole role="admin"><SettingsPage /></RequireRole>} />
+        <Route path="/errors" element={<ErrorsPage />} />
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/sql-editor" element={<SqlEditorPage />} />
         <Route path="/resource-groups" element={<WorkloadPage />} />

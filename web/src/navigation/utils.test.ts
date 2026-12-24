@@ -35,6 +35,7 @@ describe("navigation config", () => {
       "sessions",
       "locks",
       "hosts",
+      "errors",
       "alerts",
       "storage",
       "databases",
