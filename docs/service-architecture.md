@@ -93,6 +93,7 @@ Used to discover where to pull segment data from.
 | **Direction** | Coordinator Command Center → segment Command Center (pull). |
 | **Frequency** | Configured by `segment_pull_rate_sec` and `segment_pull_threads` on the coordinator. |
 | **RPC** | **GetPidProcStat**: coordinator sends a `GetPidProcInfoReq` listing `(gp_segment_id, sess_id, pid)` triples discovered via `gp_dist_random('pg_stat_activity')` on the Apache Cloudberry coordinator; segment-host Command Center reads `/proc/<pid>/{stat,status,io,cmdline}` and returns `GetPidProcInfoResponse` containing `GpPidProcInfo` per live process. Stateless on the segment. |
+| **RPC** | **GetLogErrors**: coordinator sends the epoch and sequence number of its last answer; the agent returns the groups of log errors that changed since then and the reading state of every local instance. Asked from all hosts every `log_errors.interval`. An agent without this call answers `Unimplemented` and is shown as unsupported. |
 | **Aggregation** | Coordinator sums deltas across segments per running query (cluster-wide CPU/RSS/IO right now) and feeds 5/15/30-minute EMAs per session and a single cluster-wide rollup. See [Per-process resource statistics](./proc-stats-flow.md). |
 
 Coordinator aggregates this with its own stored data to form a cluster-wide view.
