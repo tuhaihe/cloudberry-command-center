@@ -317,6 +317,9 @@ func DefaultConfig() (*Config, error) {
 		Addrs: []string{"localhost:5432"},
 		DB:    "postgres",
 		User:  "gpadmin",
+		// Without idle connections, every poll opens a new session. It would
+		// end before pg_stat_activity shows it as Command Center's own.
+		MaxIdleConn: 8,
 	}
 	archiverConfig := DefaultArchiverConfig()
 	config := Config{

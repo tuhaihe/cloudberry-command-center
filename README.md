@@ -168,6 +168,8 @@ see them.
 - SQL editor statements are always shown.
 - A connection opened in the last few seconds can appear until Command Center
   finds its name in `pg_stat_activity`.
+  Keep `coordinator_connection.max_idle_conn` above 0 (default 8): without idle
+  connections, every monitoring query opens a new one.
 - `/csv/queries` also has finished queries. Those of a service connection that
   is already closed can appear there for a short time.
 - Host load, "Active queries" on the Dashboard, locks and the query history
