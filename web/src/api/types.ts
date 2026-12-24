@@ -567,11 +567,10 @@ export interface StorageTable {
   schema: string;
   table: string;
   oid: number;
+  /** Number of leaf partitions, 0 for a plain table. */
+  partitions: number;
   tableBytes: number;
   indexBytes: number;
-  dataBytes: number;
-  toastBytes: number;
-  additionalBytes: number;
 }
 
 export interface StorageSkewSegment {
@@ -587,6 +586,22 @@ export interface StorageSkew {
   oid: number;
   coefficient: number;
   segments: StorageSkewSegment[];
+}
+
+export interface DiskForecast {
+  hostname: string;
+  mountPoint: string;
+  status: "filling" | "slow" | "not_growing" | "too_short";
+  /** Length of the history that was used. */
+  days: number;
+  bytesPerDay: number;
+  earliest?: string;
+  latest?: string;
+}
+
+export interface DatabaseError {
+  database: string;
+  error: string;
 }
 
 export interface StorageWorkfileSegment {
@@ -632,8 +647,15 @@ export interface StorageOverviewResponse {
   workfileSegments: StorageWorkfileSegment[];
   workfileQueries: StorageWorkfileQuery[];
   collectedAt: string;
+  /** Schemas, tables and skew come from the last maintenance scan. */
+  scannedAt: string | null;
+  skewCheckedAt: string | null;
+  skewMaxTables: number;
+  databaseErrors: DatabaseError[];
   hostDisks: HostFilesystemInfo[];
   hostDisksError?: string;
+  forecasts: DiskForecast[];
+  forecastsError?: string;
 }
 
 export interface TableObjectNode {
@@ -761,11 +783,24 @@ export interface RecommendationItem {
   reason: string;
   measurements: RecommendationMeasurement[];
   suggestion: string;
+  lock: string;
+  cost: string;
   hint?: string;
+  /** Set when the finding is about partitions of the table. */
+  partitionCount?: number;
+  partitions?: RecommendationPart[];
+}
+
+/** One partition; the list has only the worst ones. */
+export interface RecommendationPart {
+  schema: string;
+  table: string;
+  reason: string;
+  measurements: RecommendationMeasurement[];
+  suggestion: string;
 }
 
 export interface RecommendationThresholds {
-  cacheTtl: number;
   vacuumMinDeadTuples: number;
   vacuumDeadTuplePercent: number;
   vacuumBloatPercent: number;
@@ -775,22 +810,169 @@ export interface RecommendationThresholds {
   analyzeNeverMinTableBytes: number;
   skewMinCoefficient: number;
   skewMinRows: number;
+  skewMaxTables: number;
+  aoHiddenMaxTables: number;
+  indexBloatPercent: number;
+  indexMinBytes: number;
+  freezeMinAge: number;
 }
 
-export interface RecommendationCounts {
-  vacuum: number;
-  analyze: number;
-  skew: number;
+export interface ScanSchedule {
+  enabled: boolean;
+  /** HH:MM in the time zone of the coordinator host. */
+  start: string;
+  end: string;
+}
+
+export interface ScanRun {
+  trigger: "schedule" | "manual" | "startup";
+  user?: string;
+  startedAt: string;
+  finishedAt?: string;
+  outcome?: "completed" | "partial" | "failed" | "out_of_time" | "interrupted";
+  error?: string;
+  database?: string;
+  done: number;
+  total: number;
+}
+
+export interface ScanStatus {
+  schedule: ScanSchedule;
+  fromConfig: boolean;
+  version: number;
+  editable: boolean;
+  timeZone: string;
+  nextRun: string | null;
+  running: ScanRun | null;
+  lastRun: ScanRun | null;
+}
+
+export interface ScannedDatabase {
+  database: string;
+  scannedAt: string;
+  durationMs: number;
+  tables: number;
+  warnings: string[];
 }
 
 export interface RecommendationsResponse {
-  generatedAt: string;
-  durationMs: number;
-  scannedTables: number;
   thresholds: RecommendationThresholds;
-  counts: RecommendationCounts;
+  counts: Record<string, number>;
   recommendations: RecommendationItem[];
-  fromCache: boolean;
+  databases: ScannedDatabase[];
+  /** Databases that failed in the last scan; what is shown for them is older. */
+  databaseErrors: DatabaseError[];
+  scan: ScanStatus;
+}
+
+export type TableUseKind = "cold" | "unclear" | "read";
+export type ActivitySource = "gp_relaccess_stats" | "counters";
+export type RelaccessState =
+  | "active"
+  | "disabled"
+  | "not_installed"
+  | "not_loaded"
+  | "not_available"
+  | "failed";
+
+export interface TableUse {
+  database: string;
+  schema: string;
+  table: string;
+  oid: number;
+  relKind: string;
+  partitions: number;
+  sizeBytes: number;
+  tableBytes: number;
+  indexBytes: number;
+  observedSince: string;
+  lastRead: string | null;
+  lastWrite: string | null;
+  lastReader?: string;
+  lastWriter?: string;
+  /** Statements; null when only the counters of the segments are known. */
+  reads: number | null;
+  writes: number | null;
+  filesChangedAt: string | null;
+  source: ActivitySource;
+  use: TableUseKind;
+  /** Days without a known read, up to the scan. */
+  unreadDays: number;
+  scannedAt: string;
+}
+
+export interface TableSum {
+  tables: number;
+  bytes: number;
+}
+
+export interface DatabaseActivity {
+  database: string;
+  scannedAt: string;
+  tables: number;
+  source: ActivitySource;
+  relaccess: RelaccessState;
+  fileTimes: boolean;
+  observedSince: string;
+  restarted?: string;
+  error?: string;
+}
+
+export interface TableActivityResponse {
+  days: number;
+  databases: DatabaseActivity[];
+  cold: TableSum;
+  unclear: TableSum;
+  read: TableSum;
+  /** Small tables that the scan does not list one by one. */
+  other: TableSum;
+  items: TableUse[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface SizeHistoryState {
+  available: boolean;
+  reason?: string;
+}
+
+export interface SizeGrowth {
+  database: string;
+  schema?: string;
+  table?: string;
+  firstAt: string;
+  lastAt: string;
+  firstBytes: number;
+  lastBytes: number;
+  /** Null until the sizes span at least one day. */
+  bytesPerDay: number | null;
+}
+
+export interface SizePoint {
+  database?: string;
+  time: string;
+  tableBytes: number;
+  indexBytes: number;
+}
+
+export interface TableGrowthResponse {
+  databases: SizeGrowth[];
+  points: SizePoint[];
+  items: SizeGrowth[];
+  total: number;
+  page: number;
+  pageSize: number;
+  days: number;
+  history: SizeHistoryState;
+}
+
+export interface TableHistoryResponse {
+  /** Null when the last scan does not list the table. */
+  use: TableUse | null;
+  points: SizePoint[];
+  days: number;
+  history: SizeHistoryState;
 }
 
 export interface ConfigAdvisorDetail {

@@ -16,18 +16,26 @@
  * permissions and limitations under the License.
  */
 
-import { get, type RequestOptions } from "./http";
+import { get, post, type RequestOptions } from "./http";
 import type {
   ConfigAdvisorReport,
   HostConfigAdvisorReport,
   RecommendationsResponse,
+  ScanSchedule,
+  ScanStatus,
 } from "./types";
 
-export function getRecommendations(refresh = false, options: RequestOptions = {}) {
-  return get<RecommendationsResponse>(
-    `/api/recommendations${refresh ? "?refresh=true" : ""}`,
-    options,
-  );
+export function getRecommendations(options: RequestOptions = {}) {
+  return get<RecommendationsResponse>("/api/recommendations", options);
+}
+
+export function runMaintenanceScan() {
+  return post<ScanStatus>("/api/recommendations/run", {});
+}
+
+/** `version` is the one the user edited; the server refuses an outdated one. */
+export function setScanSchedule(schedule: ScanSchedule, version: number) {
+  return post<ScanStatus>("/api/recommendations/schedule", { ...schedule, version });
 }
 
 export function getConfigAdvisor(options: RequestOptions = {}) {

@@ -137,15 +137,11 @@ export interface ClusterVacuumResponse {
   progress: VacuumProgressInfo[];
   backlog: RecommendationItem[];
   backlogTotal: number;
-  backlogFromCache: boolean;
   backlogError?: string;
 }
 
-export function getClusterVacuum(refresh = false, options: RequestOptions = {}) {
-  return get<ClusterVacuumResponse>(
-    `/api/cluster/vacuum${refresh ? "?refresh=true" : ""}`,
-    options,
-  );
+export function getClusterVacuum(options: RequestOptions = {}) {
+  return get<ClusterVacuumResponse>("/api/cluster/vacuum", options);
 }
 
 // ---------------------------------------------------------------------------
