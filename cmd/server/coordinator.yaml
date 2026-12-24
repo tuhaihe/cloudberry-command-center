@@ -48,6 +48,12 @@ app:
 #   default_role: self          # only the user's own queries and sessions
 #   basic_roles: [cc_viewers]   # members still see everything
 
+# Daily maintenance scan (see "Maintenance scan and table insights" in README.md).
+# recommendations:
+#   state_file: /var/lib/cloudberry-command-center/recommendations.json
+#   scan_start: "01:00"   # local time of this host
+#   scan_end: "05:00"
+
 # Alert notifications (see "Alert notifications" in README.md). The *_env
 # settings name environment variables; never put the secrets in this file.
 # alerts:

@@ -117,8 +117,7 @@ func (s *Server) SetMetricsHistory(service *metricshistory.Service) {
 	}
 }
 
-// SetRecommendationsService attaches the optional cached maintenance
-// recommendation service.
+// SetRecommendationsService attaches the optional maintenance scan.
 func (s *Server) SetRecommendationsService(service *recommendations.Service) {
 	s.recommendationService = service
 }
@@ -194,6 +193,8 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	action("/api/action/terminate-queries", "terminate-queries", s.handleTerminateQueries)
 	action("/api/action/terminate-sessions", "terminate-sessions", s.handleTerminateSessions)
 	action("/api/action/move-query-rsg", "move-query-rsg", s.handleMoveQueryToResourceGroup)
+	action("/api/recommendations/run", "run-maintenance-scan", s.handleRunRecommendations)
+	action("/api/recommendations/schedule", "set-scan-schedule", s.handleSetScanSchedule)
 	action("/api/alerts/ack", "ack-alert", s.handleAckAlert)
 	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
 	handle("/api/sql/meta", s.handleGetSQLMeta)

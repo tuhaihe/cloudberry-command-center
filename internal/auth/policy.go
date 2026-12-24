@@ -138,7 +138,9 @@ var policies = map[string]Policy{
 	"/api/action/terminate-session":  operate,
 	"/api/action/terminate-sessions": operate,
 	"/api/alerts/ack":                operate,
+	"/api/recommendations/run":       operate,
 
+	"/api/recommendations/schedule": {Method: http.MethodPost, MinRole: RoleAdmin},
 	"/api/alerts/test-notification": {Method: http.MethodPost, MinRole: RoleAdmin},
 	"/api/audit-log":                readAdmin,
 	"/api/roles":                    readAdmin,

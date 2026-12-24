@@ -78,6 +78,7 @@ type AgentApp struct {
 	alertService         *alerts.Service
 	sqlEditorService     *sqleditor.Service
 	workloadRuleService  *workload.RuleService
+	maintenanceScan      *recommendations.Service
 	filelock             *flock.Flock
 }
 
@@ -367,6 +368,12 @@ func NewApp(
 		sqlEditorService:    sqleditor.NewService(config.SQLEditor, config.CoordinatorConnection, baseApp.L()),
 		workloadRuleService: workload.NewRuleService(config.WorkloadRules, baseApp.L()),
 	}
+	// Only the UI shows the results of the scan.
+	if config.Role == "coordinator" && config.UIPort > 0 {
+		if agentApp.maintenanceScan, err = recommendations.NewService(config.Recommendations, nil, baseApp.L()); err != nil {
+			return nil, err
+		}
+	}
 	if config.Role == "coordinator" && config.Alerts.Enabled {
 		if err = agentApp.alertService.ConfigureNotifications(config.ClusterID, os.LookupEnv); err != nil {
 			return nil, err
@@ -472,7 +479,7 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer := httpui.NewServer(app.L(), app.getCoordinatorServer, app.actionServer, app.Config.ClusterID)
 	uiServer.SetHistoryService(queryhistory.NewService(app.Config))
 	uiServer.SetMetricsHistory(metricshistory.NewService(app.Config))
-	uiServer.SetRecommendationsService(recommendations.NewService(app.Config.Recommendations, app.L()))
+	uiServer.SetRecommendationsService(app.maintenanceScan)
 	uiServer.ConfigureAuth(app.Config.Auth, app.Config.CoordinatorConnection)
 	uiServer.SetAuditLogger(app.auditLog())
 	uiServer.SetAuthManager(app.authManager)
@@ -755,6 +762,9 @@ func Run(ctx context.Context, configFile string) error {
 		defer ctxF()
 		agentApp.RunAlerts(ctxC)
 		agentApp.RunWorkloadRules(ctxC)
+		if agentApp.maintenanceScan != nil {
+			go agentApp.maintenanceScan.Run(ctxC)
+		}
 		if err = coordinator.InitBG(ctxC, logger, coordinatorSentinel, cfg, backgroundStorage); err != nil {
 			agentApp.awaitOutageNotice(ctxC, agentApp.probeCoordinator)
 			logger.Fatal(err.Error())

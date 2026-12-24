@@ -85,6 +85,14 @@ FROM pg_available_extensions
 ORDER BY name`
 )
 
+// untrackedSessionQs keep the reads of a session out of the statistics counters
+// and out of gp_relaccess_stats. The parameter of the extension exists only
+// where its library is loaded.
+var untrackedSessionQs = []string{
+	"SET track_counts = off",
+	"SELECT set_config(name, 'off', false) FROM pg_settings WHERE name = 'gp_relaccess_stats.enabled' AND setting = 'on'",
+}
+
 // connectToDatabase creates a temporary connection to a specific database.
 // It tries every configured coordinator address in order so that a promoted
 // standby is still reachable; the default connection does the same through
@@ -145,6 +153,14 @@ func connectToDatabaseAt(ctx context.Context, log *zap.SugaredLogger, dbConfig c
 		// Close the connection before returning error
 		_ = db.Close()
 		return nil, fmt.Errorf("error setting up bypass option for database %s: %w", dbName, err)
+	}
+
+	// Command Center reads tables to count rows. That must not make a table
+	// look used. A role without the right to change this is only less exact.
+	for _, stmt := range untrackedSessionQs {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			log.Debugf("cannot hide own reads in database %s: %v", dbName, err)
+		}
 	}
 
 	// Create and return a Connection wrapper

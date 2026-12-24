@@ -65,14 +65,12 @@ type clusterVacuumResponse struct {
 	Progress          []gp.VacuumProgressItem `json:"progress"`
 	Backlog           []gp.Recommendation     `json:"backlog"`
 	BacklogTotal      int                     `json:"backlogTotal"`
-	BacklogFromCache  bool                    `json:"backlogFromCache"`
 	BacklogError      string                  `json:"backlogError,omitempty"`
 }
 
 // handleGetClusterVacuum serves GET /api/cluster/vacuum. It combines current
-// per-segment pg_stat_progress_vacuum rows with the existing cached
-// recommendations' VACUUM backlog. A recommendation scan failure does not hide
-// the live progress data.
+// per-segment pg_stat_progress_vacuum rows with the VACUUM recommendations of
+// the last maintenance scan.
 func (s *Server) handleGetClusterVacuum(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -101,20 +99,15 @@ func (s *Server) handleGetClusterVacuum(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	force := r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1"
-	snapshot, fromCache, recErr := s.recommendationService.Get(ctx, force)
-	if recErr != nil {
-		s.logger.Warnf("UI vacuum backlog query error: %v", recErr)
-		resp.BacklogError = recErr.Error()
-		writeJSON(w, http.StatusOK, resp)
-		return
+	recs, scanned := s.recommendationService.Recommendations()
+	if !scanned {
+		resp.BacklogError = "the first maintenance scan has not finished yet"
 	}
-	for _, rec := range snapshot.Recommendations {
-		if rec.Kind == "VACUUM" {
+	for _, rec := range recs {
+		if rec.Kind == gp.KindVacuum {
 			resp.Backlog = append(resp.Backlog, rec)
 		}
 	}
 	resp.BacklogTotal = len(resp.Backlog)
-	resp.BacklogFromCache = fromCache
 	writeJSON(w, http.StatusOK, resp)
 }
