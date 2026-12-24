@@ -19,9 +19,13 @@ package workload
 import (
 	"fmt"
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
+
+const allTablespaces = "*"
 
 // Tablespace is a tablespace that an I/O limit can name.
 type Tablespace struct {
@@ -90,4 +94,84 @@ func parseIOLimit(stored string, tablespaces []Tablespace) ([]IOLimit, error) {
 		limits = append(limits, limit)
 	}
 	return limits, nil
+}
+
+// The server's parser takes only such names; others are given by their OID.
+var plainTablespaceName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+// formatIOLimit checks limits and returns the value for the DDL.
+func formatIOLimit(limits []IOLimit, tablespaces []Tablespace) (string, error) {
+	if len(limits) == 0 {
+		return "-1", nil
+	}
+	seen := make(map[string]bool)
+	parts := make([]string, 0, len(limits))
+	for i := range limits {
+		limit := &limits[i]
+		name := limit.Tablespace
+		if name == allTablespaces && len(limits) > 1 {
+			return "", invalidChange("a limit for all tablespaces cannot be combined with others")
+		}
+		if seen[name] {
+			return "", invalidChange("tablespace %q has two I/O limits", name)
+		}
+		seen[name] = true
+		if name != allTablespaces {
+			at := slices.IndexFunc(tablespaces, func(t Tablespace) bool { return t.Name == name })
+			if at < 0 {
+				return "", invalidChange("tablespace %q does not exist", name)
+			}
+			if !plainTablespaceName.MatchString(name) {
+				name = strconv.FormatInt(tablespaces[at].OID, 10)
+			}
+		}
+		settings := make([]string, 0, len(ioLimitFields))
+		for _, field := range ioLimitFields {
+			value := *field.value(limit)
+			if value == nil {
+				continue
+			}
+			if *value < 2 || *value > field.max {
+				return "", invalidChange("%s of tablespace %q must be between 2 and %d", field.label, limit.Tablespace, field.max)
+			}
+			settings = append(settings, field.key+"="+strconv.FormatInt(*value, 10))
+		}
+		if len(settings) == 0 {
+			return "", invalidChange("tablespace %q has no I/O limit; enter a value or remove it", limit.Tablespace)
+		}
+		parts = append(parts, name+":"+strings.Join(settings, ","))
+	}
+	return strings.Join(parts, ";"), nil
+}
+
+// addIOLimit adds the change of io_limit, if there is one, as the first change:
+// it depends on the disks of every host, so it is the most likely to fail, and
+// then nothing else has been changed yet.
+func (p *GroupPlan) addIOLimit(state *GroupState, change GroupChange, group *ResourceGroup) error {
+	if change.IOLimits == nil {
+		return nil
+	}
+	to, err := formatIOLimit(*change.IOLimits, state.Tablespaces)
+	if err != nil {
+		return err
+	}
+	item := SettingChange{Name: "io_limit", To: "'" + to + "'"}
+	from := "-1"
+	if group != nil {
+		if group.IOLimits == nil {
+			return invalidChange("the current io_limit %q is not understood; change it with SQL", group.IOLimit)
+		}
+		if from, err = formatIOLimit(group.IOLimits, state.Tablespaces); err != nil {
+			from = group.IOLimit
+		}
+		item.From = "'" + from + "'"
+	}
+	if from == to {
+		return nil
+	}
+	if !state.IOLimitSupported {
+		return invalidChange("io_limit needs gp_resource_manager = group-v2 and a database version that has io_limit")
+	}
+	p.Changes = append([]SettingChange{item}, p.Changes...)
+	return nil
 }
