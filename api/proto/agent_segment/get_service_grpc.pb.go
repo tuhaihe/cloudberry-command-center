@@ -38,6 +38,7 @@ const (
 	GetQueryInfo_GetMetricQueries_FullMethodName = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetMetricQueries"
 	GetQueryInfo_GetPidProcStat_FullMethodName   = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetPidProcStat"
 	GetQueryInfo_GetHostStat_FullMethodName      = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetHostStat"
+	GetQueryInfo_GetNodeSamples_FullMethodName   = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetNodeSamples"
 )
 
 // GetQueryInfoClient is the client API for GetQueryInfo service.
@@ -47,6 +48,9 @@ type GetQueryInfoClient interface {
 	GetMetricQueries(ctx context.Context, in *GetQueriesInfoReq, opts ...grpc.CallOption) (*GetQueriesInfoResponse, error)
 	GetPidProcStat(ctx context.Context, in *GetPidProcInfoReq, opts ...grpc.CallOption) (*GetPidProcInfoResponse, error)
 	GetHostStat(ctx context.Context, in *GetHostStatReq, opts ...grpc.CallOption) (*GetHostStatResponse, error)
+	// GetNodeSamples waits for the samples that the given processes send for one
+	// collection, and returns what arrived in time.
+	GetNodeSamples(ctx context.Context, in *GetNodeSamplesReq, opts ...grpc.CallOption) (*GetNodeSamplesResponse, error)
 }
 
 type getQueryInfoClient struct {
@@ -87,6 +91,16 @@ func (c *getQueryInfoClient) GetHostStat(ctx context.Context, in *GetHostStatReq
 	return out, nil
 }
 
+func (c *getQueryInfoClient) GetNodeSamples(ctx context.Context, in *GetNodeSamplesReq, opts ...grpc.CallOption) (*GetNodeSamplesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetNodeSamplesResponse)
+	err := c.cc.Invoke(ctx, GetQueryInfo_GetNodeSamples_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GetQueryInfoServer is the server API for GetQueryInfo service.
 // All implementations must embed UnimplementedGetQueryInfoServer
 // for forward compatibility.
@@ -94,6 +108,9 @@ type GetQueryInfoServer interface {
 	GetMetricQueries(context.Context, *GetQueriesInfoReq) (*GetQueriesInfoResponse, error)
 	GetPidProcStat(context.Context, *GetPidProcInfoReq) (*GetPidProcInfoResponse, error)
 	GetHostStat(context.Context, *GetHostStatReq) (*GetHostStatResponse, error)
+	// GetNodeSamples waits for the samples that the given processes send for one
+	// collection, and returns what arrived in time.
+	GetNodeSamples(context.Context, *GetNodeSamplesReq) (*GetNodeSamplesResponse, error)
 	mustEmbedUnimplementedGetQueryInfoServer()
 }
 
@@ -112,6 +129,9 @@ func (UnimplementedGetQueryInfoServer) GetPidProcStat(context.Context, *GetPidPr
 }
 func (UnimplementedGetQueryInfoServer) GetHostStat(context.Context, *GetHostStatReq) (*GetHostStatResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetHostStat not implemented")
+}
+func (UnimplementedGetQueryInfoServer) GetNodeSamples(context.Context, *GetNodeSamplesReq) (*GetNodeSamplesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetNodeSamples not implemented")
 }
 func (UnimplementedGetQueryInfoServer) mustEmbedUnimplementedGetQueryInfoServer() {}
 func (UnimplementedGetQueryInfoServer) testEmbeddedByValue()                      {}
@@ -188,6 +208,24 @@ func _GetQueryInfo_GetHostStat_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GetQueryInfo_GetNodeSamples_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetNodeSamplesReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GetQueryInfoServer).GetNodeSamples(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GetQueryInfo_GetNodeSamples_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GetQueryInfoServer).GetNodeSamples(ctx, req.(*GetNodeSamplesReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // GetQueryInfo_ServiceDesc is the grpc.ServiceDesc for GetQueryInfo service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -206,6 +244,10 @@ var GetQueryInfo_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetHostStat",
 			Handler:    _GetQueryInfo_GetHostStat_Handler,
+		},
+		{
+			MethodName: "GetNodeSamples",
+			Handler:    _GetQueryInfo_GetNodeSamples_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

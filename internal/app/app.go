@@ -49,6 +49,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/httpcsv"
 	"github.com/apache/cloudberry-command-center/internal/httpui"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
+	"github.com/apache/cloudberry-command-center/internal/nodeprogress"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
@@ -77,6 +78,7 @@ type AgentApp struct {
 	alertService         *alerts.Service
 	sqlEditorService     *sqleditor.Service
 	workloadRuleService  *workload.RuleService
+	nodeSamples          *nodeprogress.Store
 	filelock             *flock.Flock
 }
 
@@ -365,17 +367,18 @@ func NewApp(
 		alertService:        alerts.NewService(config.Alerts, baseApp.L()),
 		sqlEditorService:    sqleditor.NewService(config.SQLEditor, config.CoordinatorConnection, baseApp.L()),
 		workloadRuleService: workload.NewRuleService(config.WorkloadRules, baseApp.L()),
+		nodeSamples:         nodeprogress.NewStore(),
 	}
 	if config.Role == "segment" {
 		agentApp.SetQIServer = &grpc.SetQueryInfoServer{Logger: baseApp.L(), LogWorkAmount: config.SegmentLogWorkAmount, RQStorage: backgroundStorage.RQStorage, SessionsStorage: backgroundStorage.SessionStorage}
 		pb.RegisterSetQueryInfoServer(s, agentApp.SetQIServer)
-		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxMessageSize), RQStorage: backgroundStorage.RQStorage})
+		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxMessageSize), RQStorage: backgroundStorage.RQStorage, NodeSamples: agentApp.nodeSamples})
 		pb.RegisterAgentControlServer(s, &grpc.AgentControlServer{Logger: baseApp.L(), RQStorage: backgroundStorage.RQStorage})
 	}
 	if config.Role == "coordinator" {
 		agentApp.SetQIServer = &grpc.SetQueryInfoServer{Logger: baseApp.L(), UpdateSessionMetrics: true, RQStorage: backgroundStorage.RQStorage, SessionsStorage: backgroundStorage.SessionStorage}
 		pb.RegisterSetQueryInfoServer(s, agentApp.SetQIServer)
-		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxOuterMessageSize), RQStorage: backgroundStorage.RQStorage})
+		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxOuterMessageSize), RQStorage: backgroundStorage.RQStorage, NodeSamples: agentApp.nodeSamples})
 		pb.RegisterAgentControlServer(s, &grpc.AgentControlServer{Logger: baseApp.L(), RQStorage: backgroundStorage.RQStorage})
 
 		getCoordinatorInfo := grpc.NewGetCoordinatorInfoServer(config.ClusterID, baseApp.L(), int(config.MaxOuterMessageSize), backgroundStorage, time.Duration(config.ExtensionsCacheTTL*float64(time.Second)), config.ExtendedProcfsStat)
@@ -694,6 +697,7 @@ func Run(ctx context.Context, configFile string) error {
 		clientProcessor := uds.NewProcessor(
 			logger,
 			agentApp.SetQIServer,
+			agentApp.nodeSamples,
 			uds.WithBufferSize(agentApp.Config.UDSBuffer),
 		)
 
