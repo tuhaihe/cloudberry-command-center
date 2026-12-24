@@ -37,6 +37,7 @@ import (
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
 	"github.com/apache/cloudberry-command-center/internal/config"
 	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
+	"github.com/apache/cloudberry-command-center/internal/logerrors"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
@@ -61,6 +62,7 @@ type Server struct {
 	sqlEditor             *sqleditor.Service
 	workloadRules         *workload.RuleService
 	settings              *settingsSnapshot
+	logErrors             *logerrors.Cluster
 	loginLimiter          *loginLimiter
 	// authenticateLogin checks a login password; tests replace it.
 	authenticateLogin func(ctx context.Context, pg config.PGConfig, authConfig config.AuthConfig, username, password string) (*authn.Identity, error)
@@ -142,6 +144,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/config-advisor", s.handleGetConfigAdvisor)
 	mux.HandleFunc("/api/config-advisor/os", s.handleGetHostConfigAdvisor)
 	mux.HandleFunc("/api/pxf", s.handleGetPXF)
+	mux.HandleFunc("/api/errors", s.handleGetErrors)
 	mux.HandleFunc("/api/backups", s.handleGetBackups)
 
 	// Authentication and audit (the global middleware allows login/me/logout).
