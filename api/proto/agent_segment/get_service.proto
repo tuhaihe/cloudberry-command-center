@@ -28,6 +28,7 @@ service GetQueryInfo {
     rpc GetMetricQueries (GetQueriesInfoReq) returns (GetQueriesInfoResponse) {}
     rpc GetPidProcStat (GetPidProcInfoReq) returns (GetPidProcInfoResponse) {}
     rpc GetHostStat (GetHostStatReq) returns (GetHostStatResponse) {}
+    rpc GetLogErrors (GetLogErrorsReq) returns (GetLogErrorsResponse) {}
 }
 
 message GetHostStatReq {
@@ -138,4 +139,76 @@ message GetPidProcInfoReq {
     // containing only fields required to build RuntimeMetrics on coordinator.
     // Default false keeps backward-compatible full rows for direct callers.
     bool runtime_metrics_only = 2;
+}
+
+message GetLogErrorsReq {
+    // epoch and after_seq of the last response. The agent returns all groups
+    // when the epoch is not its own.
+    string epoch     = 1;
+    uint64 after_seq = 2;
+}
+
+message GetLogErrorsResponse {
+    bool enabled                    = 1;
+    // epoch changes when the agent restarts. Groups of an older epoch are void.
+    string epoch                    = 2;
+    // groups that changed after after_seq, in the order of seq
+    repeated LogErrorGroup groups   = 3;
+    uint64 last_seq                 = 4;
+    // more groups are waiting: ask again with last_seq
+    bool more                       = 5;
+    repeated LogErrorSource sources = 6;
+    // problem of the whole host, for example no database instance found
+    string error                    = 7;
+    // groups removed because of the size limit
+    uint64 dropped_groups           = 8;
+}
+
+// LogErrorGroup counts the log records of one query, segment, severity and
+// SQLSTATE. Records without a query (ssid or ccnt 0) are grouped by minute.
+message LogErrorGroup {
+    uint64 id                             = 1; // unique within an epoch
+    uint64 seq                            = 2; // grows with every change
+    string data_dir                       = 3;
+    int32 dbid                            = 4;
+    int32 segindex                        = 5;
+    int32 ssid                            = 6;
+    int32 ccnt                            = 7;
+    string severity                       = 8;
+    string sqlstate                       = 9;
+    int64 count                           = 10;
+    google.protobuf.Timestamp first_time  = 11;
+    google.protobuf.Timestamp last_time   = 12;
+    repeated LogErrorSample samples       = 13; // distinct messages, up to a limit
+    // start of the postmaster in Unix seconds: ssid starts again with it.
+    // 0 when the record is older than the running postmaster.
+    int64 postmaster_start                = 14;
+}
+
+message LogErrorSample {
+    google.protobuf.Timestamp time = 1;
+    string message                 = 2;
+    string hint                    = 3;
+    string user                    = 4;
+    string database                = 5;
+    string remote_host             = 6;
+    int64 pid                      = 7;
+    int32 slice_id                 = 8;
+    // These can hold SQL text and are empty unless the agent is told to
+    // capture statements.
+    string detail                  = 9;
+    string context                 = 10;
+    string statement               = 11;
+}
+
+// LogErrorSource is the reading state of the log of one database instance.
+message LogErrorSource {
+    string data_dir         = 1;
+    int32 dbid              = 2;
+    int32 segindex          = 3;
+    string log_file         = 4;
+    string error            = 5; // why the log cannot be read
+    int64 backlog_bytes     = 6; // written by the server, not read yet
+    int64 skipped_bytes     = 7; // never read, because the agent was too far behind
+    int64 malformed_records = 8;
 }
