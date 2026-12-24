@@ -45,16 +45,18 @@ export default function QueryDiagnosisPanel({
   completed?: boolean;
 }) {
   const canViewAll = useCan("viewAll"); // the links lead to cluster pages
-  const { data: replay, loading, error } = useApi(
+  const { data: loaded, loading, error } = useApi(
     () => getQueryRuntimeReplay(ssid, ccnt),
     [ssid, ccnt],
     completed ? 0 : 5000,
   );
+  // 404: an ended session, for a user who sees only their own work. The hook
+  // keeps the last data, which must not stay in the diagnosis.
+  const notFound = isNotFound(error);
+  const replay = notFound ? null : loaded;
   const report = diagnoseQuery(source, replay);
   const warningCount = report.findings.filter((finding) => finding.severity !== "info").length;
   const issueCount = report.findings.length;
-  // 404: an ended session, for a user who sees only their own work.
-  const notFound = isNotFound(error);
   const noReplay = notFound || (!loading && !error && replay && !replay.available);
 
   return (
