@@ -127,6 +127,7 @@ type (
 		sessMap       SessionMapT
 		rqStorage     *storage.RunningQueriesStorage
 		procfsStorage *storage.ProcfsStorage
+		notes         sessionNotes
 	}
 )
 
@@ -146,6 +147,7 @@ func NewSessionsStorage(l *zap.SugaredLogger, rqStorage *storage.RunningQueriesS
 		l:             l,
 		rqStorage:     rqStorage,
 		procfsStorage: procfsStorage,
+		notes:         sessionNotes{bySession: make(map[int]*sessionNote)},
 	}
 }
 
@@ -217,6 +219,18 @@ func (rq *RunningQueriesInfo) EndCurrentQuery(ccnt int32, level int) {
 	for newLevel = level - 1; newLevel > 0 && rq.Ccnts[newLevel] == -1; newLevel-- {
 	}
 	rq.Ccnts = rq.Ccnts[:newLevel+1]
+}
+
+// hasCaller reports whether a query at this level runs inside another reported
+// query. The collector does not report utility statements, so a query in a DO
+// block has a level above 0 but no caller.
+func (rq *RunningQueriesInfo) hasCaller(level int) bool {
+	for i := 0; i < level && i < len(rq.Ccnts); i++ {
+		if rq.Ccnts[i] != -1 {
+			return true
+		}
+	}
+	return false
 }
 
 func (rq *RunningQueriesInfo) GetCurrentQuery() int32 {
@@ -897,6 +911,8 @@ func (s *SessionsStorage) UpdateSessionQuery(
 	if valS != nil {
 		valS.SessionLock.Lock()
 		defer valS.SessionLock.Unlock()
+
+		s.noteQuery(qKey, qStatus, newQuery && valS.SessionData.RunningQueries.hasCaller(level), level <= 0)
 
 		// register last running query
 		valS.SessionData.LastQuery = qKey.Ccnt

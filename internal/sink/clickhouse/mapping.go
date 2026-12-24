@@ -693,6 +693,20 @@ func StatementsMapping() *tableMapping {
 		col("stddev_time", kindF64, true, agg, keys("stddevTime", "stddev_time")),
 		col("total_time", kindF64, true, agg, keys("totalTime", "total_time")),
 		col("query_slices", kindU64, true, keys("slices")),
+		col("agg_key", kindU64, false, keys("aggKey", "agg_key")),
+	)
+	usage := keys("usage")
+	cols = append(cols,
+		col("application_name", kindString, true, usage, keys("applicationName", "application_name")),
+		col("usage_statements", kindU64, true, usage, keys("statements")),
+		col("usage_run_seconds", kindF64, true, usage, keys("runSeconds", "run_seconds")),
+		col("usage_queue_seconds", kindF64, true, usage, keys("queueSeconds", "queue_seconds")),
+		col("usage_errors", kindU64, true, usage, keys("errors")),
+		col("usage_canceled", kindU64, true, usage, keys("canceled")),
+		col("usage_cpu_seconds", kindF64, true, usage, keys("cpuSeconds", "cpu_seconds")),
+		col("usage_read_bytes", kindU64, true, usage, keys("readBytes", "read_bytes")),
+		col("usage_write_bytes", kindU64, true, usage, keys("writeBytes", "write_bytes")),
+		col("usage_spill_bytes", kindU64, true, usage, keys("spillBytes", "spill_bytes")),
 	)
 	return &tableMapping{table: TableStatements, columns: cols}
 }

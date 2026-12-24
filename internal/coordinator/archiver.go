@@ -58,7 +58,43 @@ func getQueryStatForWrite(qT *pbm.TotalQueryData, clusterID string, hostname str
 		SessionState:      qT.QueryStat.SessionState,
 		Message:           qT.QueryStat.Message,
 		Slices:            qT.QueryStat.Slices,
+		Usage:             qT.QueryStat.Usage,
 	}
+}
+
+// queryUsage returns the numbers of one finished query for the usage report.
+func queryUsage(qT *pbm.TotalQueryData, qVal *storage.RunningQuery) *pbm.UsageStat {
+	qVal.QueryLock.RLock()
+	usage := &pbm.UsageStat{
+		ApplicationName: qVal.ApplicationName,
+		QueueSeconds:    qVal.Queued.Seconds(),
+	}
+	hasCaller := qVal.HasCaller
+	qVal.QueryLock.RUnlock()
+
+	if !hasCaller {
+		usage.Statements = 1
+		usage.RunSeconds = qT.QueryStat.EndTime.AsTime().Sub(qT.QueryStat.StartTime.AsTime()).Seconds()
+		switch qT.QueryStat.QueryStatus {
+		case pbc.QueryStatus_QUERY_STATUS_ERROR:
+			usage.Errors = 1
+		case pbc.QueryStatus_QUERY_STATUS_CANCELED:
+			usage.Canceled = 1
+		}
+	}
+	for _, segment := range qT.SegmentQueryMetrics {
+		// The counters are per process, and the caller runs in the same
+		// coordinator process.
+		if hasCaller && segment.SegmentKey.GetSegindex() == -1 {
+			continue
+		}
+		system := segment.SegmentMetrics.GetSystemStat()
+		usage.CpuSeconds += system.GetUserTimeSeconds() + system.GetKernelTimeSeconds()
+		usage.ReadBytes += system.GetReadBytes()
+		usage.WriteBytes += system.GetWriteBytes()
+		usage.SpillBytes += uint64(max(0, segment.SegmentMetrics.GetSpill().GetTotalBytes()))
+	}
+	return usage
 }
 
 func getSegStatForWrite(qS *pbm.SegmentMetrics, clusterID string, qI *pbc.QueryInfo, qKey *pbc.QueryKey, collectTime time.Time) *pbm.SegmentMetricsWrite {
@@ -121,6 +157,11 @@ func (bs *BackgroundStorage) AggtregateDataToQueryAndSession(qKey storage.QueryK
 		qT.QueryStat.EndTime = qT.QueryStat.StartTime
 	}
 	qT.QueryStat.CollectTime = qT.QueryStat.EndTime
+	qT.QueryStat.Usage = queryUsage(qT, qVal)
+	if qT.QueryStat.Usage.ApplicationName == nil {
+		// The session was not listed yet while the query ran.
+		qT.QueryStat.Usage.ApplicationName = bs.SessionStorage.ApplicationName(int(qKey.Ssid))
+	}
 	// update session statistics (aggregated exec times only for top-level queries, nested_level == 0)
 	err = bs.SessionStorage.UpdateSessionStat(qT.QueryStat, qVal.NestedLevel)
 	if err != nil {

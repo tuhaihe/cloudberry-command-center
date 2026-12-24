@@ -75,7 +75,13 @@ type (
 		QueryMessage    string // Query status, in most cases we store here Error Message
 		// NestedLevel from AdditionalQueryInfo on the coordinator/coordinator slice (-1 if unknown).
 		NestedLevel int64
-		QueryLock   sync.RWMutex
+		// HasCaller is set when the query runs inside another reported query.
+		HasCaller bool
+		// ApplicationName is nil while it is not known.
+		ApplicationName *string
+		// Queued is how long the query was seen waiting for a resource group or queue.
+		Queued    time.Duration
+		QueryLock sync.RWMutex
 	}
 	RunningQueryType map[QueryKey]*RunningQuery
 

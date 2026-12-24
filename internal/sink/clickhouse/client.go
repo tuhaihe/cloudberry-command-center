@@ -135,3 +135,19 @@ func buildTLSConfig(cfg config.ClickhouseTLSConfig) (*tls.Config, error) {
 	out.RootCAs = pool
 	return out, nil
 }
+
+// StatementsTable returns the Distributed statements table when the archive has
+// the replicated schema, and the standalone statements_part table otherwise.
+func StatementsTable(ctx context.Context, conn driver.Conn, database string) (string, error) {
+	var rows []struct {
+		Count uint64 `ch:"c"`
+	}
+	if err := conn.Select(ctx, &rows,
+		"SELECT count() AS c FROM system.tables WHERE database = ? AND name = 'statements'", database); err != nil {
+		return "", err
+	}
+	if len(rows) > 0 && rows[0].Count > 0 {
+		return database + ".statements", nil
+	}
+	return database + ".statements_part", nil
+}

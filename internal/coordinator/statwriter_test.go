@@ -488,6 +488,8 @@ from my_table`,
 			},
 		},
 		"waitMode": "",
+		"usage":    nil,
+		"aggKey":   "0",
 	}
 
 	actualLastWrite := jsonMustUnmarshal[map[string]any](t, firstJSONObjectLine(t, mockWriter.LastWrite()))

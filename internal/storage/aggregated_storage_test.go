@@ -18,6 +18,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"os"
 	"testing"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -174,7 +176,7 @@ func TestAggregate(t *testing.T) {
 	valR, okR = aggStorage.aggQueriesRef[RefKey{UserName: "testuser", DatabaseName: "postgres", StartTime: startI, EndTime: endI}]
 
 	assert.Equal(t, okR, true)
-	assert.Equal(t, valR, aggStorage.maxQueriesPerUser+20)
+	assert.Equal(t, valR, aggStorage.maxQueriesPerUser+1)
 
 	valA, okA = aggStorage.aggQueries[AggKey{UserName: "testuser", DatabaseName: "postgres", StartTime: startI, EndTime: endI}]
 
@@ -331,4 +333,84 @@ func TestAggregateKeepsJsonPlans(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("aggregated query was not archived")
 	}
+}
+
+func usageEvent(end time.Time, application *string, group string) *pbm.TotalQueryData {
+	return &pbm.TotalQueryData{QueryStat: &pbm.QueryStat{
+		StartTime: timestamppb.New(end.Add(-time.Second)),
+		EndTime:   timestamppb.New(end),
+		QueryInfo: &pbc.QueryInfo{QueryId: 1, UserName: "etl", Rsgname: group},
+		QueryKey:  &pbc.QueryKey{Ssid: 1},
+		Usage: &pbm.UsageStat{ApplicationName: application, Statements: 1, RunSeconds: 1,
+			QueueSeconds: 2, Errors: 1, Canceled: 1, CpuSeconds: 3, ReadBytes: 4, WriteBytes: 5, SpillBytes: 6},
+	}}
+}
+
+func TestAggregateUsageByApplicationAndGroup(t *testing.T) {
+	defer func() { CurrentTime = time.Now }()
+	now := time.Date(2026, 3, 1, 10, 5, 0, 0, time.UTC)
+	CurrentTime = func() time.Time { return now }
+	a := NewAggregatedStorage(zap.NewNop().Sugar())
+	loader, empty := "loader", ""
+	for _, event := range []*pbm.TotalQueryData{
+		usageEvent(now, &loader, "a"), usageEvent(now, &loader, "a"),
+		usageEvent(now, &loader, "b"), usageEvent(now, &empty, "a"), usageEvent(now, nil, "a"),
+	} {
+		require.NoError(t, a.AggQuery(event))
+	}
+	require.Len(t, a.All(), 4)
+
+	CurrentTime = func() time.Time { return now.Add(30 * time.Minute) }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rows := make(chan *pbm.QueryStatWrite, 4)
+	go func() { _ = a.ArchiveAggQuery(ctx, rows, "cluster", "host") }()
+	keys := map[uint64]bool{}
+	for range 4 {
+		row := <-rows
+		keys[row.AggKey] = true
+		if row.QueryInfo.Rsgname == "a" && row.Usage.GetApplicationName() == "loader" {
+			assert.Equal(t, uint64(2), row.Usage.Statements)
+			assert.Equal(t, 2.0, row.Usage.RunSeconds)
+			assert.Equal(t, 4.0, row.Usage.QueueSeconds)
+			assert.Equal(t, uint64(2), row.Usage.Errors)
+			assert.Equal(t, uint64(2), row.Usage.Canceled)
+			assert.Equal(t, 6.0, row.Usage.CpuSeconds)
+			assert.Equal(t, uint64(8), row.Usage.ReadBytes)
+			assert.Equal(t, uint64(10), row.Usage.WriteBytes)
+			assert.Equal(t, uint64(12), row.Usage.SpillBytes)
+		}
+	}
+	assert.Len(t, keys, 4, "rows that differ in application or group need their own key")
+}
+
+func TestAggregateIntoTheIntervalOfTheEnd(t *testing.T) {
+	defer func() { CurrentTime = time.Now }()
+	midnight := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	CurrentTime = func() time.Time { return midnight.Add(8 * time.Second) }
+	a := NewAggregatedStorage(zap.NewNop().Sugar())
+	require.NoError(t, a.AggQuery(usageEvent(midnight.Add(-time.Second), nil, "")))
+	require.NoError(t, a.AggQuery(usageEvent(midnight.Add(time.Second), nil, "")))
+	// Its own interval can be written at any moment, so it counts in the current one.
+	require.NoError(t, a.AggQuery(usageEvent(midnight.Add(-9*time.Minute), nil, "")))
+	calls := map[time.Time]uint64{}
+	for key, val := range a.All() {
+		calls[key.StartTime] = val.Usage.Statements
+	}
+	assert.Equal(t, map[time.Time]uint64{midnight.Add(-10 * time.Minute): 1, midnight: 2}, calls)
+}
+
+func TestAggregateLimitsApplications(t *testing.T) {
+	a := NewAggregatedStorage(zap.NewNop().Sugar(), WithMaxQueriesPerUSer(2))
+	now := time.Now()
+	for i := range 50 {
+		name := fmt.Sprintf("client-%d", i)
+		require.NoError(t, a.AggQuery(usageEvent(now, &name, "")))
+	}
+	assert.LessOrEqual(t, len(a.All()), 2*(2*2+2))
+	total := uint64(0)
+	for _, val := range a.All() {
+		total += val.Usage.Statements
+	}
+	assert.Equal(t, uint64(50), total)
 }
