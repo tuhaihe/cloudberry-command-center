@@ -118,61 +118,43 @@ var ruleOrder = []string{
 	"query_queued_long", "data_collection_error",
 }
 
-func ruleConfig(cfg config.AlertsConfig, id string) config.AlertRuleConfig {
+// ruleConfig returns the settings of a built-in rule inside cfg.
+func ruleConfig(cfg *config.AlertsConfig, id string) *config.AlertRuleConfig {
 	switch id {
 	case "segment_down":
-		return cfg.SegmentDown
+		return &cfg.SegmentDown
 	case "mirror_not_in_sync":
-		return cfg.MirrorNotInSync
+		return &cfg.MirrorNotInSync
 	case "xid_age_high":
-		return cfg.XIDAgeHigh
+		return &cfg.XIDAgeHigh
 	case "replication_lag":
-		return cfg.ReplicationLag
+		return &cfg.ReplicationLag
 	case "cluster_unbalanced":
-		return cfg.ClusterUnbalanced
+		return &cfg.ClusterUnbalanced
 	case "query_long_running":
-		return cfg.QueryLongRunning
+		return &cfg.QueryLongRunning
 	case "query_spill_large":
-		return cfg.QuerySpillLarge
+		return &cfg.QuerySpillLarge
 	case "blocked_session":
-		return cfg.BlockedSession
+		return &cfg.BlockedSession
 	case "host_cpu_high":
-		return cfg.HostCPUHigh
+		return &cfg.HostCPUHigh
 	case "host_memory_high":
-		return cfg.HostMemoryHigh
+		return &cfg.HostMemoryHigh
 	case "data_collection_error":
-		return cfg.DataCollectionError
+		return &cfg.DataCollectionError
 	case "query_queued_long":
-		return cfg.QueryQueuedLong
+		return &cfg.QueryQueuedLong
 	case "connections_high":
-		return cfg.ConnectionsHigh
+		return &cfg.ConnectionsHigh
 	case "host_disk_high":
-		return cfg.HostDiskHigh
+		return &cfg.HostDiskHigh
 	case "host_disk_critical":
-		return cfg.HostDiskCritical
+		return &cfg.HostDiskCritical
 	case "coordinator_unreachable":
-		return cfg.CoordinatorUnreachable
+		return &cfg.CoordinatorUnreachable
 	}
-	return config.AlertRuleConfig{}
-}
-
-func RuleViews(cfg config.AlertsConfig) []RuleView {
-	views := make([]RuleView, 0, len(ruleOrder))
-	for _, id := range ruleOrder {
-		rule := ruleConfig(cfg, id)
-		meta := ruleCatalog[id]
-		views = append(views, RuleView{
-			ID:            id,
-			Name:          meta.Name,
-			Description:   meta.Description,
-			Severity:      rule.Severity,
-			Enabled:       rule.Enabled,
-			Threshold:     rule.Threshold,
-			ThresholdUnit: meta.Unit,
-			ForSeconds:    rule.For.Seconds(),
-		})
-	}
-	return views
+	return &config.AlertRuleConfig{}
 }
 
 func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
@@ -552,11 +534,12 @@ const missingMountGrace = 10 * time.Minute
 // fingerprint still holds, because the host sent no recent data. lastSeen is
 // when the condition was last seen.
 func (s Snapshot) unknown(fingerprint string, cfg config.AlertsConfig, lastSeen, now time.Time) bool {
+	customID, fingerprint := splitFingerprint(fingerprint)
 	ruleID, object, _ := strings.Cut(fingerprint, ":")
 	if s.RuleSuppressed(ruleID) {
 		return true
 	}
-	if (ruleID != "host_disk_high" && ruleID != "host_disk_critical") || !ruleConfig(cfg, ruleID).Enabled {
+	if (ruleID != "host_disk_high" && ruleID != "host_disk_critical") || customID == "" && !ruleConfig(&cfg, ruleID).Enabled {
 		return false
 	}
 	hostname, mountPoint, _ := strings.Cut(strings.TrimPrefix(object, "host="), ",mount=")

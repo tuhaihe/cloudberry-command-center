@@ -17,12 +17,12 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -30,6 +30,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/apache/cloudberry-command-center/internal/config"
+	"github.com/apache/cloudberry-command-center/internal/utils"
 )
 
 var ErrAlertNotFound = errors.New("alert not found")
@@ -63,6 +64,14 @@ type Service struct {
 	// channels is set once by ConfigureNotifications, before Run.
 	channels []*channel
 	notify   notifyState
+
+	// rules are the rules created in the UI, stored in rulesPath. rulesErr is
+	// set when that file could not be read; it is then never overwritten.
+	rules     ruleSet
+	rulesPath string
+	rulesErr  error
+	// last is the snapshot of the latest evaluation.
+	last *Snapshot
 }
 
 // persistedState is the alert state file. Pending timers are not persisted:
@@ -95,6 +104,10 @@ func NewService(cfg config.AlertsConfig, logger *zap.SugaredLogger) *Service {
 	s.notify.init()
 	if err := s.load(); err != nil {
 		s.logger.Warnf("alerts: could not load state file %s: %v", cfg.StateFile, err)
+	}
+	s.rulesPath = rulesFile(cfg.StateFile)
+	if s.rules, s.rulesErr = loadRules(s.rulesPath); s.rulesErr != nil {
+		s.logger.Errorf("alerts: the rules created in the UI are not active, could not load %s: %v", s.rulesPath, s.rulesErr)
 	}
 	return s
 }
@@ -143,32 +156,7 @@ func (s *Service) saveLocked() error {
 		state.Active = append(state.Active, *alert)
 	}
 	sortAlerts(state.Active)
-	data, err := json.MarshalIndent(state, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(s.cfg.StateFile)
-	if err = os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".alerts-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, s.cfg.StateFile)
+	return utils.WriteJSONFile(s.cfg.StateFile, state)
 }
 
 func (s *Service) Evaluate(snapshot Snapshot) error {
@@ -178,7 +166,12 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 	if now.IsZero() {
 		now = time.Now()
 	}
+	s.last = &snapshot
+	s.closeOrphansLocked()
 	findings := EvaluateSnapshot(snapshot, s.cfg)
+	for _, rule := range s.rules.Rules {
+		findings = append(findings, rule.findings(snapshot)...)
+	}
 	byFingerprint := make(map[string]Finding, len(findings))
 	ordered := make([]string, 0, len(findings))
 	for _, finding := range findings {
@@ -242,6 +235,10 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 		if snapshot.unknown(fingerprint, s.cfg, alert.LastSeenAt, now) {
 			continue
 		}
+		if s.rulesErr != nil && isCustomRule(fingerprint) {
+			// Its rule was not evaluated.
+			continue
+		}
 		clearSince, clearing := s.clearing[fingerprint]
 		if !clearing {
 			clearSince = now
@@ -256,14 +253,7 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 			s.moveLocked(alert, lower, now)
 			continue
 		}
-		resolvedAt := now
-		alert.ResolvedAt = &resolvedAt
-		s.history = append(s.history, *alert)
-		s.notifyResolvedLocked(alert)
-		delete(s.active, fingerprint)
-		delete(s.pending, fingerprint)
-		delete(s.clearing, fingerprint)
-		s.dirty = true
+		s.endLocked(alert, now, "")
 	}
 	for fingerprint := range s.clearing {
 		if _, active := s.active[fingerprint]; !active {
@@ -275,15 +265,30 @@ func (s *Service) Evaluate(snapshot Snapshot) error {
 			delete(s.pending, fingerprint)
 		}
 	}
+	s.releaseHeldLocked()
 	s.queueRepeatsLocked()
 	s.trimHistoryLocked()
 	return s.maybeSaveLocked(now)
 }
 
+// endLocked moves an active alert to the history. closeReason is empty when the
+// condition went away.
+func (s *Service) endLocked(alert *Alert, now time.Time, closeReason string) {
+	alert.ResolvedAt = &now
+	alert.CloseReason = closeReason
+	alert.HeldEvent = ""
+	s.history = append(s.history, *alert)
+	s.notifyEndedLocked(alert)
+	delete(s.active, alert.Fingerprint)
+	delete(s.pending, alert.Fingerprint)
+	delete(s.clearing, alert.Fingerprint)
+	s.dirty = true
+}
+
 // apply copies the current state of the condition into the alert.
 func (a *Alert) apply(finding Finding, now time.Time) {
 	a.RuleID = finding.RuleID
-	a.RuleName = ruleCatalog[finding.RuleID].Name
+	a.RuleName = cmp.Or(finding.RuleName, ruleCatalog[finding.RuleID].Name)
 	a.Severity = finding.Severity
 	a.Fingerprint = finding.Fingerprint
 	a.Title = finding.Title
@@ -413,7 +418,9 @@ func (s *Service) Snapshot() View {
 		StateFile:                 s.cfg.StateFile,
 		Active:                    active,
 		History:                   history,
-		Rules:                     RuleViews(s.cfg),
+		Rules:                     s.ruleViewsLocked(),
+		RulesVersion:              s.rules.Version,
+		RulesReadOnly:             s.readOnlyReasonLocked(),
 		Summary:                   summary,
 		Notifications:             s.channelStatusesLocked(),
 	}
@@ -430,6 +437,7 @@ func (s *Service) Acknowledge(id, user string) (Alert, error) {
 			now := time.Now()
 			alert.AcknowledgedAt = &now
 			alert.AcknowledgedBy = user
+			alert.HeldEvent = ""
 			s.dropRepeatsLocked(alert.ID)
 			if err := s.saveLocked(); err != nil {
 				return Alert{}, err

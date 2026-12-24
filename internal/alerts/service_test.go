@@ -327,7 +327,7 @@ func TestDataCollectionErrorRespectsConfig(t *testing.T) {
 		t.Fatalf("disabled data_collection_error must not produce findings: %+v", findings)
 	}
 	found := false
-	for _, rule := range RuleViews(cfg) {
+	for _, rule := range NewService(cfg, nil).Snapshot().Rules {
 		if rule.ID == "data_collection_error" {
 			found = true
 			if rule.Enabled || rule.Name == "" {
@@ -336,7 +336,7 @@ func TestDataCollectionErrorRespectsConfig(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("data_collection_error missing from RuleViews")
+		t.Fatal("data_collection_error missing from the rules")
 	}
 }
 

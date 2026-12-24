@@ -344,6 +344,23 @@ alerts:
     threshold: 60       # seconds
 ```
 
+**Rules made in the UI.** On **Alerts → Rules** an admin can create, copy, edit, enable,
+mute and delete rules. Such a rule uses the condition of a built-in rule with its own
+threshold, time, severity and channels, so there can be several for one condition. The
+form shows the highest value right now and what would fire. The rules are stored in a
+file next to `alerts.state_file` (`alerts_state.rules.json` for the path above); without
+`state_file` they cannot be edited. Rules from the config file are read-only in the UI.
+To replace one, copy it, change the copy, and set `enabled: false` for the original.
+
+- When a rule is changed, disabled or deleted while it has active alerts, the alerts that
+  no longer match end as **closed**. Channels that got such an alert receive a `closed`
+  event, never `resolved`, because the condition may still hold.
+- A muted rule still raises alerts on the page, but sends nothing. Config file rules can be
+  muted too. If an alert is still active and not acknowledged when the mute ends, it is
+  sent then. The end of an alert that was sent before the mute is still reported.
+- Channel addresses and passwords stay in the config file and the environment. A rule only
+  names its channels. `min_severity` of a channel also applies here, `rules` does not.
+
 Every built-in rule accepts `enabled`, `severity` (`warning` or `critical`),
 `threshold`, and `for` (how long the condition must persist before firing).
 Rule IDs are `coordinator_unreachable`, `segment_down`, `mirror_not_in_sync`, `xid_age_high`,
@@ -527,7 +544,9 @@ format, put a small adapter in between.
 }
 ```
 
-`type` is `fired`, `escalated`, `resolved`, or `test`. A reminder is a `fired` event
+`type` is `fired`, `escalated`, `resolved`, `closed`, or `test`. A `closed` event ends an
+alert because its rule was changed, disabled or deleted; `alert.closeReason` says which.
+Alerts of rules made in the UI also have `alert.ruleName`. A reminder is a `fired` event
 with `"repeat": true` and a new `eventId`. Resolved events have `resolvedAt`.
 
 ### SQL Editor

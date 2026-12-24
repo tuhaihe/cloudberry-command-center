@@ -809,7 +809,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification` | no | no | no | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -993,6 +993,10 @@ is reported as failed.
 |--------|------|-------------|
 | `GET` | `/api/alerts` | Active alerts, history, rules and `notifications[]`, the state of each notification channel: `name`, `type`, `lastSuccessAt`, `lastError` and `lastErrorAt` (the last failure, cleared by a success; never holds an address or a secret), `pending` (events waiting) and `dropped` (events given up on). Query alerts carry the shortened SQL in `queryText`. |
 | `POST` | `/api/alerts/ack` | Acknowledge an active alert: `{"id": "alert-000123"}`. Requires operator or admin. |
+| `POST` | `/api/alerts/rules/save` | Create an alert rule, or change the one with `rule.id`: `{"version": 3, "rule": {"name": "Hot host", "condition": "host_cpu_high", "enabled": true, "severity": "critical", "threshold": 95, "forSeconds": 60, "channels": ["oncall"]}}`. `condition` is the id of a built-in rule. `version` is `rulesVersion` of `GET /api/alerts`. Requires admin and is audited with the old and new rule. HTTP 400 for an invalid rule or a rule of the config file, 404 for an unknown id, 409 when the rules changed meanwhile or cannot be edited (`rulesReadOnly`). |
+| `POST` | `/api/alerts/rules/delete` | Delete a rule made in the UI: `{"version": 3, "id": "custom-1"}`. Requires admin; errors as above. |
+| `POST` | `/api/alerts/rules/mute` | Hold back the notifications of any rule: `{"version": 3, "id": "segment_down", "minutes": 60}`, at most 30 days; `0` ends the mute. Requires admin; errors as above. |
+| `GET` | `/api/alerts/rules/preview` | What a rule with `?condition=...&threshold=...` finds in the data of the last evaluation: `highest`, `total`, up to 5 `matches`, or `unavailable` with the reason. Requires admin. |
 | `POST` | `/api/alerts/test-notification` | Send a test message: `{"channel": "oncall"}`. Requires admin and is audited. Only a configured channel name is accepted; other fields return HTTP 400. Returns `{"ok": true}`, HTTP 404 for an unknown channel, or HTTP 502 when delivery fails. |
 
 ### Action Endpoints

@@ -292,7 +292,7 @@ func emailSubject(msg message) string {
 	} else {
 		critical := 0
 		for _, event := range msg.Events {
-			if event.Alert.Severity == "critical" && event.Type != eventResolved {
+			if event.Alert.Severity == "critical" && !endsAlert(event.Type) {
 				critical++
 			}
 		}
@@ -317,7 +317,11 @@ func emailBody(msg message) string {
 		alert := event.Alert
 		body.WriteString("\n")
 		line(eventLabel(event)+" "+alert.Severity, alert.Title)
-		line("Rule", alert.RuleID)
+		if alert.RuleName != "" {
+			line("Rule", fmt.Sprintf("%s (%s)", alert.RuleName, alert.RuleID))
+		} else {
+			line("Rule", alert.RuleID)
+		}
 		line("Target", alert.Target)
 		line("Detail", alert.Detail)
 		line("Query", alert.QueryText)
@@ -325,7 +329,9 @@ func emailBody(msg message) string {
 			line("Value", fmt.Sprintf("%.4g (threshold %.4g) %s", alert.Value, alert.Threshold, alert.Unit))
 		}
 		line("Fired at", alert.FiredAt.Format(time.RFC3339))
-		if alert.ResolvedAt != nil {
+		if alert.CloseReason != "" {
+			line("Closed at", fmt.Sprintf("%s (%s; the condition may still hold)", alert.ResolvedAt.Format(time.RFC3339), alert.CloseReason))
+		} else if alert.ResolvedAt != nil {
 			line("Resolved at", alert.ResolvedAt.Format(time.RFC3339))
 		}
 		line("Event", event.EventID)
