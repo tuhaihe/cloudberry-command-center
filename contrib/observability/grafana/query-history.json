@@ -1,0 +1,737 @@
+{
+  "title": "Cloudberry query history",
+  "description": "Finished queries from the ClickHouse archive of Command Center. The dashboard does not show SQL texts.",
+  "tags": [
+    "cloudberry"
+  ],
+  "schemaVersion": 39,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "grafana-clickhouse-datasource"
+      },
+      {
+        "name": "database",
+        "label": "ClickHouse database",
+        "type": "textbox",
+        "query": "cloudberry_command_center",
+        "current": {
+          "text": "cloudberry_command_center",
+          "value": "cloudberry_command_center"
+        }
+      },
+      {
+        "name": "statements",
+        "label": "Table",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT if(count() > 0, 'statements', 'statements_part') FROM system.tables WHERE database = '${database}' AND name = 'statements'",
+        "refresh": 2,
+        "sort": 1,
+        "hide": 2,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "cluster",
+        "label": "Cluster",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT DISTINCT cluster_id FROM ${database}.${statements} WHERE $__timeFilter(collect_time)",
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "user",
+        "label": "User",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT DISTINCT user_name FROM ${database}.${statements} WHERE $__timeFilter(collect_time) AND cluster_id = '${cluster}'",
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "db",
+        "label": "Database",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT DISTINCT database_name FROM ${database}.${statements} WHERE $__timeFilter(collect_time) AND cluster_id = '${cluster}'",
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Queries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Includes the short queries that Command Center archives in groups.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT sum(if(stat_kind = 'SK_AGGREGATED', ifNull(calls, 0), 1)) AS queries\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Failed or canceled",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT countIf(query_status IN ('QUERY_STATUS_ERROR', 'QUERY_STATUS_CANCELED')) AS failed\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "95% of queries finish within",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Short queries are archived as one row per group and are not included.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT quantile(0.95)(dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000) AS p95\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Spill files written",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Short queries are archived as one row per group and are not included.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT sum(ifNull(total_spill_totalbytes, 0)) AS spill\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Queries by status",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(collect_time) AS time,\n  replaceOne(ifNull(query_status, ''), 'QUERY_STATUS_', '') AS series,\n  sum(if(stat_kind = 'SK_AGGREGATED', ifNull(calls, 0), 1)) AS queries\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\nGROUP BY time, series\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Query duration",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Short queries are archived as one row per group and are not included.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(collect_time) AS time,\n  quantile(0.5)(dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000) AS median,\n  quantile(0.95)(dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000) AS p95,\n  max(dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000) AS longest\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'\nGROUP BY time\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "CPU time by resource group",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Short queries are archived as one row per group and are not included.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(collect_time) AS time,\n  ifNull(nullIf(rsgname, ''), 'none') AS series,\n  sum(ifNull(total_user_seconds, 0) + ifNull(total_kernel_seconds, 0)) AS cpu\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'\nGROUP BY time, series\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Spill files by user",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Short queries are archived as one row per group and are not included.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval(collect_time) AS time,\n  user_name AS series,\n  sum(ifNull(total_spill_totalbytes, 0)) AS spill\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'\nGROUP BY time, series\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Longest queries",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 9
+      },
+      "description": "Search for the query ID in Command Center to see the SQL text and the plan.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT\n  ifNull(start_time, collect_time) AS \"Start\",\n  user_name AS \"User\",\n  database_name AS \"Database\",\n  ifNull(rsgname, '') AS \"Resource group\",\n  replaceOne(ifNull(query_status, ''), 'QUERY_STATUS_', '') AS \"Status\",\n  dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000 AS \"Duration\",\n  ifNull(total_user_seconds, 0) + ifNull(total_kernel_seconds, 0) AS \"CPU time\",\n  ifNull(total_spill_totalbytes, 0) AS \"Spill\",\n  concat(toString(sess_id), '-', toString(ccnt)) AS \"Session-command\",\n  toString(query_id) AS \"Query ID\"\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'\nORDER BY \"Duration\" DESC\nLIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Duration"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Spill"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Statements with the most run time",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 9
+      },
+      "description": "The same statement with other constants has the same query ID. Short queries are archived as one row per group and are not included.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT\n  toString(query_id) AS \"Query ID\",\n  any(user_name) AS \"User (one of)\",\n  any(database_name) AS \"Database (one of)\",\n  count() AS \"Runs\",\n  sum(dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000) AS \"Total time\",\n  avg(dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000) AS \"Average time\",\n  sum(ifNull(total_spill_totalbytes, 0)) AS \"Spill\"\nFROM ${database}.${statements}\nWHERE $__timeFilter(collect_time)\n  AND cluster_id = '${cluster}'\n  AND user_name IN (${user:singlequote})\n  AND database_name IN (${db:singlequote})\n  AND ifNull(stat_kind, '') != 'SK_AGGREGATED'\nGROUP BY query_id\nORDER BY \"Total time\" DESC\nLIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Average time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Spill"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// contributor license agreements. See the NOTICE file distributed
+// with this work for additional information regarding copyright
+// ownership. The ASF licenses this file to You under the Apache
+// License, Version 2.0 (the "License"); you may not use this file
+// except in compliance with the License. You may obtain a copy of the
+// License at
+//
+//    http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+// implied. See the License for the specific language governing
+// permissions and limitations under the License.
+
+// Sends the archive files and the audit log of Command Center to Loki.
+// Run Alloy on the coordinator host as a user that can read these files, with:
+//
+//   CC_CLUSTER     cluster_id from cloudberry-command-center.yaml
+//   CC_ARCHIVE_DIR directory with sessions.json, queries.json and segments.json
+//   CC_AUDIT_LOG   auth.audit_log_file
+//   LOKI_URL       for example https://loki.example.com/loki/api/v1/push
+//
+// See docs/observability.md for access control and for what happens on rotation.
+
+local.file_match "command_center" {
+	// Do not add the rotated files (*.json.1): their lines were already read under
+	// the original name and would be sent twice.
+	path_targets = [
+		{"__path__" = sys.env("CC_ARCHIVE_DIR") + "/sessions.json", "cluster" = sys.env("CC_CLUSTER"), "stream" = "sessions"},
+		{"__path__" = sys.env("CC_ARCHIVE_DIR") + "/queries.json", "cluster" = sys.env("CC_CLUSTER"), "stream" = "queries"},
+		{"__path__" = sys.env("CC_ARCHIVE_DIR") + "/segments.json", "cluster" = sys.env("CC_CLUSTER"), "stream" = "segments"},
+		{"__path__" = sys.env("CC_AUDIT_LOG"), "cluster" = sys.env("CC_CLUSTER"), "stream" = "audit"},
+	]
+}
+
+loki.source.file "command_center" {
+	targets    = local.file_match.command_center.targets
+	forward_to = [loki.process.command_center.receiver]
+}
+
+loki.process "command_center" {
+	// Empties SQL texts, plans and error messages, which can all contain data of
+	// the tables. Remove this stage only if everyone who can read these streams in
+	// Loki may see all SQL of the cluster.
+	stage.replace {
+		expression = `(?i)"(?:query|queryText|planText|planJson|analyzeJson|analyzeText|templateQueryText|templatePlanText|message)"\s*:\s*"((?:[^"\\]|\\.)+)"`
+		replace    = ""
+	}
+
+	// Use the time of the record. Loki then also ignores lines that are sent again
+	// after a crash, because time and text are the same.
+	stage.json {
+		expressions = {time = "collectTime || CollectTime || time"}
+	}
+
+	stage.timestamp {
+		source = "time"
+		format = "RFC3339Nano"
+	}
+
+	// Everything else, such as query id and user, stays in the line.
+	stage.label_keep {
+		values = ["cluster", "stream"]
+	}
+
+	forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+	endpoint {
+		url = sys.env("LOKI_URL")
+	}
+}

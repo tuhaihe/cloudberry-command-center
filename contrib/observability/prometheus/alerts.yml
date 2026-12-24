@@ -1,0 +1,59 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements. See the NOTICE file distributed
+# with this work for additional information regarding copyright
+# ownership. The ASF licenses this file to You under the Apache
+# License, Version 2.0 (the "License"); you may not use this file
+# except in compliance with the License. You may obtain a copy of the
+# License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing
+# permissions and limitations under the License.
+
+# Alert rules for what Command Center cannot report itself. Its own alerts cover
+# the database. Run Prometheus and Alertmanager on another host, so that they
+# do not fail together with the coordinator host. See docs/observability.md.
+groups:
+  - name: cloudberry-command-center
+    rules:
+      - alert: CommandCenterDown
+        # absent() covers a target that was removed from the configuration.
+        expr: up{job="cloudberry-command-center"} == 0 or absent(up{job="cloudberry-command-center"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Command Center {{ $labels.instance }} is down
+          description: >-
+            Prometheus cannot read /metrics. Command Center sends no alerts for
+            the cluster until it is back.
+
+      - alert: CommandCenterNotCollecting
+        expr: up{job="cloudberry-command-center"} == 1 unless on (job, instance) cloudberry_cluster_sessions
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Command Center {{ $labels.instance }} has no current data
+          description: >-
+            Command Center is running but cannot collect data. Check that the
+            database accepts connections, and look at the Command Center log.
+
+      - alert: CloudberryHostNotReporting
+        # Hosts seen within the last hour that are gone while others still report.
+        expr: >-
+          (last_over_time(cloudberry_host_cpu_usage_ratio[1h])
+          unless on (cluster, host) cloudberry_host_cpu_usage_ratio)
+          and on (cluster) cloudberry_cluster_sessions
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host {{ $labels.host }} of {{ $labels.cluster }} stopped reporting
+          description: >-
+            The agent on this host does not answer. This alert resolves by itself
+            after one hour, also when the host was removed from the cluster.

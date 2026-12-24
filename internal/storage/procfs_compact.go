@@ -204,6 +204,7 @@ func slimHostStatMap(hostStat HostStatMap) HostStatMap {
 			SwapTotalBytes:       value.SwapTotalBytes,
 			Counters:             value.Counters,
 			Rates:                value.Rates,
+			SpillUnknown:         value.SpillUnknown,
 		}
 	}
 	return result

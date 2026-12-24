@@ -47,6 +47,12 @@ type HostCounters struct {
 // samples that still gives a rate.
 const maxRateGapPeriods = 3
 
+// maxSampleGap has some slack to keep a sample that is exactly at the limit but
+// arrives late.
+func maxSampleGap(refreshInterval time.Duration) time.Duration {
+	return maxRateGapPeriods*refreshInterval + refreshInterval/2
+}
+
 // HostRateTracker turns cumulative host counters into rates. It is used by one
 // goroutine only.
 type HostRateTracker struct {
@@ -56,8 +62,7 @@ type HostRateTracker struct {
 
 func NewHostRateTracker(refreshInterval time.Duration) *HostRateTracker {
 	return &HostRateTracker{
-		// The slack keeps a sample that is exactly at the limit but arrives late.
-		maxGap: maxRateGapPeriods*refreshInterval + refreshInterval/2,
+		maxGap: maxSampleGap(refreshInterval),
 		last:   make(map[string]*HostCounters),
 	}
 }

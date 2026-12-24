@@ -21,6 +21,7 @@
 | [Per-process resource statistics](docs/proc-stats-flow.md) | Procfs (`GetPidProcStat`) data flow per running query and proposed coordinator-only 5/15/30-minute top-style averages (per-session and cluster-wide rollup). |
 | [Troubleshooting](docs/troubleshooting.md) | Lockfile location, permissions, and configuration. |
 | [**Performance tuning**](docs/performance-tuning.md) | Memory limits (`GOMEMLIMIT`), config knobs (procfs, segment pull, stored queries, aggregation), Prometheus metrics reference, and pprof profiling guide. |
+| [Prometheus, Grafana and Loki](docs/observability.md) | Optional: `/metrics`, dashboards, log shipping and an alert for when Command Center is down. |
 | [Historical stats flow](docs/historical-stats-flow.md) | Archive writer pipeline: file and ClickHouse fan-out targets, `writers.targets` config, and the ClickHouse schema/DDL. |
 
 ## Building

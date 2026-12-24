@@ -158,12 +158,14 @@ The table below lists all network listeners that Command Center opens, their def
 | **UDS reader** | Custom protobuf over Unix socket | `/tmp/gpsc_agent.sock` | `uds_file` | Unix socket path | coordinator, segment | Alternative low-level UDS interface for receiving telemetry from gp_stats_collector. |
 | **Ping (HTTP)** | HTTP/1.1 | `1435` | `ping_port` | `[::1]:<port>` | coordinator | Health-check endpoint: `GET /ping`. Returns status based on background storage health. |
 | **CSV (HTTP)** | HTTP/1.1 | `1440` | `csv_port` | `[::1]:<port>` | coordinator | CSV export of GetGPInfo data: `GET /csv/sessions`, `/csv/session`, `/csv/queries`, `/csv/query`, `/csv/total_sessions_stat`. See [CSV HTTP API](API.md#csv-http-api). |
+| **Instrumentation (HTTP)** | HTTP/1.1 | `:1433` | `app.instrumentation.addr` | all interfaces, no login | coordinator, segment | Prometheus `/metrics` and `/debug/pprof/`. See [access to the metrics port](observability.md#access-to-the-metrics-port). |
 | **Debug (HTTP)** | HTTP/1.1 (pprof) | none | `debug_port` | `[::1]:<port>` | coordinator, segment | Go pprof debug server. Activated on-demand via `SIGUSR2`; runs for `debug_minutes` then shuts down. |
 
 ### Port summary (defaults)
 
 ```
 Port 1432  — gRPC (all interfaces)     [coordinator + segment]
+Port 1433  — HTTP /metrics, pprof (all interfaces) [coordinator + segment]
 Port 1435  — HTTP ping                  [coordinator only]
 Port 1440  — HTTP CSV export            [coordinator only]
 Port 1441  — HTTP JSON / Web UI         [coordinator only, disabled by default]

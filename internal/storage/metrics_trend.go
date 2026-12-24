@@ -134,6 +134,42 @@ func (p *ProcfsStorage) GetLatestMetricsFrame() (*MetricsTrendFrame, error) {
 	return p.buildMetricsTrendFrameLocked(latest)
 }
 
+// LiveHost is the state of one host in the newest snapshot. It is shared with
+// the snapshot; do not change it.
+type LiveHost struct {
+	HostName string
+	Metrics  MetricValues
+	Stat     *HostStat
+}
+
+// GetLiveMetrics returns the cluster counts and the hosts of the newest
+// snapshot. Hosts whose agent did not answer are left out, and the result is
+// empty when collection has stopped, so old values are never shown as current.
+func (p *ProcfsStorage) GetLiveMetrics(now time.Time) (MetricValues, []LiveHost, error) {
+	p.mx.RLock()
+	defer p.mx.RUnlock()
+	last := len(p.procfsStat) - 1
+	if last < 0 {
+		return nil, nil, nil
+	}
+	snapshot := &p.procfsStat[last]
+	if p.retentionInterval > 0 && now.Sub(snapshot.statTime) > maxSampleGap(p.retentionInterval) {
+		return nil, nil, nil
+	}
+	frame, err := p.buildMetricsTrendFrameLocked(last)
+	if err != nil {
+		return nil, nil, err
+	}
+	hosts := make([]LiveHost, 0, len(frame.Hosts))
+	for i := range frame.Hosts {
+		name := frame.Hosts[i].HostName
+		if stat := snapshot.hostStat[name]; stat != nil {
+			hosts = append(hosts, LiveHost{HostName: name, Metrics: frame.Hosts[i].Metrics, Stat: stat})
+		}
+	}
+	return frame.counts, hosts, nil
+}
+
 // buildMetricsTrendFrameLocked builds the frame for ring index i. Disk
 // counters are deltas from index i-1. The caller holds p.mx.
 func (p *ProcfsStorage) buildMetricsTrendFrameLocked(i int) (*MetricsTrendFrame, error) {

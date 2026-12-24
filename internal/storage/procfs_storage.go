@@ -111,6 +111,9 @@ type (
 		Counters *HostCounters
 		// Rates is filled by HostRateTracker.
 		Rates MetricValues
+		// SpillUnknown is set when the spill files could not be read, so that a
+		// spill size of 0 means nothing.
+		SpillUnknown bool
 	}
 
 	HostStatMap map[string]*HostStat
@@ -174,11 +177,16 @@ type (
 		DiskReads     int64
 		DiskWrites    int64
 		SpillBytes    int64
+		// IOUnknown is set when the agent could not read the disk I/O of any process.
+		IOUnknown bool
 		// IOBaselineMissing is set when the previous snapshot had no process of
 		// this host, so DiskReads and DiskWrites are not a delta.
 		IOBaselineMissing bool
-		Skew              *pbc.Skew
-		DataQuality       *pbc.DataQuality
+		// ProcessesUnknown is set when a host did not answer the process request
+		// and this host has no process, so the values of its queries are not 0.
+		ProcessesUnknown bool
+		Skew             *pbc.Skew
+		DataQuality      *pbc.DataQuality
 	}
 
 	HostRunningQueryDetailInfo struct {
@@ -865,6 +873,7 @@ func CalculateCPUTimeSkew(cells []*ProcfsCellMetric) *pbc.Skew {
 }
 
 type hostSliceKey struct {
+	SessID   int64
 	Segindex int32
 	Ccnt     int32
 	SliceID  int64
@@ -953,10 +962,11 @@ func (a *hostRunningQueryDetailAccumulator) result() *HostRunningQueryDetailInfo
 
 type hostRunningAccumulator struct {
 	info          *HostRunningQueriesInfo
-	activeQueries map[int32]struct{}
+	activeQueries map[queryIdentityKey]struct{}
 	activeSlices  map[hostSliceKey]struct{}
 	totalSessions map[int64]struct{}
 	cellMetrics   map[QueryCellKey]*ProcfsCellMetric
+	ioKnown       bool
 }
 
 func newHostRunningAccumulator(hostname string, segindexes []int32, dataQuality *pbc.DataQuality) *hostRunningAccumulator {
@@ -966,7 +976,7 @@ func newHostRunningAccumulator(hostname string, segindexes []int32, dataQuality 
 			Segindex:    append([]int32(nil), segindexes...),
 			DataQuality: dataQuality,
 		},
-		activeQueries: make(map[int32]struct{}),
+		activeQueries: make(map[queryIdentityKey]struct{}),
 		activeSlices:  make(map[hostSliceKey]struct{}),
 		totalSessions: make(map[int64]struct{}),
 		cellMetrics:   make(map[QueryCellKey]*ProcfsCellMetric),
@@ -979,6 +989,7 @@ func (a *hostRunningAccumulator) addProc(segindex int32, sessId int64, lastProc 
 	}
 	// Record total sessions for all processes (active and idle).
 	a.totalSessions[sessId] = struct{}{}
+	a.ioKnown = a.ioKnown || lastProc.ProcIO != nil
 	if lastProc.ProcStatus != nil {
 		a.info.MemoryUsage += lastProc.ProcStatus.VmRss
 	}
@@ -993,9 +1004,9 @@ func (a *hostRunningAccumulator) addProc(segindex int32, sessId int64, lastProc 
 	if !active {
 		return
 	}
-	a.activeQueries[lastProc.Ccnt] = struct{}{}
+	a.activeQueries[queryIdentityKey{sessID: sessId, ccnt: lastProc.Ccnt}] = struct{}{}
 	sliceID := procfsCellForProc(segindex, lastProc.SliceId).SliceID
-	a.activeSlices[hostSliceKey{Segindex: segindex, Ccnt: lastProc.Ccnt, SliceID: sliceID}] = struct{}{}
+	a.activeSlices[hostSliceKey{SessID: sessId, Segindex: segindex, Ccnt: lastProc.Ccnt, SliceID: sliceID}] = struct{}{}
 	cell := QueryCellKey{SliceID: sliceID, Segindex: segindex}
 	cellMetric, ok := a.cellMetrics[cell]
 	if !ok {
@@ -1013,6 +1024,7 @@ func (a *hostRunningAccumulator) result() *HostRunningQueriesInfo {
 	a.info.ActiveQueries = int64(len(a.activeQueries))
 	a.info.ActiveSlices = int64(len(a.activeSlices))
 	a.info.TotalSessions = int64(len(a.totalSessions))
+	a.info.IOUnknown = len(a.totalSessions) > 0 && !a.ioKnown
 	a.info.Skew = CalculateCPUTimeSkew(cells)
 	return a.info
 }
@@ -1066,6 +1078,7 @@ func (p *ProcfsStorage) getHostsRunningQueriesBetween(first, last *ProcfsStatTyp
 		}
 		firstHosts[hostname] = struct{}{}
 	}
+	lastHosts := make(map[string]struct{})
 	for key, lastProc := range last.pidProcData {
 		if lastProc == nil {
 			continue
@@ -1078,6 +1091,7 @@ func (p *ProcfsStorage) getHostsRunningQueriesBetween(first, last *ProcfsStatTyp
 		} else {
 			hostname = GetHostnameForSegindex(int32(key.GpSegmentId))
 		}
+		lastHosts[hostname] = struct{}{}
 		acc, ok := byHost[hostname]
 		if !ok {
 			segindexes := []int32{}
@@ -1111,6 +1125,8 @@ func (p *ProcfsStorage) getHostsRunningQueriesBetween(first, last *ProcfsStatTyp
 		info := byHost[hostname].result()
 		_, known := firstHosts[hostname]
 		info.IOBaselineMissing = !known && (info.DiskReads != 0 || info.DiskWrites != 0)
+		_, answered := lastHosts[hostname]
+		info.ProcessesUnknown = !answered && last.hostsResponded < last.hostsExpected
 		result = append(result, info)
 	}
 	return result, nil

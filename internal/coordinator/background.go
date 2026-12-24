@@ -22,6 +22,7 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -56,6 +57,8 @@ type (
 		clusterID string
 		// metricsArchivers is set before the collection loops start.
 		metricsArchivers []*metricsArchiver
+		// resourceGroups is the newest resource group sample.
+		resourceGroups atomic.Pointer[MetricsSample]
 
 		l                  *zap.SugaredLogger
 		SessionStorage     *gp.SessionsStorage
@@ -1008,6 +1011,9 @@ func (bs *BackgroundStorage) RefreshProcfs(ctx context.Context, procfsRefreshInt
 			// log a warning and continue without spill data for this cycle.
 			if usageEntries, wfErr := bs.workFileLister.List(ctx); wfErr != nil {
 				bs.l.Warnf("failed to read workfile usage, ProcSpill will be unset: %v", wfErr)
+				for _, stat := range hostStats {
+					stat.SpillUnknown = true
+				}
 			} else {
 				enrichWithWorkfileUsage(result, usageEntries)
 			}
