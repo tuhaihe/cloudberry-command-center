@@ -797,6 +797,7 @@ serialized using `protojson` with camelCase field names and zero-value fields in
 | `GET` | `/api/queries` | List currently running queries (SUBMIT/START/CANCELLING only; query params: `page_size`, `page_token`, `sort`, `filter_*`) |
 | `GET` | `/api/query/{ssid}/{ccnt}` | Get a single query by SSID and CCNT |
 | `GET` | `/api/query/{ssid}/{ccnt}/running-metrics` | Get procfs runtime metrics matrix cells for a query. Returns `cellMetrics[]` with `sliceId`, `segindex`, and `runtimeMetrics` (`utime`, `stime`, `vmPeak`, `vmRss`, `state`, `procIo`, `procSpill`), plus `skew` and `dataQuality`. Idle cells can be rendered separately using `runtimeMetrics.state == "idle"`. |
+| `GET` | `/api/query/{ssid}/{ccnt}/node-progress` | Rows processed so far by each plan node of a running query. Every call samples the query, at most once every 2 seconds. `status` is `disabled` (`plan_node_progress_enabled` is off), `unsupported` (the database cannot report progress), `noData`, `running` or `ended` (`nodes[]` has the last values seen). `failedHosts` counts segment hosts that did not answer. Each `nodes[]` entry has `id`, `parentId`, `sliceId`, `name`, `relation`, `status` (`unknown`, `noOutput`, `running`, `finished`, `ended`), `rows`, `estimatedRows` (0 when not known), `loops`, `rowsPerSecond`, `processes`, `expectedProcesses`, `maxRows`, `maxSegment`, `spilled` and `lastSeen`. |
 | `GET` | `/api/hosts/running-queries` | Get aggregated host-level statistics for all hosts with running queries. Returns `hosts[]` with `hostName`, `segindex[]`, `activeQueries`, `activeSlices`, `cpuUsage`, `memoryUsage`, `diskUsage`, `spillBytes`, `skew`, `dataQuality`, `avg5`, `diskReads`, `diskWrites`, `totalSessions`. |
 | `GET` | `/api/hosts/{host_name}/running-queries` | Get paginated per-host process/query details. Query params: `page_size` (default 50), `page_token`. Idle session processes are grouped by session ID and returned with `isIdle=true`, parsed `queryKey.ccnt` when available, `dbName`/`queryText` from coordinator query metadata when available, and runtime metrics. |
 | `GET` | `/api/procfs/pid-proc-info` | Get paginated procfs process rows for a query/session. Query params: `ssid` (required), `hostname` or `segindex` (at least one required), optional `ccnt`, optional `slice_id`, `page_size` (default 50), `page_token`. Returns `pidProcData[]` and `nextPageToken`. Default sort is CPU descending. Rows are compact by default; full detailed procfs fields require `extended_procfs_stat: true`. |
@@ -857,6 +858,7 @@ key file paths.
   },
   "monitoring": {
     "procfsEnabled": true,
+    "planNodeProgressEnabled": false,
     "procfsRefreshSeconds": 15,
     "procfsRetentionSeconds": 1800,
     "sessionRefreshSeconds": 30,

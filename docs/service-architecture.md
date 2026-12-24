@@ -94,6 +94,7 @@ Used to discover where to pull segment data from.
 | **Frequency** | Configured by `segment_pull_rate_sec` and `segment_pull_threads` on the coordinator. |
 | **RPC** | **GetPidProcStat**: coordinator sends a `GetPidProcInfoReq` listing `(gp_segment_id, sess_id, pid)` triples discovered via `gp_dist_random('pg_stat_activity')` on the Apache Cloudberry coordinator; segment-host Command Center reads `/proc/<pid>/{stat,status,io,cmdline}` and returns `GetPidProcInfoResponse` containing `GpPidProcInfo` per live process. Stateless on the segment. |
 | **Aggregation** | Coordinator sums deltas across segments per running query (cluster-wide CPU/RSS/IO right now) and feeds 5/15/30-minute EMAs per session and a single cluster-wide rollup. See [Per-process resource statistics](./proc-stats-flow.md). |
+| **RPC** | **GetNodeSamples**: only with `plan_node_progress_enabled`. While someone watches a query, the coordinator calls `gpsc.pg_query_state` in the database; every process of the query then sends its plan node samples to the UDS reader of the Command Center on its own host, and the coordinator fetches them with this call. The samples stay in memory for a short time only. |
 
 Coordinator aggregates this with its own stored data to form a cluster-wide view.
 
@@ -155,7 +156,7 @@ The table below lists all network listeners that Command Center opens, their def
 |----------|----------|---------|------------|--------------|---------|---------|
 | **gRPC (TCP)** | gRPC over TCP | `1432` | `listen_port` | `:<port>` (all interfaces) | coordinator, segment | Main gRPC API: GetGPInfo, ActionService (coordinator); GetQueryInfo, SetQueryInfo, AgentControl (both). Segment-host Command Center instances also serve GetPidProcStat here. |
 | **gRPC (UDS)** | gRPC over Unix socket | `/tmp/cloudberry-command-center.sock` | `socket_file` | Unix socket path | coordinator, segment | Same gRPC services as TCP, but over a local Unix Domain Socket. Used by gp_stats_collector on the same host. |
-| **UDS reader** | Custom protobuf over Unix socket | `/tmp/gpsc_agent.sock` | `uds_file` | Unix socket path | coordinator, segment | Alternative low-level UDS interface for receiving telemetry from gp_stats_collector. |
+| **UDS reader** | Custom protobuf over Unix socket | `/tmp/gpsc_agent.sock` | `uds_file` | Unix socket path | coordinator, segment | Alternative low-level UDS interface for receiving telemetry from gp_stats_collector, including the plan node samples of `gpsc.pg_query_state`. |
 | **Ping (HTTP)** | HTTP/1.1 | `1435` | `ping_port` | `[::1]:<port>` | coordinator | Health-check endpoint: `GET /ping`. Returns status based on background storage health. |
 | **CSV (HTTP)** | HTTP/1.1 | `1440` | `csv_port` | `[::1]:<port>` | coordinator | CSV export of GetGPInfo data: `GET /csv/sessions`, `/csv/session`, `/csv/queries`, `/csv/query`, `/csv/total_sessions_stat`. See [CSV HTTP API](API.md#csv-http-api). |
 | **Debug (HTTP)** | HTTP/1.1 (pprof) | none | `debug_port` | `[::1]:<port>` | coordinator, segment | Go pprof debug server. Activated on-demand via `SIGUSR2`; runs for `debug_minutes` then shuts down. |
