@@ -1084,3 +1084,42 @@ a:hover {
 .query-diagnosis-evidence li + li {
   margin-top: 4px;
 }
+
+/* pg_hba.conf: diff and text editor */
+.diff-view {
+  margin: 0;
+  max-height: 360px;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  background: var(--cc-bg-code);
+}
+.diff-view > div { width: max-content; min-width: 100%; }
+.diff-added { color: var(--cc-green); }
+.diff-removed { color: var(--cc-red); }
+
+.hba-editor {
+  display: flex;
+  /* The editor must be as high as its text, or the text box scrolls alone. */
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 12px;
+  max-height: 46vh;
+  min-height: 200px;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  background: var(--cc-bg-code);
+  font-size: 13px;
+  line-height: 20px;
+}
+.hba-editor:focus-within { border-color: var(--cc-primary); }
+.hba-editor .hba-lines { margin: 0; text-align: right; user-select: none; color: var(--cc-text-secondary); }
+.hba-editor textarea, .hba-editor pre { white-space: pre !important; font: inherit; }
+.hba-editor > div { flex: 1 0 auto; }
+.hba-editor textarea { outline: none; }
+.hba-comment { color: var(--cc-text-secondary); }
+tr.hba-matched > td { background: var(--cc-bg-selected) !important; }
+tr.hba-matched > td:first-child { box-shadow: inset 3px 0 0 var(--cc-primary); font-weight: 600; }
