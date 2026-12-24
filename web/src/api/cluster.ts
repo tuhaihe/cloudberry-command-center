@@ -116,6 +116,38 @@ export function getClusterReplication(options: RequestOptions = {}) {
   return get<ReplicationResponse>("/api/cluster/replication", options);
 }
 
+export interface FailoverEvent {
+  time: string;
+  dbid: number;
+  content: number | null;
+  hostname: string;
+  port: number;
+  event?: string;
+  state?: { role: string; status: string; mode: string };
+  description: string;
+}
+
+export interface FailoverHistoryResponse {
+  current: { down: number; notPreferredRole: number };
+  events: FailoverEvent[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export function getFailoverHistory(
+  params: { from?: string; to?: string; page: number; pageSize: number },
+  options: RequestOptions = {},
+) {
+  const q = new URLSearchParams({
+    page: String(params.page),
+    page_size: String(params.pageSize),
+  });
+  if (params.from) q.set("from", params.from);
+  if (params.to) q.set("to", params.to);
+  return get<FailoverHistoryResponse>(`/api/cluster/failover-history?${q}`, options);
+}
+
 export interface VacuumProgressInfo {
   segmentId: number;
   pid: number;
