@@ -35,6 +35,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/gp"
 	"github.com/apache/cloudberry-command-center/internal/gp/workfile_usage"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
+	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/sink/clickhouse"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 	"github.com/apache/cloudberry-command-center/internal/utils"
@@ -59,6 +60,8 @@ type (
 		metricsArchivers []*metricsArchiver
 		// resourceGroups is the newest resource group sample.
 		resourceGroups atomic.Pointer[MetricsSample]
+		// ProbeResults is archived with the metrics. Set it before InitBG.
+		ProbeResults <-chan probes.Result
 
 		l                  *zap.SugaredLogger
 		SessionStorage     *gp.SessionsStorage

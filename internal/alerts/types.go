@@ -36,7 +36,9 @@ type Snapshot struct {
 	// Connections is nil when it was not read.
 	Connections *ConnectionSample
 	// Disks holds the filesystems of the hosts that reported recently.
-	Disks      []DiskSample
+	Disks []DiskSample
+	// Probes holds the last result of each probe query.
+	Probes     []ProbeSample
 	DataErrors []DataError
 	// CoordinatorError says why the coordinator did not answer the probe. It is
 	// empty when it answered or was not probed.
@@ -58,6 +60,17 @@ func (s Snapshot) RuleSuppressed(ruleID string) bool {
 		}
 	}
 	return false
+}
+
+type ProbeSample struct {
+	ID       string
+	Name     string
+	Database string
+	Status   string // "ok", "failed" or "skipped"
+	Error    string
+	Seconds  float64
+	// SlowSeconds replaces the threshold of probe_slow when it is not 0.
+	SlowSeconds float64
 }
 
 type SegmentSample struct {

@@ -30,7 +30,8 @@ type Retention struct {
 	// RetentionDays covers the sessions, statements and segments tables.
 	RetentionDays int
 	// MetricsRetentionDays covers the host, cluster and resource group metric
-	// tables, FilesystemRetentionDays the filesystem usage table.
+	// tables and the probe results, FilesystemRetentionDays the filesystem usage
+	// table.
 	MetricsRetentionDays    int
 	FilesystemRetentionDays int
 }
@@ -57,6 +58,7 @@ func (r Retention) tables() []tableRetention {
 		{TableHostMetrics, r.MetricsRetentionDays},
 		{TableClusterMetrics, r.MetricsRetentionDays},
 		{TableResgroupMetrics, r.MetricsRetentionDays},
+		{TableProbeResults, r.MetricsRetentionDays},
 		{TableHostFilesystem, r.FilesystemRetentionDays},
 	}
 }
@@ -70,12 +72,13 @@ func (r Retention) templateParams(replicated bool) map[string]any {
 	}
 }
 
-// Tables of the metric history (migration 0003).
+// Tables of the metric history (migrations 0003 and 0006).
 const (
 	TableHostMetrics     = "host_metrics_part"
 	TableClusterMetrics  = "cluster_metrics_part"
 	TableHostFilesystem  = "host_filesystem_part"
 	TableResgroupMetrics = "resgroup_metrics_part"
+	TableProbeResults    = "probe_results_part"
 )
 
 const (

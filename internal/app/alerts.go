@@ -35,6 +35,7 @@ func (app *AgentApp) RunAlerts(ctx context.Context) {
 		return
 	}
 	gatherer := &alertGatherer{server: app.getCoordinatorServer, maxHostDataAge: max(3*app.Config.ProcfsRefreshInterval, time.Minute)}
+	gatherer.probes = app.probeSamples
 	gatherer.probe = func(ctx context.Context) error {
 		// Rules can change at run time.
 		if _, used := app.alertService.ConditionUse("coordinator_unreachable"); !used {
@@ -96,7 +97,7 @@ func (app *AgentApp) awaitOutageNotice(ctx context.Context, probe func(context.C
 var databaseRules = []string{
 	"segment_down", "mirror_not_in_sync", "cluster_unbalanced", "xid_age_high", "replication_lag",
 	"query_long_running", "query_spill_large", "blocked_session", "query_queued_long",
-	"connections_high", "data_collection_error",
+	"connections_high", "probe_failed", "probe_slow", "data_collection_error",
 }
 
 type alertDataServer interface {
@@ -111,6 +112,8 @@ type alertGatherer struct {
 	server alertDataServer
 	// probe checks the coordinator; nil skips the check.
 	probe func(context.Context) error
+	// probes returns the last results of the probe queries; nil without them.
+	probes func() []alerts.ProbeSample
 	// maxHostDataAge is the age after which host data says nothing about now.
 	maxHostDataAge time.Duration
 }
@@ -126,6 +129,9 @@ func (g *alertGatherer) gather(ctx context.Context) (alerts.Snapshot, error) {
 		g.gatherDatabase(ctx, &snapshot)
 	} else {
 		snapshot.UnavailableRules = append(snapshot.UnavailableRules, databaseRules...)
+	}
+	if g.probes != nil {
+		snapshot.Probes = g.probes()
 	}
 	g.gatherHosts(&snapshot)
 	return snapshot, nil

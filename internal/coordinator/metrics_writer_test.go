@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/apache/cloudberry-command-center/internal/gp"
+	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 )
 
@@ -120,6 +121,21 @@ func TestStoreMetrics(t *testing.T) {
 	assert.Equal(t, int64(2), *groups[0]["num_queueing"].(*int64))
 	assert.Equal(t, 12.5, *groups[1]["cpu_usage"].(*float64))
 	assert.Nil(t, groups[1]["num_running"])
+}
+
+func TestStoreProbeResults(t *testing.T) {
+	conn := &tableConn{batches: map[string]*fakeBatch{}}
+	writer := NewClickHouseWriters(testLogger(), conn, "db", nil)
+	at := time.Unix(1700000000, 0)
+	require.NoError(t, writer.StoreMetrics(context.Background(), &MetricsSample{ClusterID: "c1", Time: at, Probes: []probes.Result{
+		{ProbeID: "probe-1", ProbeName: "Orders", Time: at, Status: probes.StatusFailed, Error: "No answer"},
+	}}))
+	rows := conn.rows(t, "probe_results_part")
+	require.Len(t, rows, 1)
+	assert.Equal(t, "probe-1", rows[0]["probe_id"])
+	assert.Equal(t, at.UTC(), rows[0]["collect_time"])
+	assert.Nil(t, rows[0]["elapsed_ms"], "no answer is not 0 ms")
+	assert.Equal(t, "No answer", rows[0]["error"])
 }
 
 func TestStoreMetricsOneTableFails(t *testing.T) {

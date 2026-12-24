@@ -51,6 +51,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/httpui"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
 	"github.com/apache/cloudberry-command-center/internal/metricshistory"
+	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
@@ -77,6 +78,7 @@ type AgentApp struct {
 	auditOnce            sync.Once
 	auditLogger          *audit.Logger
 	alertService         *alerts.Service
+	probeService         *probes.Service
 	sqlEditorService     *sqleditor.Service
 	workloadRuleService  *workload.RuleService
 	backgroundStorage    *coordinator.BackgroundStorage
@@ -369,6 +371,7 @@ func NewApp(
 		sqlEditorService:    sqleditor.NewService(config.SQLEditor, config.CoordinatorConnection, baseApp.L()),
 		workloadRuleService: workload.NewRuleService(config.WorkloadRules, baseApp.L()),
 		backgroundStorage:   backgroundStorage,
+		probeService:        probes.NewService(config.Probes, config.CoordinatorConnection, baseApp.L()),
 	}
 	if config.Role == "coordinator" && config.Alerts.Enabled {
 		if err = agentApp.alertService.ConfigureNotifications(config.ClusterID, os.LookupEnv); err != nil {
@@ -475,6 +478,7 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer := httpui.NewServer(app.L(), app.getCoordinatorServer, app.actionServer, app.Config.ClusterID)
 	uiServer.SetHistoryService(queryhistory.NewService(app.Config))
 	uiServer.SetMetricsHistory(metricshistory.NewService(app.Config))
+	uiServer.SetProbes(app.probeService)
 	uiServer.SetRecommendationsService(recommendations.NewService(app.Config.Recommendations, app.L()))
 	uiServer.ConfigureAuth(app.Config.Auth, app.Config.CoordinatorConnection)
 	uiServer.SetAuditLogger(app.auditLog())
@@ -771,6 +775,8 @@ func Run(ctx context.Context, configFile string) error {
 		defer ctxF()
 		agentApp.RunAlerts(ctxC)
 		agentApp.RunWorkloadRules(ctxC)
+		backgroundStorage.ProbeResults = agentApp.probeService.Results()
+		agentApp.RunProbes(ctxC)
 		if err = coordinator.InitBG(ctxC, logger, coordinatorSentinel, cfg, backgroundStorage); err != nil {
 			agentApp.awaitOutageNotice(ctxC, agentApp.probeCoordinator)
 			logger.Fatal(err.Error())

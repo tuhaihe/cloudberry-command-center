@@ -258,14 +258,17 @@ func TestApplyMigrations_FreshDatabase(t *testing.T) {
 
 	// One meta INSERT per migration, in version order; the last records ExpectedSchemaVersion.
 	inserts := findAllExec(conn.execLog, "INSERT INTO cloudberry_command_center._schema_meta")
-	if len(inserts) != ExpectedSchemaVersion {
-		t.Fatalf("got %d meta INSERTs, want %d (one per migration)",
-			len(inserts), ExpectedSchemaVersion)
+	migs, err := ParseMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inserts) != len(migs) {
+		t.Fatalf("got %d meta INSERTs, want %d (one per migration)", len(inserts), len(migs))
 	}
 	for i, idx := range inserts {
-		if v, ok := conn.execLog[idx].args[0].(int32); !ok || v != int32(i+1) {
+		if v, ok := conn.execLog[idx].args[0].(int32); !ok || v != int32(migs[i].Version) {
 			t.Errorf("meta INSERT #%d version arg = %v, want %d",
-				i, conn.execLog[idx].args[0], i+1)
+				i, conn.execLog[idx].args[0], migs[i].Version)
 		}
 	}
 	args := conn.execLog[inserts[len(inserts)-1]].args
@@ -418,9 +421,8 @@ func TestApplyMigrations_UpgradeFromV1SkipsAppliedMigrations(t *testing.T) {
 			t.Errorf("missing 0002 statement containing %q", want)
 		}
 	}
-	if countExec(conn.execLog, "ADD COLUMN IF NOT EXISTS") != 4 {
-		t.Errorf("got %d ADD COLUMN statements, want 4",
-			countExec(conn.execLog, "ADD COLUMN IF NOT EXISTS"))
+	if got := countExec(conn.execLog, "_json` Nullable(String)"); got != 4 {
+		t.Errorf("got %d ADD COLUMN statements, want 4", got)
 	}
 	// ApplyMigrations renders the standalone variant: no clustered DDL.
 	if findExec(conn.execLog, "ON CLUSTER") >= 0 {
@@ -431,8 +433,12 @@ func TestApplyMigrations_UpgradeFromV1SkipsAppliedMigrations(t *testing.T) {
 	}
 
 	inserts := findAllExec(conn.execLog, "INSERT INTO cloudberry_command_center._schema_meta")
-	if len(inserts) != ExpectedSchemaVersion-1 {
-		t.Fatalf("got %d meta INSERTs, want %d", len(inserts), ExpectedSchemaVersion-1)
+	migs, err := ParseMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inserts) != len(migs)-1 {
+		t.Fatalf("got %d meta INSERTs, want %d", len(inserts), len(migs)-1)
 	}
 	if v, ok := conn.execLog[inserts[0]].args[0].(int32); !ok || v != 2 {
 		t.Errorf("meta INSERT version arg = %v, want 2", conn.execLog[inserts[0]].args[0])

@@ -215,6 +215,7 @@ type Config struct {
 	WorkloadRules                   WorkloadRulesConfig   `config:"workload_rules" yaml:"workload_rules"`
 	HBAEditor                       HBAEditorConfig       `config:"hba_editor" yaml:"hba_editor"`
 	Workload                        WorkloadConfig        `config:"workload" yaml:"workload"`
+	Probes                          ProbesConfig          `config:"probes" yaml:"probes"`
 }
 
 var _ AppConfig = &Config{}
@@ -335,6 +336,7 @@ func DefaultConfig() (*Config, error) {
 		Alerts:                          DefaultAlertsConfig(),
 		SQLEditor:                       DefaultSQLEditorConfig(),
 		WorkloadRules:                   DefaultWorkloadRulesConfig(),
+		Probes:                          DefaultProbesConfig(),
 		UIPort:                          0, // disabled by default; set to 1441 to enable web UI
 		Lockfile:                        "",
 		Role:                            "segment",
@@ -422,6 +424,9 @@ func (cfg *Config) Validate() error {
 		return err
 	}
 	if err := cfg.WorkloadRules.NormalizeAndValidate(); err != nil {
+		return err
+	}
+	if err := cfg.Probes.Validate(); err != nil {
 		return err
 	}
 	if cfg.UITLS.Enabled && (cfg.UITLS.CertFile == "" || cfg.UITLS.KeyFile == "") {

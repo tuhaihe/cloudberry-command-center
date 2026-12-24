@@ -66,6 +66,14 @@ app:
 #   enabled: true
 #   history_dir: /var/lib/cloudberry-command-center/hba
 
+# Probe queries (see "Probe queries" in README.md). Own SQL runs as the user of
+# coordinator_connection, so it is off by default.
+# probes:
+#   interval: 1m
+#   timeout: 10s
+#   custom_sql: false
+#   state_file: /var/lib/cloudberry-command-center/probes.json
+
 # Alert notifications (see "Alert notifications" in README.md). The *_env
 # settings name environment variables; never put the secrets in this file.
 # alerts:

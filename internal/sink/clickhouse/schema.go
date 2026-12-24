@@ -143,7 +143,7 @@ func DumpMigration(from, to int, opts DumpOptions) (string, error) {
 	render := func(version int, direction string) error {
 		m, ok := byVersion[version]
 		if !ok {
-			return fmt.Errorf("DumpMigration: missing migration version %d", version)
+			return nil // a number that no migration uses
 		}
 		body := m.Up
 		if direction == "down" {

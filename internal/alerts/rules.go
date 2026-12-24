@@ -105,6 +105,15 @@ var ruleCatalog = map[string]ruleMetadata{
 		Description: "A filesystem on a host is filled to the threshold percent or more. Replaces the host_disk_high alert of the same filesystem.",
 		Unit:        "percent",
 	},
+	"probe_failed": {
+		Name:        "Probe query failed",
+		Description: "The last run of a probe query gave an error or no answer. Paused while the coordinator is unreachable.",
+	},
+	"probe_slow": {
+		Name:        "Probe query slow",
+		Description: "The last run of a probe query took the threshold seconds or longer. A probe can have its own limit.",
+		Unit:        "seconds",
+	},
 	"data_collection_error": {
 		Name:        "Alert data collection failed",
 		Description: "A data source used by alert evaluation failed; other rules continue on the available sources.",
@@ -115,7 +124,7 @@ var ruleOrder = []string{
 	"coordinator_unreachable", "segment_down", "mirror_not_in_sync", "xid_age_high", "replication_lag", "cluster_unbalanced", "query_long_running",
 	"query_spill_large", "blocked_session", "host_cpu_high", "host_memory_high",
 	"host_disk_high", "host_disk_critical", "connections_high",
-	"query_queued_long", "data_collection_error",
+	"query_queued_long", "probe_failed", "probe_slow", "data_collection_error",
 }
 
 // ruleConfig returns the settings of a built-in rule inside cfg.
@@ -153,6 +162,10 @@ func ruleConfig(cfg *config.AlertsConfig, id string) *config.AlertRuleConfig {
 		return &cfg.HostDiskCritical
 	case "coordinator_unreachable":
 		return &cfg.CoordinatorUnreachable
+	case "probe_failed":
+		return &cfg.ProbeFailed
+	case "probe_slow":
+		return &cfg.ProbeSlow
 	}
 	return &config.AlertRuleConfig{}
 }
@@ -454,6 +467,7 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 	// at the lower rule of the same filesystem.
 	findings = append(findings, diskFindings(snapshot, "host_disk_critical", cfg.HostDiskCritical)...)
 	findings = append(findings, diskFindings(snapshot, "host_disk_high", cfg.HostDiskHigh)...)
+	findings = append(findings, probeFindings(snapshot, cfg)...)
 	if rule := cfg.DataCollectionError; rule.Enabled {
 		for _, dataErr := range snapshot.DataErrors {
 			findings = append(findings, Finding{
@@ -467,6 +481,39 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 				For:         rule.For,
 			})
 		}
+	}
+	return findings
+}
+
+func probeFindings(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
+	var findings []Finding
+	for _, probe := range snapshot.Probes {
+		finding := Finding{
+			Target: fmt.Sprintf("probe=%s", probe.ID),
+			Detail: fmt.Sprintf("probe=%q", probe.Name),
+		}
+		if probe.Database != "" {
+			finding.Detail += " database=" + probe.Database
+		}
+		limit := cfg.ProbeSlow.Threshold
+		if probe.SlowSeconds > 0 {
+			limit = probe.SlowSeconds
+		}
+		switch {
+		case probe.Status == "failed" && cfg.ProbeFailed.Enabled && !snapshot.RuleSuppressed("probe_failed"):
+			finding.RuleID, finding.Severity, finding.For = "probe_failed", cfg.ProbeFailed.Severity, cfg.ProbeFailed.For
+			finding.Title = fmt.Sprintf("Probe %q failed", probe.Name)
+			finding.Detail += ": " + probe.Error
+			finding.Value = 1
+		case probe.Status == "ok" && cfg.ProbeSlow.Enabled && limit > 0 && probe.Seconds >= limit && !snapshot.RuleSuppressed("probe_slow"):
+			finding.RuleID, finding.Severity, finding.For = "probe_slow", cfg.ProbeSlow.Severity, cfg.ProbeSlow.For
+			finding.Title = fmt.Sprintf("Probe %q took %.1f s", probe.Name, probe.Seconds)
+			finding.Value, finding.Threshold, finding.Unit = probe.Seconds, limit, "seconds"
+		default:
+			continue
+		}
+		finding.Fingerprint = finding.RuleID + ":" + finding.Target
+		findings = append(findings, finding)
 	}
 	return findings
 }

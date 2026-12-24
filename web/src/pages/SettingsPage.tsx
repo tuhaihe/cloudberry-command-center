@@ -171,6 +171,17 @@ function SettingsContent({ data }: { data: SettingsResponse }) {
     { label: "Alert evaluation", value: formatDuration(monitoring.alertEvaluationSeconds) },
     { label: "Alert history limit", value: `${monitoring.alertHistoryLimit.toLocaleString()} entries` },
     {
+      label: "Probe queries",
+      value: (
+        <>
+          <EnabledState enabled={monitoring.probesEnabled} />
+          <span className="settings-inline-note">
+            · every {formatDuration(monitoring.probeIntervalSeconds)} · own SQL {monitoring.probeCustomSql ? "allowed" : "off"}
+          </span>
+        </>
+      ),
+    },
+    {
       label: "Workload rules",
       value: (
         <>

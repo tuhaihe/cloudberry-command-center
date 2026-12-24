@@ -22,6 +22,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/apache/cloudberry-command-center/internal/config"
 )
 
@@ -270,4 +273,26 @@ func TestLongQueryAlertKeepsItsIdentityWithoutCcnt(t *testing.T) {
 	if next := evaluate(query); next.Fingerprint == after.Fingerprint {
 		t.Error("the next statement of the session needs its own alert")
 	}
+}
+
+func TestProbeRules(t *testing.T) {
+	cfg := config.DefaultAlertsConfig()
+	snapshot := Snapshot{Probes: []ProbeSample{
+		{ID: "connect", Name: "Connect", Status: "ok", Seconds: 4.9},
+		{ID: "segments", Name: "All segments", Status: "skipped", Error: "Not run"},
+		{ID: "probe-1", Name: "Orders", Database: "sales", Status: "failed", Error: "division by zero"},
+		{ID: "probe-2", Name: "Own limit", Status: "ok", Seconds: 2, SlowSeconds: 2},
+		{ID: "probe-3", Name: "Higher limit", Status: "ok", Seconds: 6, SlowSeconds: 10},
+		{ID: "probe-4", Name: "Limit of the rule", Status: "ok", Seconds: 5},
+	}}
+	findings := EvaluateSnapshot(snapshot, cfg)
+	require.Len(t, findings, 3)
+	assert.Equal(t, "probe_failed:probe=probe-1", findings[0].Fingerprint)
+	assert.Contains(t, findings[0].Detail, "database=sales: division by zero")
+	assert.Equal(t, "probe_slow:probe=probe-2", findings[1].Fingerprint)
+	assert.Equal(t, 2.0, findings[1].Threshold)
+	assert.Equal(t, "probe_slow:probe=probe-4", findings[2].Fingerprint)
+
+	snapshot.UnavailableRules = []string{"probe_failed", "probe_slow"}
+	assert.Empty(t, EvaluateSnapshot(snapshot, cfg))
 }

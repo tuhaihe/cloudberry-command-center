@@ -809,7 +809,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/configuration/hba*`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -961,8 +961,11 @@ key file paths.
     "alertsEnabled": true,
     "alertEvaluationSeconds": 15,
     "alertHistoryLimit": 500,
-    "alertRuleCount": 16,
-    "enabledAlertRuleCount": 16,
+    "alertRuleCount": 18,
+    "enabledAlertRuleCount": 18,
+    "probesEnabled": true,
+    "probeIntervalSeconds": 60,
+    "probeCustomSql": false,
     "workloadRulesEnabled": true,
     "workloadRuleEvaluationSeconds": 15,
     "workloadRuleHistoryLimit": 200,
@@ -1098,6 +1101,15 @@ The fields mean the same as in the config file, see "Workload rules" in the READ
   `matches`, `protected` (superuser sessions that match), `unseen` (sessions that run a
   statement which the collector did not report, so no rule applies) and `unknown` (per condition,
   sessions in scope without a known value).
+
+### Probe Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/probes` | `probes[]` with their settings and `recent[]`, the latest 60 results (oldest first): `time`, `status` (`ok`, `failed`, or `skipped` while the coordinator is down), `elapsedMs` (`null` without an answer) and `error`. `version` is needed for a change, `readOnly` says why nothing can be changed, and `customSql` is false when own probes do not run. |
+| `GET` | `/api/probes/history` | Results of one probe. Query params: `id`, `from`, `to` (default: the last 24 hours, at most 31 days). Returns `points[]` (`time`, `averageMs`, `maxMs`, `runs`, `failed`, `skipped`), one per `stepSeconds`, and `failures[]`, the latest 50 failed runs. `source` is `clickhouse`, or `memory` with one point per run and a `note`. |
+| `POST` | `/api/probes/save` | Create or change a probe: `{"version": 3, "probe": {"id": "probe-1", "name": "Orders", "database": "sales", "sql": "SELECT count(*) FROM orders", "intervalSeconds": 60, "timeoutSeconds": 10, "slowSeconds": 2, "enabled": true}}`. Without `id` it creates one. Requires admin and is audited. HTTP 409 when `version` is old or probes are read-only. |
+| `POST` | `/api/probes/delete` | Delete a probe: `{"version": 4, "id": "probe-1"}`. Requires admin and is audited. The archived results stay. |
 
 ### Action Endpoints
 
