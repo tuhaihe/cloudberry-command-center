@@ -189,6 +189,9 @@ auth:
   query is the user recorded with it. When an administrator runs a query under
   `SET SESSION AUTHORIZATION bob`, the archived query is one of bob's.
   The archive knows only the name: a new role with the name of a dropped one sees its history.
+- `self` sees only archived queries with the configured `cluster_id`. Give each cluster that
+  writes to the same ClickHouse database its own `cluster_id`. After a change of
+  `cluster_id`, `self` no longer sees the older queries; the other roles still do.
 - A new session shows up for `self` after the next read of `pg_stat_activity`.
 - `default_role: self` needs `auth.enabled: true`; Command Center does not start
   otherwise.

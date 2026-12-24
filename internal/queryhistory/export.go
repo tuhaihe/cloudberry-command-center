@@ -70,7 +70,7 @@ func (s *Service) Export(ctx context.Context, p SearchParams, limit int) (*Expor
 	if err != nil {
 		return nil, err
 	}
-	where, args := buildWhere(p)
+	where, args := s.buildWhere(p)
 	args = append(args, limit+1)
 
 	var countRows []countRow
