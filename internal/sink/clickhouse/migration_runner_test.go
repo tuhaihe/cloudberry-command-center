@@ -407,7 +407,7 @@ func TestApplyMigrations_UpgradeFromV1SkipsAppliedMigrations(t *testing.T) {
 	if findExec(conn.execLog, "CREATE TABLE IF NOT EXISTS cloudberry_command_center.statements_part") >= 0 {
 		t.Error("migration 1 must not be re-applied on a v1 database")
 	}
-	// 0002 ALTERs must run for both fact tables and both columns.
+	// 0002 ALTERs must run for both fact tables and both columns, 0004 adds one more.
 	for _, want := range []string{
 		"ALTER TABLE cloudberry_command_center.statements_part",
 		"ALTER TABLE cloudberry_command_center.segments_part",
@@ -418,8 +418,8 @@ func TestApplyMigrations_UpgradeFromV1SkipsAppliedMigrations(t *testing.T) {
 			t.Errorf("missing 0002 statement containing %q", want)
 		}
 	}
-	if countExec(conn.execLog, "ADD COLUMN IF NOT EXISTS") != 4 {
-		t.Errorf("got %d ADD COLUMN statements, want 4",
+	if countExec(conn.execLog, "ADD COLUMN IF NOT EXISTS") != 5 {
+		t.Errorf("got %d ADD COLUMN statements, want 5",
 			countExec(conn.execLog, "ADD COLUMN IF NOT EXISTS"))
 	}
 	// ApplyMigrations renders the standalone variant: no clustered DDL.

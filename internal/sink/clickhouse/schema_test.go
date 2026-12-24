@@ -359,6 +359,19 @@ func TestDumpMigration_NoConnRequired(t *testing.T) {
 	}
 }
 
+func TestDumpSchema_TableSizes(t *testing.T) {
+	out, err := DumpMigration(3, 4, DumpOptions{Retention: Retention{FilesystemRetentionDays: 800}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "TTL "+ttlDays(800)) {
+		t.Error("table sizes do not use the configured retention")
+	}
+	if !strings.Contains(out, "ADD COLUMN IF NOT EXISTS `analyze_text`") {
+		t.Error("0004 does not add the analyze_text column")
+	}
+}
+
 func TestDumpSchema_MetricTables(t *testing.T) {
 	out, err := DumpMigration(2, 3, DumpOptions{})
 	if err != nil {
