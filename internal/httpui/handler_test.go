@@ -389,6 +389,15 @@ func TestParseSessionFilters(t *testing.T) {
 	assert.Equal(t, "SESSION_STATUS_ACTIVE", filterMap[pbm.SessionFilterEnum_SESSION_FILTER_STATE])
 }
 
+func TestParseSessionFiltersRepeated(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions?filter_state=ACTIVE&filter_state=WAITING&filter_state=", nil)
+
+	filters := parseSessionFilters(req)
+	require.Len(t, filters, 2)
+	assert.Equal(t, "ACTIVE", filters[0].Value)
+	assert.Equal(t, "WAITING", filters[1].Value)
+}
+
 func TestParseSessionFiltersEmpty(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
 	filters := parseSessionFilters(req)

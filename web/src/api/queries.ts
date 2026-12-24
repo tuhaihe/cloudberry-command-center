@@ -40,7 +40,8 @@ export interface GetSessionsParams {
   pageSize?: number;
   pageToken?: string;
   sort?: string[];
-  filters?: Record<string, string>;
+  /** A session matches a list when it has one of the values. */
+  filters?: Record<string, string | string[]>;
 }
 
 function sessionsSearchParams(params: GetSessionsParams): URLSearchParams {
@@ -52,7 +53,7 @@ function sessionsSearchParams(params: GetSessionsParams): URLSearchParams {
   params.sort?.forEach((s) => q.append("sort", s));
   if (params.filters) {
     for (const [k, v] of Object.entries(params.filters)) {
-      q.set(k, v);
+      [v].flat().forEach((value) => q.append(k, value));
     }
   }
   return q;
