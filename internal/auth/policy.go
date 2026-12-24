@@ -125,6 +125,8 @@ var policies = map[string]Policy{
 	"/api/recommendations":              readAll,
 	"/api/resource-manager":             readAll,
 	"/api/storage":                      readAll,
+	"/api/workload/assignment":          readAll,
+	"/api/workload/assignment/check":    readAll,
 	"/api/workload/queues":              readAll,
 	"/api/workload/rules":               readAll,
 
@@ -143,6 +145,7 @@ var policies = map[string]Policy{
 	"/api/audit-log":                readAdmin,
 	"/api/roles":                    readAdmin,
 	"/api/settings":                 readAdmin,
+	"/api/workload/assignment/save": {Method: http.MethodPost, MinRole: RoleAdmin},
 
 	"/csv/extensions":          readAll,
 	"/csv/queries":             readAll,

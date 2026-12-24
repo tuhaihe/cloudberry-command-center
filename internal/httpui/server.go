@@ -64,6 +64,8 @@ type Server struct {
 	alerts                *alerts.Service
 	sqlEditor             *sqleditor.Service
 	workloadRules         *workload.RuleService
+	assignment            assignmentService
+	assignmentEditEnabled bool
 	settings              *settingsSnapshot
 	loginLimiter          *loginLimiter
 	// authenticateLogin checks a login password; tests replace it.
@@ -201,6 +203,9 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/sql/execute", s.handleSQLExecute)
 	handle("/api/workload/queues", s.handleGetWorkloadQueues)
 	handle("/api/workload/rules", s.handleGetWorkloadRules)
+	handle("/api/workload/assignment", s.handleGetAssignment)
+	handle("/api/workload/assignment/check", s.handleCheckAssignment)
+	action("/api/workload/assignment/save", "save-assignment-rules", s.handleSaveAssignment)
 
 	// Static files — SPA fallback
 	mux.Handle("/", spaHandler())

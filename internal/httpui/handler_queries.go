@@ -152,6 +152,7 @@ func (s *Server) handleGetQueries(w http.ResponseWriter, r *http.Request) {
 
 		queries = append(queries, convertRunningQuery(sessionState))
 	}
+	s.addSessionTags(r.Context(), queries...)
 
 	response := map[string]interface{}{
 		"queries":       queries,
@@ -658,6 +659,9 @@ func (s *Server) handleGetQuery(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	query["segmentMetrics"] = segMetrics
+	if !qs.GetCompleted() {
+		s.addSessionTags(r.Context(), query)
+	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"query": query,

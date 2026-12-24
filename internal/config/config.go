@@ -210,6 +210,7 @@ type Config struct {
 	Alerts                          AlertsConfig          `config:"alerts" yaml:"alerts"`
 	SQLEditor                       SQLEditorConfig       `config:"sql_editor" yaml:"sql_editor"`
 	WorkloadRules                   WorkloadRulesConfig   `config:"workload_rules" yaml:"workload_rules"`
+	Workload                        WorkloadConfig        `config:"workload" yaml:"workload"`
 }
 
 var _ AppConfig = &Config{}
