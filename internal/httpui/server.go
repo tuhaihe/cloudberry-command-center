@@ -201,6 +201,11 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/sql/execute", s.handleSQLExecute)
 	handle("/api/workload/queues", s.handleGetWorkloadQueues)
 	handle("/api/workload/rules", s.handleGetWorkloadRules)
+	action("/api/workload/rules/save", "save-workload-rule", s.handleSaveWorkloadRule)
+	action("/api/workload/rules/delete", "delete-workload-rule", s.handleDeleteWorkloadRule)
+	action("/api/workload/rules/reorder", "reorder-workload-rules", s.handleReorderWorkloadRules)
+	action("/api/workload/rules/import", "import-workload-rules", s.handleImportWorkloadRules)
+	handle("/api/workload/rules/test", s.handleTestWorkloadRule)
 
 	// Static files — SPA fallback
 	mux.Handle("/", spaHandler())

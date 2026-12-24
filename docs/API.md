@@ -809,7 +809,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification` | no | no | no | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/workload/rules/*` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -994,6 +994,48 @@ is reported as failed.
 | `GET` | `/api/alerts` | Active alerts, history, rules and `notifications[]`, the state of each notification channel: `name`, `type`, `lastSuccessAt`, `lastError` and `lastErrorAt` (the last failure, cleared by a success; never holds an address or a secret), `pending` (events waiting) and `dropped` (events given up on). Query alerts carry the shortened SQL in `queryText`. |
 | `POST` | `/api/alerts/ack` | Acknowledge an active alert: `{"id": "alert-000123"}`. Requires operator or admin. |
 | `POST` | `/api/alerts/test-notification` | Send a test message: `{"channel": "oncall"}`. Requires admin and is audited. Only a configured channel name is accepted; other fields return HTTP 400. Returns `{"ok": true}`, HTTP 404 for an unknown channel, or HTTP 502 when delivery fails. |
+
+### Workload Rule Endpoints
+
+| Method | Path | Request Body | Description |
+|--------|------|-------------|-------------|
+| `GET` | `/api/workload/rules` | | Rules in the order of evaluation, `history` (newest first), `summary`, `lastCheck` and `version` |
+| `POST` | `/api/workload/rules/save` | `{"version": 3, "rule": {...}}` | Create a rule, or change the one with `rule.id` |
+| `POST` | `/api/workload/rules/delete` | `{"version": 3, "id": "custom-1"}` | Delete a rule |
+| `POST` | `/api/workload/rules/reorder` | `{"version": 3, "ids": ["custom-2", "custom-1"]}` | Set the order; `ids` has every rule with `source: "ui"` once |
+| `POST` | `/api/workload/rules/import` | `{"version": 3, "rules": [{...}]}` | Add rules at the end, all or none |
+| `POST` | `/api/workload/rules/test` | `{"rule": {...}}` | What a rule, saved or not, matches now; changes nothing |
+
+Reading needs basic, everything else admin. All changes are audited with the old and
+new value, and return the new state in the form of the `GET`.
+
+```json
+{
+  "name": "Cancel skewed ETL queries",
+  "enabled": true,
+  "conditions": [{"type": "query_cpu_skew_percent", "threshold": 60}, {"type": "query_cpu_seconds", "threshold": 1800}],
+  "forSeconds": 60,
+  "role": "etl", "database": "", "resourceGroup": "", "applicationName": "", "queryPattern": "",
+  "includeSuperusers": false, "excludeIdleInTransaction": false,
+  "action": "terminate_query", "targetResourceGroup": "",
+  "enforce": false
+}
+```
+
+The fields mean the same as in the config file, see "Workload rules" in the README.
+
+- `version` is the one from the last `GET`. When the rules have changed since then, the
+  answer is HTTP 409. It is also 409 when rules cannot be edited; `readOnlyReason` says why.
+- HTTP 400 has a text that says what is wrong with the rule, 404 means there is no such rule.
+- A new rule with `enforce: true` returns 400. Imported rules become dry runs, and get
+  another name when theirs is taken.
+- Rules with `source: "file"` come from the config file and cannot be changed.
+- History entries have `conditions` with the `value` seen, and `result`: `dry_run`,
+  `logged`, `success`, `skipped` (the query had ended or is protected) or `error`.
+- The test returns `inScope` (sessions that the filters select), `total`, the first 50
+  `matches`, `protected` (superuser sessions that match), `unseen` (sessions that run a
+  statement which the collector did not report, so no rule applies) and `unknown` (per condition,
+  sessions in scope without a known value).
 
 ### Action Endpoints
 
