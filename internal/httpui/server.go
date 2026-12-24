@@ -56,6 +56,7 @@ type Server struct {
 	// exportHistory opens a history export; nil without an archive. Tests replace it.
 	exportHistory         func(ctx context.Context, p queryhistory.SearchParams, limit int) (*queryhistory.Export, error)
 	metricsHistory        metricsHistory
+	tableHistory          tableHistory
 	recommendationService *recommendations.Service
 	authConfig            config.AuthConfig
 	authManager           *authn.Manager
@@ -114,6 +115,7 @@ func (s *Server) SetHistoryService(history *queryhistory.Service) {
 func (s *Server) SetMetricsHistory(service *metricshistory.Service) {
 	if service != nil {
 		s.metricsHistory = service
+		s.tableHistory = service
 	}
 }
 
@@ -173,6 +175,9 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/configuration", s.handleGetConfiguration)
 	handle("/api/storage", s.handleGetStorage)
 	handle("/api/recommendations", s.handleGetRecommendations)
+	handle("/api/tables/activity", s.handleGetTableActivity)
+	handle("/api/tables/growth", s.handleGetTableGrowth)
+	handle("/api/tables/history", s.handleGetTableHistory)
 	handle("/api/config-advisor", s.handleGetConfigAdvisor)
 	handle("/api/config-advisor/os", s.handleGetHostConfigAdvisor)
 	handle("/api/pxf", s.handleGetPXF)

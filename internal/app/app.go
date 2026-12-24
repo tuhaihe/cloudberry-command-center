@@ -78,6 +78,7 @@ type AgentApp struct {
 	alertService         *alerts.Service
 	sqlEditorService     *sqleditor.Service
 	workloadRuleService  *workload.RuleService
+	metricsHistory       *metricshistory.Service
 	maintenanceScan      *recommendations.Service
 	filelock             *flock.Flock
 }
@@ -367,10 +368,16 @@ func NewApp(
 		alertService:        alerts.NewService(config.Alerts, baseApp.L()),
 		sqlEditorService:    sqleditor.NewService(config.SQLEditor, config.CoordinatorConnection, baseApp.L()),
 		workloadRuleService: workload.NewRuleService(config.WorkloadRules, baseApp.L()),
+		metricsHistory:      metricshistory.NewService(config),
 	}
 	// Only the UI shows the results of the scan.
 	if config.Role == "coordinator" && config.UIPort > 0 {
-		if agentApp.maintenanceScan, err = recommendations.NewService(config.Recommendations, nil, baseApp.L()); err != nil {
+		// A nil *Service in the interface would not be nil.
+		var history recommendations.History
+		if agentApp.metricsHistory != nil {
+			history = agentApp.metricsHistory
+		}
+		if agentApp.maintenanceScan, err = recommendations.NewService(config.Recommendations, history, baseApp.L()); err != nil {
 			return nil, err
 		}
 	}
@@ -478,7 +485,7 @@ func (app *AgentApp) RunCSVHandler() error {
 func (app *AgentApp) RunUIHandler() error {
 	uiServer := httpui.NewServer(app.L(), app.getCoordinatorServer, app.actionServer, app.Config.ClusterID)
 	uiServer.SetHistoryService(queryhistory.NewService(app.Config))
-	uiServer.SetMetricsHistory(metricshistory.NewService(app.Config))
+	uiServer.SetMetricsHistory(app.metricsHistory)
 	uiServer.SetRecommendationsService(app.maintenanceScan)
 	uiServer.ConfigureAuth(app.Config.Auth, app.Config.CoordinatorConnection)
 	uiServer.SetAuditLogger(app.auditLog())

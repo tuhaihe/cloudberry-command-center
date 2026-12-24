@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/apache/cloudberry-command-center/internal/gp"
+	"github.com/apache/cloudberry-command-center/internal/metricshistory"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 )
 
@@ -32,6 +33,7 @@ const (
 	storageTableLimit = 50
 	// storageSkewLimit is per database.
 	storageSkewLimit = 20
+	forecastTimeout  = 3 * time.Second
 )
 
 type storageTable struct {
@@ -52,7 +54,11 @@ type storageResponse struct {
 	DatabaseErrors []gp.DatabaseError `json:"databaseErrors"`
 
 	HostDisks      []*storage.HostFilesystemInfo `json:"hostDisks"`
-	HostDisksError string                        `json:"hostDisksError,omitempty"`}
+	HostDisksError string                        `json:"hostDisksError,omitempty"`
+	// Forecasts needs the filesystem history in ClickHouse.
+	Forecasts      []metricshistory.DiskForecast `json:"forecasts"`
+	ForecastsError string                        `json:"forecastsError,omitempty"`
+}
 
 // older returns the earlier of two times; nil is unknown.
 func older(a, b *time.Time) *time.Time {
@@ -82,6 +88,13 @@ func (response *storageResponse) addScans(scans []*gp.DatabaseScan) {
 	})
 	slices.SortStableFunc(response.Tables, func(a, b storageTable) int { return int(b.SizeBytes() - a.SizeBytes()) })
 	response.Tables = response.Tables[:min(len(response.Tables), storageTableLimit)]
+}
+
+// diskForecasts gives up early: the page is useful without them.
+func (s *Server) diskForecasts(ctx context.Context) ([]metricshistory.DiskForecast, error) {
+	ctx, cancel := context.WithTimeout(ctx, forecastTimeout)
+	defer cancel()
+	return s.tableHistory.DiskForecasts(ctx)
 }
 
 // handleGetStorage handles GET /api/storage. Add ?refresh=true to reload the
@@ -119,6 +132,7 @@ func (s *Server) handleGetStorage(w http.ResponseWriter, r *http.Request) {
 		Skew:            make([]gp.StorageSkew, 0),
 		DatabaseErrors:  make([]gp.DatabaseError, 0),
 		HostDisks:       make([]*storage.HostFilesystemInfo, 0),
+		Forecasts:       make([]metricshistory.DiskForecast, 0),
 	}
 	if s.recommendationService != nil {
 		scans, failures := s.recommendationService.Databases()
@@ -132,6 +146,14 @@ func (s *Server) handleGetStorage(w http.ResponseWriter, r *http.Request) {
 		response.HostDisksError = err.Error()
 	} else if hostDisks != nil {
 		response.HostDisks = hostDisks
+	}
+	if s.tableHistory == nil {
+		response.ForecastsError = "A forecast needs the metric history in ClickHouse."
+	} else if forecasts, err := s.diskForecasts(ctx); err != nil {
+		s.logger.Warnf("UI disk forecast error: %v", err)
+		response.ForecastsError = "The history in ClickHouse could not be read; see the service log."
+	} else {
+		response.Forecasts = forecasts
 	}
 
 	writeJSON(w, http.StatusOK, response)

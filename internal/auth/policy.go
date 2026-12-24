@@ -125,6 +125,9 @@ var policies = map[string]Policy{
 	"/api/recommendations":              readAll,
 	"/api/resource-manager":             readAll,
 	"/api/storage":                      readAll,
+	"/api/tables/activity":              readAll,
+	"/api/tables/growth":                readAll,
+	"/api/tables/history":               readAll,
 	"/api/workload/queues":              readAll,
 	"/api/workload/rules":               readAll,
 
