@@ -176,8 +176,10 @@ func (bs *BackgroundStorage) sampleResourceGroups(ctx context.Context, archivers
 				bs.l.Warnf("cannot sample resource groups: %v", err)
 				continue
 			}
+			sample := &MetricsSample{ClusterID: bs.clusterID, Time: sampleTime, ResourceGroups: groups}
+			bs.resourceGroups.Store(sample)
 			if len(groups) > 0 {
-				enqueueMetrics(archivers, &MetricsSample{ClusterID: bs.clusterID, Time: sampleTime, ResourceGroups: groups})
+				enqueueMetrics(archivers, sample)
 			}
 		}
 	}

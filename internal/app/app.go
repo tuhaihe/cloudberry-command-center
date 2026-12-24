@@ -601,6 +601,10 @@ func Run(ctx context.Context, configFile string) error {
 		return err
 	}
 
+	if cfg.Role == "coordinator" {
+		prometheus.MustRegister(coordinator.NewClusterCollector(cfg.ClusterID, backgroundStorage))
+	}
+
 	err = agentApp.lockFile()
 	defer agentApp.unlockFile()
 	if err != nil {

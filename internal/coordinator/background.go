@@ -22,6 +22,7 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -56,6 +57,8 @@ type (
 		clusterID string
 		// metricsArchivers is set before the collection loops start.
 		metricsArchivers []*metricsArchiver
+		// resourceGroups is the newest resource group sample.
+		resourceGroups atomic.Pointer[MetricsSample]
 
 		l                  *zap.SugaredLogger
 		SessionStorage     *gp.SessionsStorage
