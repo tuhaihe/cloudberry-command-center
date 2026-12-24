@@ -47,6 +47,7 @@ import {
   type TableSegment,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
+import TableUsagePanel from "../components/TableUsagePanel";
 import { useTheme } from "../contexts/ThemeContext";
 import { getCodeBlockStyle } from "../theme";
 import { tableBrowserPath } from "../tableLinks";
@@ -229,6 +230,11 @@ function TableDetailView({ detail }: { detail: TableDetail }) {
                 )}
               </>
             ),
+          },
+          {
+            key: "activity",
+            label: "Activity & growth",
+            children: <TableUsagePanel database={detail.database} schema={detail.schema} table={detail.name} />,
           },
           {
             key: "columns",
