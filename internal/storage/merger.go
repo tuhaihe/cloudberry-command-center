@@ -184,7 +184,8 @@ func AggregateQueryStat(resultQ *pbm.TotalQueryData, qKey QueryKey, rQ *RunningQ
 				resultQ.QueryStat.EndTime = chooseTimestampMax(resultQ.QueryStat.EndTime, resultQ.QueryStat.QueryInfo.EndTime)
 			}
 		}
-		if resultQ.QueryStat.Message == "" && valS.QueryMessage != "" {
+		// The coordinator has the text that the user saw.
+		if valS.QueryMessage != "" && (resultQ.QueryStat.Message == "" || keyS.SKey.Segindex == -1) {
 			resultQ.QueryStat.Message = valS.QueryMessage
 		}
 

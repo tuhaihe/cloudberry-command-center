@@ -647,6 +647,11 @@ func (s *RunningQueriesStorage) StoreInfoInStorage(
 			return newQuery, err
 		}
 	}
+	if message := addInfo.GetErrorMessage(); message != "" {
+		val.QueryDataLock.Lock()
+		val.QueryMessage = message
+		val.QueryDataLock.Unlock()
+	}
 	if queryEnded {
 		val.QueryDataLock.RLock()
 		startTime := val.QueryInfo.StartTime

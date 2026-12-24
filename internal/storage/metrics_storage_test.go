@@ -446,3 +446,21 @@ func TestSubmitOfAnotherUserStartsANewRecord(t *testing.T) {
 	assert.Equal(t, "alice", info().GetUserName())
 	assert.Equal(t, "select 1", info().GetQueryText(), "texts of two users are not merged")
 }
+
+func TestErrorMessageOfTheCollectorIsKept(t *testing.T) {
+	s := NewRunningQueriesStorage()
+	for segindex, message := range map[int32]string{
+		-1: "division by zero  (seg0 slice1)",
+		0:  "division by zero",
+		1:  "",
+	} {
+		_, err := s.StoreInfoInStorage(
+			NewQueryKey(&pbc.QueryKey{Ssid: 1, Ccnt: 2}, &pbc.SegmentKey{Dbid: 1, Segindex: segindex}, UnsetSliceId),
+			int32(pbc.QueryStatus_QUERY_STATUS_ERROR), MeasuredQueryTimes{}, &pbc.QueryInfo{},
+			&pbc.AdditionalQueryInfo{SliceId: UnsetSliceId, ErrorMessage: message}, &pbc.GPMetrics{})
+		require.NoError(t, err)
+	}
+	data, err := s.GetQueryInfo(QueryKey{Ssid: 1, Ccnt: 2}, 0)
+	require.NoError(t, err)
+	assert.Equal(t, "division by zero  (seg0 slice1)", data.GetQueryStat().GetMessage())
+}
