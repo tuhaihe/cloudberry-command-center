@@ -274,6 +274,12 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if s.workloadRules != nil {
+		// The snapshot has only the rules of the config file.
+		rules := s.workloadRules.StateView().Summary
+		monitoring.WorkloadRuleCount, monitoring.WorkloadRuleEnabledCount = rules.Total, rules.Enabled
+		monitoring.WorkloadRuleDryRunCount, monitoring.WorkloadRuleEnforceCount = rules.DryRun, rules.Enforce
+	}
 	writeJSON(w, http.StatusOK, settingsResponse{
 		GeneratedAt: time.Now().UTC(),
 		ReadOnly:    true,

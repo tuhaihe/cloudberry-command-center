@@ -232,6 +232,11 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	for _, change := range []workload.GroupAction{workload.GroupCreate, workload.GroupAlter, workload.GroupDrop, workload.GroupAssignRole} {
 		action("/api/workload/groups/"+string(change), resourceGroupAuditPrefix+string(change), s.changeResourceGroup(change))
 	}
+	action("/api/workload/rules/save", "save-workload-rule", s.handleSaveWorkloadRule)
+	action("/api/workload/rules/delete", "delete-workload-rule", s.handleDeleteWorkloadRule)
+	action("/api/workload/rules/reorder", "reorder-workload-rules", s.handleReorderWorkloadRules)
+	action("/api/workload/rules/import", "import-workload-rules", s.handleImportWorkloadRules)
+	handle("/api/workload/rules/test", s.handleTestWorkloadRule)
 
 	// Static files — SPA fallback
 	mux.Handle("/", spaHandler())

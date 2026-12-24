@@ -21,7 +21,7 @@ import { Button, Dropdown, message } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { fetchExport, type ExportFormat } from "../api/exports";
 
-function saveFile(blob: Blob, filename: string) {
+export function saveFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

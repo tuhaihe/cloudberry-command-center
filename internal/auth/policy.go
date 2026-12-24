@@ -172,6 +172,11 @@ var policies = map[string]Policy{
 	"/api/workload/groups/alter":       administer,
 	"/api/workload/groups/drop":        administer,
 	"/api/workload/groups/assign-role": administer,
+	"/api/workload/rules/delete":       administer,
+	"/api/workload/rules/import":       administer,
+	"/api/workload/rules/reorder":      administer,
+	"/api/workload/rules/save":         administer,
+	"/api/workload/rules/test":         administer,
 
 	"/csv/extensions":          readAll,
 	"/csv/queries":             readAll,

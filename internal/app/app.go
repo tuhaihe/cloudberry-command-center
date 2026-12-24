@@ -79,6 +79,7 @@ type AgentApp struct {
 	alertService         *alerts.Service
 	sqlEditorService     *sqleditor.Service
 	workloadRuleService  *workload.RuleService
+	backgroundStorage    *coordinator.BackgroundStorage
 	filelock             *flock.Flock
 }
 
@@ -367,6 +368,7 @@ func NewApp(
 		alertService:        alerts.NewService(config.Alerts, baseApp.L()),
 		sqlEditorService:    sqleditor.NewService(config.SQLEditor, config.CoordinatorConnection, baseApp.L()),
 		workloadRuleService: workload.NewRuleService(config.WorkloadRules, baseApp.L()),
+		backgroundStorage:   backgroundStorage,
 	}
 	if config.Role == "coordinator" && config.Alerts.Enabled {
 		if err = agentApp.alertService.ConfigureNotifications(config.ClusterID, os.LookupEnv); err != nil {

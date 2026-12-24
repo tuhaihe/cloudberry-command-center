@@ -178,34 +178,52 @@ export function applyResourceGroupChange(action: ResourceGroupAction, change: Re
   return post<ResourceGroupChangeResult>(`/api/workload/groups/${action}`, change);
 }
 
-export interface WorkloadRuleView {
-  id: string;
+export interface WorkloadRuleCondition {
+  type: string;
+  threshold: number;
+}
+
+/** The fields of a rule that a user can set. */
+export interface WorkloadRuleInput {
+  /** Missing for a new rule. */
+  id?: string;
   name: string;
   enabled: boolean;
-  condition: string;
-  threshold: number;
-  thresholdUnit: string;
+  conditions: WorkloadRuleCondition[];
   forSeconds: number;
   role?: string;
   database?: string;
   resourceGroup?: string;
+  applicationName?: string;
+  queryPattern?: string;
+  excludeIdleInTransaction?: boolean;
+  includeSuperusers?: boolean;
   action: string;
   targetResourceGroup?: string;
   enforce: boolean;
-  mode: "dry-run" | "enforce";
 }
+
+export interface WorkloadRuleView extends WorkloadRuleInput {
+  id: string;
+  /** "file" rules are set in the config file and cannot be changed here. */
+  source: "file" | "ui";
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface WorkloadRuleConditionValue extends WorkloadRuleCondition {
+  value: number;
+}
+
+export type WorkloadRuleResult = "dry_run" | "logged" | "success" | "skipped" | "error";
 
 export interface WorkloadRuleEvent {
   id: string;
   time: string;
   ruleId: string;
   ruleName: string;
-  condition: string;
-  value: number;
-  threshold: number;
-  unit: string;
+  conditions: WorkloadRuleConditionValue[] | null;
   sessId?: number;
-  tmId?: number;
   ssid?: number;
   ccnt?: number;
   user?: string;
@@ -213,9 +231,39 @@ export interface WorkloadRuleEvent {
   resourceGroup?: string;
   queryText?: string;
   action: string;
+  targetResourceGroup?: string;
   dryRun: boolean;
-  result: string;
+  result: WorkloadRuleResult;
   error?: string;
+}
+
+export interface WorkloadRuleCheck {
+  time: string;
+  durationMs: number;
+  sessions: number;
+  /** Actions that wait for the next check because of the limit per check. */
+  deferred: number;
+  error?: string;
+}
+
+export interface WorkloadRulePreview {
+  evaluatedAt: string;
+  inScope: number;
+  /** Sessions that run a statement which the collector did not report. */
+  unseen: number;
+  protected: number;
+  /** Per condition, the sessions in scope whose value is not known. */
+  unknown: Record<string, number>;
+  total: number;
+  matches: Array<{
+    sessId: number;
+    ssid?: number;
+    ccnt?: number;
+    user: string;
+    database: string;
+    queryText?: string;
+    conditions: WorkloadRuleConditionValue[];
+  }>;
 }
 
 export interface WorkloadRuleSummary {
@@ -231,7 +279,11 @@ export interface WorkloadRulesResponse {
   generatedAt: string;
   enabled: boolean;
   evaluationIntervalSeconds: number;
-  stateFile: string;
+  maxActionsPerCycle: number;
+  /** Has to be sent with every change; an old one is refused with 409. */
+  version: number;
+  readOnlyReason?: string;
+  lastCheck?: WorkloadRuleCheck;
   rules: WorkloadRuleView[];
   history: WorkloadRuleEvent[];
   summary: WorkloadRuleSummary;
@@ -239,6 +291,26 @@ export interface WorkloadRulesResponse {
 
 export function getWorkloadRules(options: RequestOptions = {}) {
   return get<WorkloadRulesResponse>("/api/workload/rules", options);
+}
+
+export function saveWorkloadRule(version: number, rule: WorkloadRuleInput) {
+  return post<WorkloadRulesResponse>("/api/workload/rules/save", { version, rule });
+}
+
+export function deleteWorkloadRule(version: number, id: string) {
+  return post<WorkloadRulesResponse>("/api/workload/rules/delete", { version, id });
+}
+
+export function reorderWorkloadRules(version: number, ids: string[]) {
+  return post<WorkloadRulesResponse>("/api/workload/rules/reorder", { version, ids });
+}
+
+export function importWorkloadRules(version: number, rules: WorkloadRuleInput[]) {
+  return post<WorkloadRulesResponse>("/api/workload/rules/import", { version, rules });
+}
+
+export function testWorkloadRule(rule: WorkloadRuleInput, options: RequestOptions = {}) {
+  return post<WorkloadRulePreview>("/api/workload/rules/test", { rule }, options);
 }
 
 export function getResourceManager(options: RequestOptions = {}) {

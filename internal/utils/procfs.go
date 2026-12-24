@@ -338,6 +338,8 @@ func convertProcStatusRuntimeMetrics(s *procfs.ProcStatus) *pb.ProcStatus {
 		Pid:    int64(s.PID),
 		VmPeak: int64(s.VmPeak),
 		VmRss:  int64(s.VmRSS),
+		// VmRss counts the shared buffers in every process; RssAnon does not.
+		RssAnon: int64(s.RssAnon),
 	}
 }
 
