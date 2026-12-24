@@ -202,7 +202,7 @@ How often session snapshots are written to the archiver channel. Lowering this p
 
 ## Prometheus metrics
 
-Command Center exposes Prometheus metrics on the **instrumentation** HTTP endpoint. By default this listens on port `1433`.
+Command Center exposes Prometheus metrics on the **instrumentation** HTTP endpoint. By default this listens on port `1433` of all interfaces, without a login. See [Prometheus, Grafana and Loki](observability.md) for access control, the `cloudberry_*` metrics of the cluster and its hosts, dashboards and alerts.
 
 ```yaml
 app:
@@ -251,10 +251,11 @@ scrape_configs:
   - job_name: cloudberry-command-center
     scrape_interval: 15s
     static_configs:
-      - targets:
-          - "coordinator-host:1433"
-          - "segment-host-1:1433"
-          - "segment-host-2:1433"
+      - targets: ["coordinator-host:1433"]
+  - job_name: cloudberry-command-center-segment
+    scrape_interval: 60s
+    static_configs:
+      - targets: ["segment-host-1:1433", "segment-host-2:1433"]
 ```
 
 ### Key metrics to watch
@@ -271,7 +272,9 @@ scrape_configs:
 
 ## Profiling with pprof
 
-Command Center includes a built-in Go pprof debug server that can be activated **on demand** via a Unix signal. This avoids the security risk of leaving pprof endpoints permanently open.
+Command Center includes a built-in Go pprof debug server that can be activated **on demand** via a Unix signal. It listens on the loopback address only.
+
+The same profiles are always available under `/debug/pprof/` on the instrumentation port, which listens on all interfaces unless `app.instrumentation.addr` is set. Set it to the loopback address, or limit access to the port.
 
 ### Configuration
 
