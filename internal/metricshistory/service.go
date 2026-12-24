@@ -206,24 +206,43 @@ type bucketRow struct {
 	Maximum []*float64 `ch:"maximum"`
 }
 
-func queryTrend(ctx context.Context, c conn, database, suffix, clusterID string, p Params) (*Report, error) {
-	report := &Report{
+func newReport(p Params) *Report {
+	return &Report{
 		GeneratedAt: time.Now(), From: p.From, To: p.To,
 		Frames: make([]*Frame, 0), HostNames: make([]string, 0), StepSeconds: p.Step.Seconds(),
 	}
-	frames := make(map[int64]*Frame)
-	frameAt := func(bucket int64) *Frame {
-		frame, ok := frames[bucket]
-		if !ok {
-			frame = &Frame{
-				Time:    time.Unix(bucket, 0).UTC(),
-				Cluster: Point{Metrics: storage.MetricValues{}, Max: storage.MetricValues{}},
-				Hosts:   make([]HostPoint, 0),
-			}
-			frames[bucket] = frame
+}
+
+// frameSet has the frames of a report by the start of their step.
+type frameSet map[int64]*Frame
+
+func (f frameSet) at(bucket int64) *Frame {
+	frame, ok := f[bucket]
+	if !ok {
+		frame = &Frame{
+			Time:    time.Unix(bucket, 0).UTC(),
+			Cluster: Point{Metrics: storage.MetricValues{}, Max: storage.MetricValues{}},
+			Hosts:   make([]HostPoint, 0),
 		}
-		return frame
+		f[bucket] = frame
 	}
+	return frame
+}
+
+func (f frameSet) sorted(p Params) []*Frame {
+	frames := make([]*Frame, 0, len(f))
+	seconds := int64(p.Step / time.Second)
+	for bucket := p.From.Unix() / seconds * seconds; bucket <= p.To.Unix(); bucket += seconds {
+		if frame, ok := f[bucket]; ok {
+			frames = append(frames, frame)
+		}
+	}
+	return frames
+}
+
+func queryTrend(ctx context.Context, c conn, database, suffix, clusterID string, p Params) (*Report, error) {
+	report := newReport(p)
+	frames := make(frameSet)
 	seconds := int64(p.Step / time.Second)
 	hostTable := database + ".host_metrics" + suffix
 	clusterTable := database + ".cluster_metrics" + suffix
@@ -234,7 +253,7 @@ func queryTrend(ctx context.Context, c conn, database, suffix, clusterID string,
 		return nil, fmt.Errorf("read host metrics: %w", err)
 	}
 	for _, row := range rows {
-		frameAt(row.Bucket).Cluster.add(sumDefs, row)
+		frames.at(row.Bucket).Cluster.add(sumDefs, row)
 	}
 
 	rows = nil
@@ -242,7 +261,7 @@ func queryTrend(ctx context.Context, c conn, database, suffix, clusterID string,
 		return nil, fmt.Errorf("read cluster metrics: %w", err)
 	}
 	for _, row := range rows {
-		frameAt(row.Bucket).Cluster.add(storage.ClusterCounts, row)
+		frames.at(row.Bucket).Cluster.add(storage.ClusterCounts, row)
 	}
 
 	if p.Host != "" {
@@ -255,16 +274,12 @@ func queryTrend(ctx context.Context, c conn, database, suffix, clusterID string,
 		for _, row := range rows {
 			point := HostPoint{HostName: p.Host, Point: Point{Metrics: storage.MetricValues{}, Max: storage.MetricValues{}}}
 			point.add(storage.HostMetrics, row)
-			frame := frameAt(row.Bucket)
+			frame := frames.at(row.Bucket)
 			frame.Hosts = append(frame.Hosts, point)
 		}
 	}
 
-	for bucket := p.From.Unix() / seconds * seconds; bucket <= p.To.Unix(); bucket += seconds {
-		if frame, ok := frames[bucket]; ok {
-			report.Frames = append(report.Frames, frame)
-		}
-	}
+	report.Frames = frames.sorted(p)
 	return report, nil
 }
 
@@ -277,6 +292,59 @@ func (p *Point) add(defs []storage.MetricDef, row bucketRow) {
 			p.Max[def.Name] = *row.Maximum[i]
 		}
 	}
+}
+
+// Resource groups are measured every 30 seconds, see resgroupSampleInterval in
+// package coordinator.
+const minGroupStep = time.Minute
+
+// The metrics of a resource group. The stored CPU usage is in percent of a host.
+var (
+	groupCounts = []storage.MetricDef{
+		{Name: storage.MetricRunning, Column: "toFloat64(num_running)"},
+		{Name: storage.MetricQueued, Column: "toFloat64(num_queueing)"},
+	}
+	groupUsage = []storage.MetricDef{
+		{Name: storage.MetricCPUUsage, Column: "cpu_usage / 100"},
+		{Name: storage.MetricMemoryUsed, Column: "memory_usage_mb * 1048576"},
+	}
+)
+
+// GetGroupTrend reads the usage of one resource group. The cluster values of
+// CPU and memory are the average over all hosts and the highest host. Host and
+// SegmentsOnly in p are not used.
+func (s *Service) GetGroupTrend(ctx context.Context, group string, p Params) (*Report, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	c, suffix, err := s.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.Step = PickStep(p.To.Sub(p.From), max(s.minStep, minGroupStep), p.Step)
+	return queryGroupTrend(ctx, c, s.cfg.Database+".resgroup_metrics"+suffix, s.clusterID, group, p)
+}
+
+func queryGroupTrend(ctx context.Context, c conn, table, clusterID, group string, p Params) (*Report, error) {
+	report := newReport(p)
+	frames := make(frameSet)
+	for _, part := range []struct {
+		defs   []storage.MetricDef
+		filter string
+	}{
+		{groupCounts, " AND group_name = ? AND hostname = ''"},
+		{groupUsage, " AND group_name = ? AND hostname != ''"},
+	} {
+		var rows []bucketRow
+		query := bucketSQL(table, int64(p.Step/time.Second), part.defs, part.filter)
+		if err := c.Select(ctx, &rows, query, clusterID, p.From, p.To, group); err != nil {
+			return nil, fmt.Errorf("read resource group metrics: %w", err)
+		}
+		for _, row := range rows {
+			frames.at(row.Bucket).Cluster.add(part.defs, row)
+		}
+	}
+	report.Frames = frames.sorted(p)
+	return report, nil
 }
 
 func clusterDefs() []storage.MetricDef {
