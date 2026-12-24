@@ -121,7 +121,7 @@ func TestTrendMetricsOldAgentIsUnknown(t *testing.T) {
 		at := time.Duration(i) * 15 * time.Second
 		stats := HostStatMap{
 			"cdw":  {Counters: rateTestCounters(at), CPUUsage: 0.1},
-			"sdw1": {Counters: rateTestCounters(at), CPUUsage: 0.5, SwapTotalBytes: 100},
+			"sdw1": {Counters: rateTestCounters(at), CPUUsage: 0.5, MemoryTotalBytes: 100, SwapTotalBytes: 100},
 			"sdw2": {CPUUsage: 0.7},
 		}
 		tracker.Update(stats)
@@ -205,4 +205,32 @@ func TestQueryValuesUnknown(t *testing.T) {
 	hosts = latest(2, HostStatMap{"sdw1": {}, "sdw2": {}})
 	assert.Contains(t, hosts[0].Metrics, MetricSpill)
 	assert.Equal(t, 0.0, hosts[1].Metrics[MetricHostQueries], "an idle host has 0 queries")
+}
+
+func TestHostQueryValuesPerProcess(t *testing.T) {
+	useTestSegments(t, map[int32]string{0: "sdw1"})
+	latest := func(change func(*pbc.GpPidProcInfo)) MetricValues {
+		ps := NewProcfsStorage()
+		for i := int64(0); i < 2; i++ {
+			// The first query of two sessions: the same ccnt, but two queries.
+			first, second := trendTestProc(0, 10, 0, 1, i*100, 0, 0), trendTestProc(0, 11, 0, 1, 0, 0, 0)
+			second.SessId = 101
+			change(first)
+			change(second)
+			stats := HostStatMap{"sdw1": {Counters: &HostCounters{}}}
+			ps.RegisterSnapshot(rateTestStart.Add(time.Duration(i)*10*time.Second), []*pbc.GpPidProcInfo{first, second}, stats, nil, 1, 1)
+		}
+		frame, err := ps.GetLatestMetricsFrame()
+		require.NoError(t, err)
+		return frame.Hosts[0].Metrics
+	}
+
+	values := latest(func(*pbc.GpPidProcInfo) {})
+	assert.Equal(t, 2.0, values[MetricHostQueries])
+	assert.Equal(t, 10.0, values[MetricQueryRead])
+	assert.NotContains(t, values, MetricSwapTotal, "the memory of the host could not be read")
+
+	values = latest(func(p *pbc.GpPidProcInfo) { p.ProcIo = nil })
+	assert.Contains(t, values, MetricQueryMemory)
+	assert.NotContains(t, values, MetricQueryRead, "the agent may not read the I/O of processes")
 }

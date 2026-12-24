@@ -128,7 +128,7 @@ func hostMetricValues(stat *HostStat, info *HostRunningQueriesInfo, ioSeconds fl
 		if stat == nil || !stat.SpillUnknown {
 			values[MetricSpill] = float64(info.SpillBytes)
 		}
-		if ioSeconds > 0 && !info.IOBaselineMissing {
+		if ioSeconds > 0 && !info.IOUnknown && !info.IOBaselineMissing {
 			values[MetricQueryRead] = float64(maxInt64(0, info.DiskReads)) / ioSeconds
 			values[MetricQueryWrite] = float64(maxInt64(0, info.DiskWrites)) / ioSeconds
 		}
@@ -150,7 +150,7 @@ func hostMetricValues(stat *HostStat, info *HostRunningQueriesInfo, ioSeconds fl
 	}
 	if counters := stat.Counters; counters != nil {
 		// A host without swap reports 0 of 0, which is a known value.
-		if counters.SwapFreeBytes <= stat.SwapTotalBytes {
+		if stat.MemoryTotalBytes > 0 && counters.SwapFreeBytes <= stat.SwapTotalBytes {
 			values[MetricSwapTotal] = float64(stat.SwapTotalBytes)
 			values[MetricSwapUsed] = float64(stat.SwapTotalBytes - counters.SwapFreeBytes)
 		}
