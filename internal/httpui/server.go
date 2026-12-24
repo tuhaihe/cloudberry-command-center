@@ -62,6 +62,7 @@ type Server struct {
 	workloadRules         *workload.RuleService
 	settings              *settingsSnapshot
 	loginLimiter          *loginLimiter
+	nodeProgress          nodeProgressFunc // nil when switched off
 	// authenticateLogin checks a login password; tests replace it.
 	authenticateLogin func(ctx context.Context, pg config.PGConfig, authConfig config.AuthConfig, username, password string) (*authn.Identity, error)
 	startedAt         time.Time

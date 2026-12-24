@@ -473,6 +473,10 @@ func (s *Server) handleGetQuery(w http.ResponseWriter, r *http.Request) {
 		s.handleGetQueryReplay(w, r, int32(ssid), int32(ccnt))
 		return
 	}
+	if len(parts) >= 3 && parts[2] == "node-progress" {
+		s.handleGetNodeProgress(w, r, int32(ssid), int32(ccnt))
+		return
+	}
 
 	req := &pbm.GetGPQueryReq{
 		QueryKey: &pbc.QueryKey{
