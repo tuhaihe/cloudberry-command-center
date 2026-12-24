@@ -980,3 +980,29 @@ export interface TerminateResponse {
 export interface TerminateResponses {
   terminateResponse: TerminateResponse[];
 }
+
+export interface PlanNodeProgress {
+  id: number;
+  parentId: number;
+  sliceId: number;
+  name: string;
+  relation: string;
+  status: "unknown" | "noOutput" | "running" | "finished" | "ended";
+  rows: number;
+  estimatedRows: number;
+  loops: number;
+  rowsPerSecond: number;
+  processes: number;
+  expectedProcesses: number;
+  maxRows: number;
+  maxSegment: number;
+  spilled: boolean;
+  lastSeen?: string;
+}
+
+export interface NodeProgressResponse {
+  status: "disabled" | "unsupported" | "noData" | "running" | "ended";
+  sampledAt?: string;
+  failedHosts: number;
+  nodes: PlanNodeProgress[];
+}

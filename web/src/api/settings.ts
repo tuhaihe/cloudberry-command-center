@@ -56,6 +56,7 @@ export interface SettingsSecurityInfo {
 
 export interface SettingsMonitoringInfo {
   procfsEnabled: boolean;
+  planNodeProgressEnabled: boolean;
   procfsRefreshSeconds: number;
   procfsRetentionSeconds: number;
   sessionRefreshSeconds: number;

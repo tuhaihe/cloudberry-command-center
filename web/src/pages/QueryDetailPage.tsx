@@ -51,6 +51,7 @@ import ErrorAlert from "../components/ErrorAlert";
 import QueryStatusBadge from "../components/QueryStatusBadge";
 import { GPMetricsCard, AggregatedMetricsCard } from "../components/MetricsDisplay";
 import PlanText from "../components/PlanText";
+import PlanProgressPanel from "../components/PlanProgressPanel";
 import PlanReplayPanel from "../components/PlanReplayPanel";
 import QueryDiagnosisPanel from "../components/QueryDiagnosisPanel";
 import { diagnosisSourceFromQuery } from "../diagnosis";
@@ -321,6 +322,7 @@ export default function QueryDetailPage() {
         {query && (
           <>
             <RuntimeMetricsMatrix key={`${ssid}/${ccnt}`} ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
+            <PlanProgressPanel key={`progress-${ssid}/${ccnt}`} ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
             <QueryDiagnosisPanel
               source={diagnosisSourceFromQuery(query)}
               ssid={Number(ssid)}

@@ -138,6 +138,10 @@ function SettingsContent({ data }: { data: SettingsResponse }) {
 
   const monitoringRows = [
     {
+      label: "Plan node progress",
+      value: <EnabledState enabled={monitoring.planNodeProgressEnabled} />,
+    },
+    {
       label: "Procfs collection",
       value: (
         <>
