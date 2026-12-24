@@ -17,6 +17,7 @@
  */
 
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Modal, Space, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import {
@@ -24,14 +25,14 @@ import {
   getAlerts,
   testNotification,
   type AlertItem,
-  type AlertRuleView,
   type NotificationChannelStatus,
 } from "../api/client";
 import { useApi } from "../hooks/useApi";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import ErrorAlert from "../components/ErrorAlert";
-import { formatBytes, formatDuration as formatDurationShared } from "../format";
+import { formatDuration as formatDurationShared } from "../format";
 import { useCan } from "../hooks/useCan";
+import AlertRulesTab from "./AlertRulesTab";
 
 const { Title, Text } = Typography;
 
@@ -50,14 +51,6 @@ function formatDuration(seconds: number): string {
   return formatDurationShared(seconds);
 }
 
-function formatThreshold(rule: AlertRuleView): string {
-  if (!rule.thresholdUnit) return "—";
-  if (rule.thresholdUnit === "seconds") return formatDuration(rule.threshold);
-  if (rule.thresholdUnit === "bytes") return formatBytes(rule.threshold);
-  if (rule.thresholdUnit === "percent") return `${rule.threshold}%`;
-  return `${rule.threshold} ${rule.thresholdUnit}`;
-}
-
 function Stat({ label, value, color }: { label: string; value: number; color?: string }) {
   return (
     <Card size="small" styles={{ body: { padding: "12px 16px" } }}>
@@ -72,6 +65,7 @@ export default function AlertsPage() {
   const canAdmin = useCan("admin");
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getAlerts({ signal }), []);
   useLiveRefresh(refresh);
+  const [params, setParams] = useSearchParams();
   const [acking, setAcking] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
 
@@ -128,7 +122,13 @@ export default function AlertsPage() {
         </div>
       ),
     },
-    { title: "Rule", dataIndex: "ruleId", key: "ruleId", width: 170 },
+    {
+      title: "Rule",
+      dataIndex: "ruleName",
+      key: "ruleId",
+      width: 190,
+      render: (value: string, record: AlertItem) => <Tooltip title={record.ruleId}>{value || record.ruleId}</Tooltip>,
+    },
     { title: "Target", dataIndex: "target", key: "target", width: 230 },
     {
       title: "Fired at",
@@ -175,7 +175,7 @@ export default function AlertsPage() {
       render: (value: string, record: AlertItem) => (
         <div>
           <Text strong>{value}</Text>
-          <div><Text type="secondary" style={{ fontSize: 12 }}>{record.ruleId} · {record.target}</Text></div>
+          <div><Text type="secondary" style={{ fontSize: 12 }}>{record.ruleName || record.ruleId} · {record.target}</Text></div>
         </div>
       ),
     },
@@ -187,50 +187,30 @@ export default function AlertsPage() {
       render: (value: string) => <span className="mono" style={{ fontSize: 12 }}>{formatTime(value)}</span>,
     },
     {
-      title: "Resolved at",
+      title: "Ended at",
       dataIndex: "resolvedAt",
       key: "resolvedAt",
-      width: 180,
-      render: (value?: string) => <span className="mono" style={{ fontSize: 12 }}>{formatTime(value)}</span>,
+      width: 200,
+      render: (value: string | undefined, record: AlertItem) => (
+        <div>
+          <span className="mono" style={{ fontSize: 12 }}>{formatTime(value)}</span>
+          <div>
+            {record.closeReason ? (
+              <Tooltip title="The rule was changed while the alert was active. The condition may still hold.">
+                <Tag>closed: {record.closeReason}</Tag>
+              </Tooltip>
+            ) : (
+              <Text type="secondary" style={{ fontSize: 12 }}>resolved</Text>
+            )}
+          </div>
+        </div>
+      ),
     },
     {
       title: "Acknowledged by",
       key: "acknowledged",
       width: 220,
       render: (_: unknown, record: AlertItem) => record.acknowledgedBy || "—",
-    },
-  ];
-
-  const rulesColumns = [
-    { title: "Rule", dataIndex: "name", key: "name", width: 220 },
-    { title: "Description", dataIndex: "description", key: "description" },
-    {
-      title: "Enabled",
-      dataIndex: "enabled",
-      key: "enabled",
-      width: 90,
-      render: (value: boolean) => <Tag color={value ? "green" : "default"}>{value ? "Yes" : "No"}</Tag>,
-    },
-    {
-      title: "Severity",
-      dataIndex: "severity",
-      key: "severity",
-      width: 100,
-      render: (value: string) => <Tag color={severityColor(value)}>{value}</Tag>,
-    },
-    {
-      title: "Threshold",
-      dataIndex: "threshold",
-      key: "threshold",
-      width: 120,
-      render: (_: unknown, record: AlertRuleView) => <span className="mono">{formatThreshold(record)}</span>,
-    },
-    {
-      title: "For",
-      dataIndex: "forSeconds",
-      key: "forSeconds",
-      width: 100,
-      render: (value: number) => <span className="mono">{formatDuration(value)}</span>,
     },
   ];
 
@@ -319,7 +299,8 @@ export default function AlertsPage() {
 
       <Card>
         <Tabs
-          defaultActiveKey="active"
+          activeKey={params.get("tab") ?? "active"}
+          onChange={(tab) => setParams({ tab }, { replace: true })}
           items={[
             {
               key: "active",
@@ -356,26 +337,7 @@ export default function AlertsPage() {
             {
               key: "rules",
               label: `Rules (${rules.length})`,
-              children: (
-                <>
-                  <Alert
-                    type="info"
-                    showIcon
-                    style={{ marginBottom: 12 }}
-                    message="Built-in rules are configured in the alerts section"
-                    description="Enable, disable, or tune thresholds and duration (for) in cloudberry-command-center.yaml, then restart. Alerts are evaluated in the background from the coordinator connection, segment health, sessions and queries, and host metrics."
-                  />
-                  <Table
-                    size="small"
-                    dataSource={rules}
-                    rowKey="id"
-                    loading={loading}
-                    pagination={false}
-                    scroll={{ x: 1100 }}
-                    columns={rulesColumns}
-                  />
-                </>
-              ),
+              children: data ? <AlertRulesTab data={data} refresh={refresh} /> : null,
             },
             {
               key: "notifications",

@@ -38,6 +38,8 @@ export interface AlertItem {
   resolvedAt?: string;
   acknowledgedAt?: string;
   acknowledgedBy?: string;
+  /** Set when the alert ended because its rule changed, not because it recovered. */
+  closeReason?: string;
 }
 
 export interface AlertRuleView {
@@ -49,6 +51,42 @@ export interface AlertRuleView {
   threshold: number;
   thresholdUnit: string;
   forSeconds: number;
+  /** Id of the built-in rule whose condition is used. */
+  condition: string;
+  /** "file" rules come from the config file and are read-only. */
+  source: "file" | "ui";
+  channels: string[];
+  mutedUntil?: string;
+  mutedBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+/** The fields of a rule that a user sets. Without an id it is a new rule. */
+export interface AlertRuleInput {
+  id?: string;
+  name: string;
+  condition: string;
+  enabled: boolean;
+  severity: string;
+  threshold: number;
+  forSeconds: number;
+  channels: string[];
+}
+
+export interface AlertRulePreviewItem {
+  title: string;
+  target: string;
+  value: number;
+}
+
+export interface AlertRulePreview {
+  evaluatedAt?: string;
+  /** Why there is no answer. */
+  unavailable?: string;
+  highest?: AlertRulePreviewItem;
+  total: number;
+  matches: AlertRulePreviewItem[];
 }
 
 export interface AlertsSummary {
@@ -61,6 +99,7 @@ export interface AlertsSummary {
 export interface NotificationChannelStatus {
   name: string;
   type: "webhook" | "email";
+  minSeverity: string;
   lastSuccessAt?: string;
   /** Sanitized by the server: never holds an address or a secret. */
   lastError?: string;
@@ -77,6 +116,10 @@ export interface AlertsResponse {
   active: AlertItem[];
   history: AlertItem[];
   rules: AlertRuleView[];
+  /** Sent back with every rule change; the server refuses an old one with 409. */
+  rulesVersion: number;
+  /** Why no rule can be edited. */
+  rulesReadOnly?: string;
   summary: AlertsSummary;
   notifications: NotificationChannelStatus[];
 }
@@ -92,4 +135,23 @@ export function ackAlert(id: string, options: RequestOptions = {}) {
 /** Send a test message to a configured channel. Rejects when delivery fails. */
 export function testNotification(channel: string, options: RequestOptions = {}) {
   return post<{ ok: boolean }>("/api/alerts/test-notification", { channel }, options);
+}
+
+export function saveAlertRule(version: number, rule: AlertRuleInput) {
+  return post<{ id: string }>("/api/alerts/rules/save", { version, rule });
+}
+
+export function deleteAlertRule(version: number, id: string) {
+  return post<{ id: string }>("/api/alerts/rules/delete", { version, id });
+}
+
+/** Hold back the notifications of a rule; 0 minutes ends the mute. */
+export function muteAlertRule(version: number, id: string, minutes: number) {
+  return post<{ id: string }>("/api/alerts/rules/mute", { version, id, minutes });
+}
+
+/** What a rule with this condition and threshold finds in the latest data. */
+export function previewAlertRule(condition: string, threshold: number, options: RequestOptions = {}) {
+  const params = new URLSearchParams({ condition, threshold: String(threshold) });
+  return get<AlertRulePreview>(`/api/alerts/rules/preview?${params}`, options);
 }
