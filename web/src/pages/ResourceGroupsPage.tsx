@@ -18,7 +18,7 @@
 
 import { useState } from "react";
 import { Alert, Button, Card, Descriptions, Drawer, Empty, Progress, Space, Spin, Table, Tag, Tooltip, Typography } from "antd";
-import { ReloadOutlined } from "@ant-design/icons";
+import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   getResourceGroupHistory,
@@ -31,11 +31,13 @@ import {
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
 import { MetricLineChart, trendSourceLabel, type ChartDefinition } from "../components/MetricTrendCharts";
+import ResourceGroupChangeModal, { type ResourceGroupTarget } from "../components/ResourceGroupChangeModal";
 import SessionStateBadge from "../components/SessionStateBadge";
 import { useTheme } from "../contexts/ThemeContext";
 import { useTimeRange } from "../contexts/TimeRangeContext";
 import { formatBytes, formatDuration } from "../format";
 import { useApi } from "../hooks/useApi";
+import { useCan } from "../hooks/useCan";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { highestHost, ioLimitText, isSet, limitText, queuedQueries, waitingGroups } from "../resourceGroups";
 import { getColors } from "../theme";
@@ -58,13 +60,16 @@ function sessionsLink(group: string): string {
 }
 
 export default function ResourceGroupsPage() {
+  const isAdmin = useCan("admin");
   const colors = getColors(useTheme().mode);
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getResourceGroups({ signal }), []);
   useLiveRefresh(refresh);
   const [searchParams, setSearchParams] = useSearchParams();
+  const [target, setTarget] = useState<ResourceGroupTarget | null>(null);
   const groups = data?.groups ?? [];
   const selected = groups.find((group) => group.name === searchParams.get("group"));
   const waiting = waitingGroups(groups);
+  const canEdit = isAdmin && Boolean(data?.edit.available);
 
   const select = (name?: string) => {
     const next = new URLSearchParams(searchParams);
@@ -133,10 +138,16 @@ export default function ResourceGroupsPage() {
       <Space align="center" wrap style={{ marginBottom: 16 }}>
         <Title level={3} style={{ margin: 0 }}>Resource Groups</Title>
         <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={refresh}>Refresh</Button>
+        {canEdit && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setTarget({ action: "create" })}>Create group</Button>
+        )}
         {data && <Tag color="blue">resource manager: {data.mode}</Tag>}
         {data?.usageAt && <Text type="secondary">usage measured at {new Date(data.usageAt).toLocaleTimeString()}</Text>}
       </Space>
       <ErrorAlert error={error} />
+      {isAdmin && data?.edit.reason && (
+        <Alert type="info" showIcon style={{ marginBottom: 16 }} message="Read-only" description={data.edit.reason} />
+      )}
       {data?.usageError && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={data.usageError} />}
       {waiting.length > 0 && (
         <Alert
@@ -176,19 +187,42 @@ export default function ResourceGroupsPage() {
         width="min(960px, 100vw)"
         title={selected?.name}
         onClose={() => select()}
+        extra={canEdit && selected && selected.name !== "system_group" && (
+          <Space>
+            <Button onClick={() => setTarget({ action: "alter", group: selected })}>Edit</Button>
+            {selected.name !== "admin_group" && (
+              <Button onClick={() => setTarget({ action: "assign-role", group: selected })}>Assign role</Button>
+            )}
+            {!selected.builtIn && <Button danger onClick={() => setTarget({ action: "drop", group: selected })}>Drop</Button>}
+          </Space>
+        )}
       >
         {selected && (
           <GroupDetail
             key={selected.oid}
             group={selected}
+            onMoveRole={canEdit ? (role) => setTarget({ action: "assign-role", group: selected, role }) : undefined}
           />
         )}
       </Drawer>
+      {target && data && (
+        <ResourceGroupChangeModal
+          target={target}
+          groups={groups}
+          maxConnections={data.maxConnections}
+          tablespaces={data.tablespaces}
+          ioLimitSupported={data.ioLimitSupported}
+          onClose={() => {
+            setTarget(null);
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function GroupDetail({ group }: { group: ResourceGroupInfo }) {
+function GroupDetail({ group, onMoveRole }: { group: ResourceGroupInfo; onMoveRole?: (role: string) => void }) {
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Descriptions
@@ -229,6 +263,9 @@ function GroupDetail({ group }: { group: ResourceGroupInfo }) {
             {group.roles.map((role) => (
               <Tag key={role.name} className="mono">
                 {role.name}{role.superuser && " (superuser)"}
+                {onMoveRole && !role.superuser && (
+                  <Button type="link" size="small" onClick={() => onMoveRole(role.name)}>move</Button>
+                )}
               </Tag>
             ))}
           </Space>
