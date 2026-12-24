@@ -141,6 +141,19 @@ ui_port: 1441
 
 The UI is disabled by default (`ui_port: 0`). When enabled, the web UI is available at `http://[::1]:1441/`.
 
+The UI listens on the loopback address only. To reach it from other hosts, set
+`ui_listen_address` to a host name, an IPv4 or IPv6 address (without brackets),
+`0.0.0.0` or `::` (all interfaces, IPv4 and IPv6):
+
+```yaml
+ui_listen_address: 0.0.0.0   # default "::1"; expose only when needed
+```
+
+Enable [authentication](#web-ui-authentication) and `ui_tls` first. Without
+authentication, everyone who can reach the address can use the UI, including its
+actions; Command Center only logs a warning about this at startup. The CSV
+listener logs the same warning.
+
 ### Web UI authentication
 
 Authentication is enabled by default. Users sign in with a Cloudberry database

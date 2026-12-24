@@ -39,6 +39,7 @@ export interface SettingsInstanceInfo {
   csvPort: number;
   grpcListenAddress: string;
   csvListenAddress: string;
+  uiListenAddress: string;
   build: SettingsBuildInfo;
 }
 

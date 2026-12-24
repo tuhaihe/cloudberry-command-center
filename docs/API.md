@@ -650,7 +650,7 @@ extensions not installed in any database.
 
 The coordinator Command Center also exposes an **HTTP service** that mirrors the gRPC **GetGPInfo** service but returns data in **CSV format**. This is useful for quick data export, spreadsheet integration, and scripting with tools like `curl`.
 
-The CSV HTTP server listens on the port configured by `csv_port` (default **1440**) and binds to `[::1]` (localhost IPv6). It is available only on the **coordinator** role.
+The CSV HTTP server listens on the port configured by `csv_port` (default **1440**) and binds to `csv_listen_address` (default `::1`, localhost IPv6). It is available only on the **coordinator** role.
 
 All endpoints accept only **GET** requests. Business logic (filtering, sorting, pagination) is delegated to the same `GetCoordinatorInfoServer` implementation used by gRPC, so results are identical.
 
@@ -836,6 +836,7 @@ key file paths.
     "csvPort": 1440,
     "grpcListenAddress": "0.0.0.0",
     "csvListenAddress": "0.0.0.0",
+    "uiListenAddress": "0.0.0.0",
     "build": {
       "version": "v0.0.0-20261218101634-90ca727c24e5",
       "revision": "90ca727c24e5703a6823fcc2bb36c6ba7d8f84b8",
@@ -943,6 +944,7 @@ Set `ui_port` in `cloudberry-command-center.yaml` to enable the JSON HTTP / Web 
 
 ```yaml
 ui_port: 1441
+ui_listen_address: "::1"   # default; see the README before you expose it
 ```
 
 ---

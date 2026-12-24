@@ -201,7 +201,7 @@ function SettingsContent({ data }: { data: SettingsResponse }) {
           />
           <SettingsField label="Build time" value={formatTimestamp(build.buildTime)} />
           <SettingsField label="Go version" value={<span className="mono">{build.goVersion}</span>} />
-          <SettingsField label="UI port" value={instance.uiPort || "disabled"} />
+          <SettingsField label="UI listener" value={<span className="mono">{listener(instance.uiListenAddress, instance.uiPort)}</span>} />
           <SettingsField label="gRPC listener" value={<span className="mono">{listener(instance.grpcListenAddress, instance.grpcPort)}</span>} />
           <SettingsField label="CSV listener" value={<span className="mono">{listener(instance.csvListenAddress, instance.csvPort)}</span>} />
         </div>

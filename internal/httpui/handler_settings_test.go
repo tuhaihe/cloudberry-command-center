@@ -42,6 +42,7 @@ func settingsTestConfig(t *testing.T) *config.Config {
 	cfg.CSVPort = 1440
 	cfg.GRPCListenAddress = "0.0.0.0"
 	cfg.CSVListenAddress = "0.0.0.0"
+	cfg.UIListenAddress = "0.0.0.0"
 
 	cfg.Auth.Enabled = true
 	cfg.Auth.SessionSecret = "do-not-leak-session-secret"
@@ -100,6 +101,7 @@ func TestGetSettingsReturnsSafeSnapshot(t *testing.T) {
 	assert.Equal(t, uint32(1440), got.Instance.CSVPort)
 	assert.Equal(t, "0.0.0.0", got.Instance.GRPCListenAddress)
 	assert.Equal(t, "0.0.0.0", got.Instance.CSVListenAddress)
+	assert.Equal(t, "0.0.0.0", got.Instance.UIListenAddress)
 	assert.GreaterOrEqual(t, got.Instance.UptimeSeconds, int64(179))
 	assert.NotEmpty(t, got.Instance.Build.Version)
 	assert.NotEmpty(t, got.Instance.Build.GoVersion)

@@ -166,6 +166,7 @@ type Config struct {
 	CSVPort                         uint32                `config:"csv_port" yaml:"csv_port"`
 	CSVListenAddress                string                `config:"csv_listen_address" yaml:"csv_listen_address"`
 	UIPort                          uint32                `config:"ui_port" yaml:"ui_port"`
+	UIListenAddress                 string                `config:"ui_listen_address" yaml:"ui_listen_address"`
 	DebugPort                       uint32                `config:"debug_port" yaml:"debug_port"`
 	DebugMinutes                    int                   `config:"debug_minutes" yaml:"debug_minutes"`
 	Lockfile                        string                `config:"lockfile" yaml:"lockfile"`
@@ -331,6 +332,7 @@ func DefaultConfig() (*Config, error) {
 		SQLEditor:                       DefaultSQLEditorConfig(),
 		WorkloadRules:                   DefaultWorkloadRulesConfig(),
 		UIPort:                          0, // disabled by default; set to 1441 to enable web UI
+		UIListenAddress:                 "::1",
 		Lockfile:                        "",
 		Role:                            "segment",
 		ClearDeletedSessions:            true,
