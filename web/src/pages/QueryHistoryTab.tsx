@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import dayjs, { type Dayjs } from "dayjs";
 import {
   Alert,
@@ -34,9 +35,10 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
-import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
+import { FilterOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useApi } from "../hooks/useApi";
 import { useCan } from "../hooks/useCan";
 import {
@@ -44,7 +46,6 @@ import {
   getQueryHistoryDetail,
   historyExportUrl,
   type HistoryQuery,
-  type QueryHistoryParams,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
 import ExportButton from "../components/ExportButton";
@@ -56,6 +57,7 @@ import QueryStatusBadge from "../components/QueryStatusBadge";
 import { useTheme } from "../contexts/ThemeContext";
 import { useTimeRange } from "../contexts/TimeRangeContext";
 import { getCodeBlockStyle } from "../theme";
+import { parseHistoryFilters, withHistoryFilters, type HistoryFilters } from "../historyFilters";
 import { formatBytes, formatDurationNs, megabytesToBytes } from "../format";
 
 const { Text } = Typography;
@@ -85,17 +87,86 @@ const minimumFields = [
 
 type MinimumKey = (typeof minimumFields)[number]["key"];
 
-/** Convert the entered values, sizes in MB, to the units the API uses. */
-function minimumParams(values: Partial<Record<MinimumKey, number | null>>): QueryHistoryParams {
-  const bytes = (value?: number | null) => (value == null ? undefined : megabytesToBytes(value));
+/** Longest regular expression that the server accepts. */
+const MAX_PATTERN_LENGTH = 500;
+
+/** The form. Sizes are in MB, and the query text has a choice of how to match. */
+interface Draft extends Pick<HistoryFilters, "status" | "statKind"> {
+  user: string;
+  database: string;
+  text: string;
+  regex: boolean;
+  application: string;
+  errorText: string;
+  resourceGroup: string;
+  minDuration: number | null;
+  maxDuration: number | null;
+  minimums: Partial<Record<MinimumKey, number | null>>;
+  showSystem: boolean;
+}
+
+const MEGABYTE = 1024 * 1024;
+
+function draftFromFilters(filters: HistoryFilters): Draft {
+  const size = (value: number | undefined, unit: number) =>
+    value === undefined ? null : Number((value / unit).toFixed(3));
   return {
-    minCpuSec: values.minCpuSec ?? undefined,
-    minPeakMemoryKb: values.minPeakMemoryKb == null ? undefined : Math.round(values.minPeakMemoryKb * 1024),
-    minSpillBytes: bytes(values.minSpillBytes),
-    minDiskReadBytes: bytes(values.minDiskReadBytes),
-    minDiskWriteBytes: bytes(values.minDiskWriteBytes),
-    minPlanCost: values.minPlanCost ?? undefined,
+    user: filters.user ?? "",
+    database: filters.database ?? "",
+    text: filters.queryPattern ?? filters.queryText ?? "",
+    regex: filters.queryPattern !== undefined,
+    status: filters.status,
+    statKind: filters.statKind,
+    application: filters.application ?? "",
+    errorText: filters.errorText ?? "",
+    resourceGroup: filters.resourceGroup ?? "",
+    minDuration: filters.minDurationSec ?? null,
+    maxDuration: filters.maxDurationSec ?? null,
+    minimums: {
+      minCpuSec: filters.minCpuSec ?? null,
+      minPeakMemoryKb: size(filters.minPeakMemoryKb, 1024),
+      minSpillBytes: size(filters.minSpillBytes, MEGABYTE),
+      minDiskReadBytes: size(filters.minDiskReadBytes, MEGABYTE),
+      minDiskWriteBytes: size(filters.minDiskWriteBytes, MEGABYTE),
+      minPlanCost: filters.minPlanCost ?? null,
+    },
+    showSystem: filters.showSystem ?? false,
   };
+}
+
+function filtersFromDraft(draft: Draft): HistoryFilters {
+  const text = (value: string) => value.trim() || undefined;
+  const bytes = (value?: number | null) => (value == null ? undefined : megabytesToBytes(value));
+  const { minimums } = draft;
+  return {
+    user: text(draft.user),
+    database: text(draft.database),
+    queryText: draft.regex ? undefined : text(draft.text),
+    // A space at the start or the end is part of the pattern.
+    queryPattern: draft.regex ? draft.text || undefined : undefined,
+    status: draft.status,
+    statKind: draft.statKind,
+    application: text(draft.application),
+    errorText: text(draft.errorText),
+    resourceGroup: text(draft.resourceGroup),
+    minDurationSec: draft.minDuration ?? undefined,
+    maxDurationSec: draft.maxDuration ?? undefined,
+    minCpuSec: minimums.minCpuSec ?? undefined,
+    minPeakMemoryKb: minimums.minPeakMemoryKb == null ? undefined : Math.round(minimums.minPeakMemoryKb * 1024),
+    minSpillBytes: bytes(minimums.minSpillBytes),
+    minDiskReadBytes: bytes(minimums.minDiskReadBytes),
+    minDiskWriteBytes: bytes(minimums.minDiskWriteBytes),
+    minPlanCost: minimums.minPlanCost ?? undefined,
+    showSystem: draft.showSystem,
+  };
+}
+
+/** Number of filters that are only visible under "More filters". */
+function moreFilterCount(filters: HistoryFilters): number {
+  return [
+    filters.statKind, filters.errorText, filters.resourceGroup, filters.maxDurationSec, filters.minCpuSec,
+    filters.minPeakMemoryKb, filters.minSpillBytes, filters.minDiskReadBytes, filters.minDiskWriteBytes, filters.minPlanCost,
+  ].filter((value) => value !== undefined).length;
 }
 
 function formatTime(value?: string): string {
@@ -173,6 +244,9 @@ function QueryHistoryDetailDrawer({
                 <Descriptions.Item label="Resource Group">{detail.rsgName || "—"}</Descriptions.Item>
                 <Descriptions.Item label="Query Slices">{detail.querySlices}</Descriptions.Item>
               </Descriptions>
+              {detail.errorMessage && (
+                <Alert type="error" showIcon style={{ marginTop: 16 }} message="Error" description={detail.errorMessage} />
+              )}
               <div style={{ marginTop: 16 }}>
                 <Text strong>Query text</Text>
                 <pre style={codeStyle}>{detail.queryText || "(empty)"}</pre>
@@ -261,24 +335,26 @@ export default function QueryHistoryTab() {
     [globalRange.from, globalRange.to],
   );
   const canViewAll = useCan("viewAll");
-  const [userFilter, setUserFilter] = useState("");
-  const [databaseFilter, setDatabaseFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string | undefined>();
-  const [kindFilter, setKindFilter] = useState<string | undefined>();
-  const [queryTextFilter, setQueryTextFilter] = useState("");
-  const [minDuration, setMinDuration] = useState<number | null>(null);
-  const [maxDuration, setMaxDuration] = useState<number | null>(null);
-  const [resourceGroup, setResourceGroup] = useState("");
-  const [minimums, setMinimums] = useState<Partial<Record<MinimumKey, number | null>>>({});
-  const [showSystem, setShowSystem] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filterKey = withHistoryFilters(new URLSearchParams(), parseHistoryFilters(searchParams)).toString();
+  const filters = useMemo(() => parseHistoryFilters(new URLSearchParams(filterKey)), [filterKey]);
+  const [draft, setDraft] = useState(() => draftFromFilters(filters));
+  const [moreOpen, setMoreOpen] = useState(() => moreFilterCount(filters) > 0);
+  const update = (change: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...change }));
   const [selectedQuery, setSelectedQuery] = useState<HistoryQuery | null>(null);
-  const [queryParams, setQueryParams] = useState<QueryHistoryParams>(() => ({
+  const [view, setView] = useState(() => ({
     from: globalRange.from,
     to: globalRange.to,
-    showSystem: false,
     page: 1,
     pageSize: 20,
   }));
+  const queryParams = useMemo(() => ({ ...filters, ...view }), [filters, view]);
+
+  // The URL can also change without the Search button, for example by a link.
+  useEffect(() => {
+    setDraft(draftFromFilters(filters));
+    if (moreFilterCount(filters) > 0) setMoreOpen(true);
+  }, [filters]);
 
   // Follow the global range only when the user changes the selection (preset
   // or custom range). Live updates advance relative presets every refresh;
@@ -294,31 +370,17 @@ export default function QueryHistoryTab() {
     }
     appliedSelectionKey.current = selectionKey;
     const { from, to } = latestRange.current;
-    setQueryParams((previous) => ({ ...previous, from, to, page: 1 }));
+    setView((previous) => ({ ...previous, from, to, page: 1 }));
   }, [selectionKey]);
 
   const { data, loading, refreshing, error, refresh } = useApi(
-    () => getQueryHistory(queryParams),
+    (signal) => getQueryHistory(queryParams, { signal }),
     [queryParams],
   );
 
   const handleSearch = () => {
-    setQueryParams({
-      from: globalRange.from,
-      to: globalRange.to,
-      user: userFilter.trim() || undefined,
-      database: databaseFilter.trim() || undefined,
-      status: statusFilter,
-      statKind: kindFilter,
-      queryText: queryTextFilter.trim() || undefined,
-      minDurationSec: minDuration ?? undefined,
-      maxDurationSec: maxDuration ?? undefined,
-      resourceGroup: resourceGroup.trim() || undefined,
-      ...minimumParams(minimums),
-      showSystem,
-      page: 1,
-      pageSize: queryParams.pageSize ?? 20,
-    });
+    setSearchParams(withHistoryFilters(searchParams, filtersFromDraft(draft)), { replace: true });
+    setView((previous) => ({ ...previous, from: globalRange.from, to: globalRange.to, page: 1 }));
   };
 
   const columns = [
@@ -328,8 +390,7 @@ export default function QueryHistoryTab() {
       width: 170,
       render: (value: string) => <span className="mono" style={{ whiteSpace: "nowrap" }}>{formatTime(value)}</span>,
     },
-    { title: "User", dataIndex: "user", width: 120, ellipsis: true },
-    { title: "Database", dataIndex: "database", width: 130, ellipsis: true },
+    { title: "User", dataIndex: "user", width: 110, ellipsis: true },
     {
       title: "Duration (s)",
       dataIndex: "durationSeconds",
@@ -343,6 +404,25 @@ export default function QueryHistoryTab() {
       render: (value: string) => <QueryStatusBadge status={value ?? ""} />,
     },
     {
+      title: "Query",
+      dataIndex: "queryText",
+      width: 360,
+      ellipsis: true,
+      render: (value: string) => (
+        <span className="mono truncate" title={value}>
+          {value}
+        </span>
+      ),
+    },
+    {
+      title: "Error",
+      dataIndex: "errorMessage",
+      width: 200,
+      ellipsis: true,
+      render: (value: string) => <span title={value}>{value || "—"}</span>,
+    },
+    { title: "Database", dataIndex: "database", width: 120, ellipsis: true },
+    {
       title: "Kind",
       dataIndex: "statKind",
       width: 120,
@@ -351,17 +431,6 @@ export default function QueryHistoryTab() {
           {statKindLabel(value)}
           {value === "SK_AGGREGATED" ? ` (${row.calls})` : ""}
         </Tag>
-      ),
-    },
-    {
-      title: "Query",
-      dataIndex: "queryText",
-      width: 420,
-      ellipsis: true,
-      render: (value: string) => (
-        <span className="mono truncate" title={value}>
-          {value}
-        </span>
       ),
     },
     {
@@ -406,8 +475,8 @@ export default function QueryHistoryTab() {
                 <Input
                   allowClear
                   placeholder="User contains"
-                  value={userFilter}
-                  onChange={(event) => setUserFilter(event.target.value)}
+                  value={draft.user}
+                  onChange={(event) => update({ user: event.target.value })}
                   onPressEnter={handleSearch}
                   style={{ width: 150 }}
                 />
@@ -415,77 +484,121 @@ export default function QueryHistoryTab() {
               <Input
                 allowClear
                 placeholder="Database contains"
-                value={databaseFilter}
-                onChange={(event) => setDatabaseFilter(event.target.value)}
+                value={draft.database}
+                onChange={(event) => update({ database: event.target.value })}
                 onPressEnter={handleSearch}
                 style={{ width: 170 }}
               />
-              <Input
-                allowClear
-                placeholder="Query text contains"
-                value={queryTextFilter}
-                onChange={(event) => setQueryTextFilter(event.target.value)}
-                onPressEnter={handleSearch}
-                style={{ width: 220 }}
-              />
+              <Space.Compact>
+                <Select
+                  aria-label="How to match the query text"
+                  value={draft.regex}
+                  onChange={(regex) => update({ regex })}
+                  options={[
+                    { label: "Text contains", value: false },
+                    { label: "Text matches regex", value: true },
+                  ]}
+                  popupMatchSelectWidth={false}
+                  style={{ width: 170 }}
+                />
+                <Tooltip title={draft.regex ? "RE2 syntax, case-sensitive. Start with (?i) to ignore the case." : undefined}>
+                  <Input
+                    allowClear
+                    aria-label="Query text"
+                    placeholder={draft.regex ? "^insert into .*_tmp" : "Query text"}
+                    className={draft.regex ? "mono" : undefined}
+                    maxLength={draft.regex ? MAX_PATTERN_LENGTH : undefined}
+                    value={draft.text}
+                    onChange={(event) => update({ text: event.target.value })}
+                    onPressEnter={handleSearch}
+                    style={{ width: 260 }}
+                  />
+                </Tooltip>
+              </Space.Compact>
+              <Tooltip title="Found only for sessions that were open when Command Center sampled the sessions, every minute by default.">
+                <Input
+                  allowClear
+                  placeholder="Application contains"
+                  value={draft.application}
+                  onChange={(event) => update({ application: event.target.value })}
+                  onPressEnter={handleSearch}
+                  style={{ width: 180 }}
+                />
+              </Tooltip>
               <Select
                 allowClear
                 placeholder="Any status"
-                value={statusFilter}
-                onChange={setStatusFilter}
+                value={draft.status}
+                onChange={(status) => update({ status })}
                 options={queryStatusOptions}
                 style={{ width: 130 }}
-              />
-              <Select
-                allowClear
-                placeholder="Any kind"
-                value={kindFilter}
-                onChange={setKindFilter}
-                options={statKindOptions}
-                style={{ width: 140 }}
               />
               <InputNumber
                 min={0}
                 placeholder="Min duration (s)"
-                value={minDuration}
-                onChange={(value) => setMinDuration(value)}
-                style={{ width: 150 }}
-              />
-              <InputNumber
-                min={0}
-                placeholder="Max duration (s)"
-                value={maxDuration}
-                onChange={(value) => setMaxDuration(value)}
-                style={{ width: 150 }}
-              />
-              <Input
-                allowClear
-                placeholder="Resource group contains"
-                value={resourceGroup}
-                onChange={(event) => setResourceGroup(event.target.value)}
+                value={draft.minDuration}
+                onChange={(minDuration) => update({ minDuration })}
                 onPressEnter={handleSearch}
-                style={{ width: 200 }}
+                style={{ width: 150 }}
               />
-              {minimumFields.map(({ key, placeholder }) => (
-                <InputNumber
-                  key={key}
-                  min={0}
-                  placeholder={placeholder}
-                  value={minimums[key]}
-                  onChange={(value) => setMinimums((previous) => ({ ...previous, [key]: value }))}
-                  onPressEnter={handleSearch}
-                  style={{ width: 180 }}
-                />
-              ))}
-              <Space size={4}>
-                <Switch
-                  checked={showSystem}
-                  onChange={setShowSystem}
-                  checkedChildren="System"
-                  unCheckedChildren="System"
-                />
-              </Space>
-              <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch} loading={loading}>
+              {moreOpen && (
+                <>
+                  <InputNumber
+                    min={0}
+                    placeholder="Max duration (s)"
+                    value={draft.maxDuration}
+                    onChange={(maxDuration) => update({ maxDuration })}
+                    onPressEnter={handleSearch}
+                    style={{ width: 150 }}
+                  />
+                  <Input
+                    allowClear
+                    placeholder="Error contains"
+                    value={draft.errorText}
+                    onChange={(event) => update({ errorText: event.target.value })}
+                    onPressEnter={handleSearch}
+                    style={{ width: 180 }}
+                  />
+                  <Input
+                    allowClear
+                    placeholder="Resource group contains"
+                    value={draft.resourceGroup}
+                    onChange={(event) => update({ resourceGroup: event.target.value })}
+                    onPressEnter={handleSearch}
+                    style={{ width: 200 }}
+                  />
+                  <Select
+                    allowClear
+                    placeholder="Any kind"
+                    value={draft.statKind}
+                    onChange={(statKind) => update({ statKind })}
+                    options={statKindOptions}
+                    style={{ width: 140 }}
+                  />
+                  {minimumFields.map(({ key, placeholder }) => (
+                    <InputNumber
+                      key={key}
+                      min={0}
+                      placeholder={placeholder}
+                      value={draft.minimums[key]}
+                      onChange={(value) => update({ minimums: { ...draft.minimums, [key]: value } })}
+                      onPressEnter={handleSearch}
+                      style={{ width: 180 }}
+                    />
+                  ))}
+                </>
+              )}
+              <Switch
+                checked={draft.showSystem}
+                onChange={(showSystem) => update({ showSystem })}
+                checkedChildren="System"
+                unCheckedChildren="System"
+              />
+              <Button icon={<FilterOutlined />} aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>
+                {moreOpen ? "Fewer filters" : "More filters"}
+                {!moreOpen && moreFilterCount(filters) > 0 ? ` (${moreFilterCount(filters)} set)` : ""}
+              </Button>
+              <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch} loading={loading || refreshing}>
                 Search
               </Button>
               <Button icon={<ReloadOutlined />} onClick={refresh} loading={loading || refreshing}>
@@ -496,7 +609,7 @@ export default function QueryHistoryTab() {
           </Card>
 
           <Card
-            title={`Archived queries${data ? ` (${data.total})` : ""}`}
+            title={`Archived queries${data && !error ? ` (${data.total})` : ""}`}
             extra={
               <Text type="secondary">
                 {data?.available ? "ClickHouse archive" : ""}
@@ -504,23 +617,24 @@ export default function QueryHistoryTab() {
             }
           >
             <Table
-              loading={loading}
-              dataSource={data?.queries ?? []}
+              loading={loading || refreshing}
+              // After an error the old rows belong to other filters.
+              dataSource={error ? [] : (data?.queries ?? [])}
               columns={columns}
               size="small"
               rowKey={(row) =>
                 `${row.ssid}-${row.tmId}-${row.ccnt}-${row.collectTime}-${row.statKind}-${row.queryId}-${row.planId}`
               }
-              scroll={{ x: 1500 }}
-              locale={{ emptyText: <Empty description="No archived queries match these filters" /> }}
+              scroll={{ x: 1400 }}
+              locale={{ emptyText: <Empty description={error ? "The search failed" : "No archived queries match these filters"} /> }}
               pagination={{
-                current: queryParams.page ?? 1,
-                pageSize: queryParams.pageSize ?? 20,
-                total: data?.total ?? 0,
+                current: view.page,
+                pageSize: view.pageSize,
+                total: error ? 0 : (data?.total ?? 0),
                 showSizeChanger: true,
                 showTotal: (total: number) => `${total} archived queries`,
                 onChange: (page, pageSize) => {
-                  setQueryParams((prev) => ({ ...prev, page, pageSize }));
+                  setView((previous) => ({ ...previous, page, pageSize }));
                 },
               }}
             />

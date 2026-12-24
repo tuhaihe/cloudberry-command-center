@@ -22,6 +22,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/stretchr/testify/assert"
@@ -38,6 +39,8 @@ type fakeArchive struct {
 	args    [][]any
 	queries []string
 	closed  bool
+	hang    bool // until the context of the query ends
+	ctx     context.Context
 }
 
 func (f *fakeArchive) Select(_ context.Context, dest any, query string, args ...any) error {
@@ -46,8 +49,9 @@ func (f *fakeArchive) Select(_ context.Context, dest any, query string, args ...
 	return nil
 }
 
-func (f *fakeArchive) Query(_ context.Context, query string, args ...any) (driver.Rows, error) {
+func (f *fakeArchive) Query(ctx context.Context, query string, args ...any) (driver.Rows, error) {
 	f.queries, f.args = append(f.queries, query), append(f.args, args)
+	f.ctx = ctx
 	return &fakeArchiveRows{archive: f}, nil
 }
 
@@ -57,7 +61,14 @@ type fakeArchiveRows struct {
 	next    int
 }
 
-func (r *fakeArchiveRows) Next() bool { r.next++; return r.next <= r.archive.rows }
+func (r *fakeArchiveRows) Next() bool {
+	if r.archive.hang {
+		<-r.archive.ctx.Done()
+		return false
+	}
+	r.next++
+	return r.next <= r.archive.rows
+}
 func (r *fakeArchiveRows) Err() error { return r.archive.readErr }
 func (r *fakeArchiveRows) Close() error {
 	r.archive.closed = true
@@ -113,4 +124,26 @@ func TestExport(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExportWithPatternHasATimeLimitUntilTheFirstRow(t *testing.T) {
+	defer func(old time.Duration) { patternTimeout = old }(patternTimeout)
+	patternTimeout = 20 * time.Millisecond
+
+	read := func(archive *fakeArchive) error {
+		service := &Service{conn: archive, table: "cc.statements"}
+		service.cfg.Database = "cc"
+		export, err := service.Export(context.Background(), SearchParams{QueryPattern: "a.*b"}, 3)
+		require.NoError(t, err)
+		for _, err := range export.Rows {
+			if err != nil {
+				return err
+			}
+			time.Sleep(2 * patternTimeout)
+			require.NoError(t, archive.ctx.Err(), "a slow reader is no reason to stop")
+		}
+		return nil
+	}
+	assert.ErrorIs(t, read(&fakeArchive{hang: true}), ErrSearchTimeout)
+	assert.NoError(t, read(&fakeArchive{total: 2, rows: 2}))
 }

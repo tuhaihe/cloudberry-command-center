@@ -127,6 +127,7 @@ var historyExportColumns = []exportColumn[historyRow]{
 	{"totalNtuples", func(r historyRow) any { return r.TotalNtuples }},
 	{"totalNloops", func(r historyRow) any { return r.TotalNloops }},
 	{"planCost", func(r historyRow) any { return r.PlanCost }},
+	{"errorMessage", func(r historyRow) any { return r.ErrorMessage }},
 	{"queryText", func(r historyRow) any { return r.QueryText }},
 }
 
@@ -241,8 +242,12 @@ func convertedRows(states []*pbc.SessionState, convert func(*pbc.SessionState) m
 // failExport reports an error that happened before any output.
 func (s *Server) failExport(w http.ResponseWriter, r *http.Request, name, format string, err error) {
 	s.logger.Errorf("UI export of %s failed: %v", name, err)
-	s.auditExport(r, name, format, 0, false, http.StatusInternalServerError)
-	writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
+	status, text := historySearchStatus(err), err.Error()
+	if status == 0 {
+		status, text = http.StatusInternalServerError, requestErrorText(r, err)
+	}
+	s.auditExport(r, name, format, 0, false, status)
+	writeJSONError(w, status, text)
 }
 
 // writeExport streams the rows. When it cannot finish, it aborts the

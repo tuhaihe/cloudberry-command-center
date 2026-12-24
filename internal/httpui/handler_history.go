@@ -51,12 +51,18 @@ func parseHistorySearchParams(r *http.Request) (queryhistory.SearchParams, error
 		Status:        strings.TrimSpace(q.Get("status")),
 		StatKind:      strings.TrimSpace(q.Get("stat_kind")),
 		QueryText:     strings.TrimSpace(q.Get("q")),
+		QueryPattern:  q.Get("q_regex"), // a space at the end is part of the pattern
+		Application:   strings.TrimSpace(q.Get("application")),
+		ErrorText:     strings.TrimSpace(q.Get("error")),
 		ResourceGroup: strings.TrimSpace(q.Get("rsgname")),
 		ShowSystem:    false,
 		Owner:         requestOwner(r),
 	}
 
-	var err error
+	err := queryhistory.ValidatePattern(p.QueryPattern)
+	if err != nil {
+		return p, err
+	}
 	if value := strings.TrimSpace(q.Get("from")); value != "" {
 		p.From, err = time.Parse(time.RFC3339Nano, value)
 		if err != nil {
@@ -126,6 +132,19 @@ func parseHistorySearchParams(r *http.Request) (queryhistory.SearchParams, error
 	return p, nil
 }
 
+// historySearchStatus returns the HTTP status of an error whose text is made
+// for the user and names no object, or 0.
+func historySearchStatus(err error) int {
+	switch {
+	case errors.Is(err, queryhistory.ErrInvalidPattern):
+		return http.StatusBadRequest
+	case errors.Is(err, queryhistory.ErrSearchTimeout):
+		return http.StatusGatewayTimeout
+	default:
+		return 0
+	}
+}
+
 // handleGetHistoryQueries handles GET /api/history/queries.
 func (s *Server) handleGetHistoryQueries(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -153,6 +172,10 @@ func (s *Server) handleGetHistoryQueries(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	result, err := s.history.Search(ctx, params)
+	if status := historySearchStatus(err); status != 0 {
+		writeJSONError(w, status, err.Error())
+		return
+	}
 	if err != nil {
 		s.logger.Errorf("UI query history search error: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))

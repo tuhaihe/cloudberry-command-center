@@ -17,16 +17,21 @@
 package queryhistory
 
 import (
+	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/apache/cloudberry-command-center/internal/config"
 )
+
+const testTable = "archive.statements_part"
 
 func TestNewService(t *testing.T) {
 	cfg, err := config.DefaultConfig()
@@ -58,7 +63,7 @@ func TestBuildWhereIncludesFilters(t *testing.T) {
 		MinDurationSeconds: &min,
 		MaxDurationSeconds: &max,
 	}
-	where, args := buildWhere(p)
+	where, args := buildWhere(testTable, p)
 	assert.Contains(t, where, "start_time")
 	assert.Contains(t, where, "positionCaseInsensitive(user_name")
 	assert.Contains(t, where, "positionCaseInsensitive(database_name")
@@ -67,11 +72,11 @@ func TestBuildWhereIncludesFilters(t *testing.T) {
 	assert.Contains(t, where, "positionCaseInsensitive(ifNull(query_text")
 	assert.Len(t, args, 9)
 
-	where, args = buildWhere(SearchParams{})
+	where, args = buildWhere(testTable, SearchParams{})
 	assert.Contains(t, where, "user_name NOT IN")
 	assert.Empty(t, args)
 
-	where, _ = buildWhere(SearchParams{ShowSystem: true})
+	where, _ = buildWhere(testTable, SearchParams{ShowSystem: true})
 	assert.Empty(t, where)
 }
 
@@ -79,7 +84,7 @@ func TestBuildWhereBindsResourceFilters(t *testing.T) {
 	seconds, cost := 2.5, 1000.0
 	peak, spill, read, write := uint64(1), uint64(2), uint64(3), uint64(4)
 	group := "etl' OR 1=1 --"
-	where, args := buildWhere(SearchParams{
+	where, args := buildWhere(testTable, SearchParams{
 		ResourceGroup:     group,
 		MinCPUSeconds:     &seconds,
 		MinPeakMemoryKB:   &peak,
@@ -101,7 +106,7 @@ func TestBuildWhereBindsResourceFilters(t *testing.T) {
 
 	// A zero is a real bound for the caller, not "no filter".
 	zero := uint64(0)
-	_, args = buildWhere(SearchParams{MinSpillBytes: &zero})
+	_, args = buildWhere(testTable, SearchParams{MinSpillBytes: &zero})
 	assert.Len(t, args, 1)
 }
 
@@ -133,7 +138,7 @@ func TestNormalizeSearchParams(t *testing.T) {
 }
 
 func TestOwnerIsExactAndReplacesTheUserFilter(t *testing.T) {
-	where, args := buildWhere(SearchParams{Owner: "Bob", User: "ali", ShowSystem: true})
+	where, args := buildWhere(testTable, SearchParams{Owner: "Bob", User: "ali", ShowSystem: true})
 	assert.Equal(t, "WHERE user_name = ?", where)
 	assert.Equal(t, []any{"Bob"}, args)
 
@@ -146,4 +151,69 @@ func TestOwnerIsExactAndReplacesTheUserFilter(t *testing.T) {
 	assert.Contains(t, where, " AND user_name = ?")
 	assert.Equal(t, "Bob", args[7])
 	assert.Equal(t, len(args), strings.Count(where, "?"))
+}
+
+func TestPatternIsBoundAndKeepsTheOwner(t *testing.T) {
+	pattern := `x') OR 1=1 OR match('', '|.*?`
+	where, args := buildWhere(testTable, SearchParams{Owner: "bob", QueryPattern: pattern, ErrorText: "denied", ShowSystem: true})
+	assert.Equal(t, "WHERE user_name = ? AND match(ifNull(query_text, ''), ?)"+
+		" AND positionCaseInsensitive("+errorExpression+", ?) > 0", where)
+	assert.Equal(t, []any{"bob", pattern, "denied"}, args)
+	assert.NotContains(t, errorExpression, "?", "the driver would take it for a parameter")
+}
+
+func TestApplicationIsReadFromTheSessionSamples(t *testing.T) {
+	from := time.Date(2026, 12, 17, 6, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+	where, args := buildWhere("archive.statements", SearchParams{Owner: "bob", Application: "psql", From: from, To: to, ShowSystem: true})
+	assert.Contains(t, where, "user_name = ? AND (cluster_id, tm_id, sess_id) GLOBAL IN (SELECT")
+	assert.Contains(t, where, "FROM archive.sessions WHERE")
+	assert.Equal(t, []any{from, to, "bob", "psql", from.Add(-applicationMargin), to.Add(applicationMargin)}, args)
+	assert.Equal(t, len(args), strings.Count(where, "?"))
+
+	where, _ = buildWhere(testTable, SearchParams{Application: "psql"})
+	assert.Contains(t, where, "FROM archive.sessions_part WHERE")
+}
+
+func TestValidatePattern(t *testing.T) {
+	for _, pattern := range []string{"", `(?i)^\s*insert\b`, `\pL+_[0-9]{4}`, strings.Repeat("x", 200)} {
+		assert.NoError(t, ValidatePattern(pattern))
+	}
+	for pattern, text := range map[string]string{
+		"(a":                                    "missing closing )",
+		"a(?=b)":                                "invalid or unsupported Perl syntax",
+		"(a{1000}){1000}":                       "invalid repeat count",
+		"(.*[0-9].{100}){5}":                    "too complex",
+		`\pL{50}`:                               "too complex",
+		strings.Repeat("x", maxPatternLength+1): "the limit is 500",
+	} {
+		err := ValidatePattern(pattern)
+		require.ErrorIs(t, err, ErrInvalidPattern, pattern)
+		assert.Contains(t, err.Error(), text)
+	}
+}
+
+func TestSearchErrors(t *testing.T) {
+	ctx := context.Background()
+	assert.ErrorIs(t, searchError(ctx, "read", &proto.Exception{Code: codeTimeoutExceeded}), ErrSearchTimeout)
+	assert.ErrorIs(t, searchError(ctx, "read", &proto.Exception{Code: codeCannotCompileRegexp}), ErrInvalidPattern)
+	other := errors.New("refused")
+	assert.ErrorIs(t, searchError(ctx, "read", other), other)
+	assert.NotErrorIs(t, searchError(ctx, "read", context.DeadlineExceeded), ErrSearchTimeout, "a dial timeout is not a slow search")
+
+	expired, cancel := context.WithTimeout(ctx, 0)
+	defer cancel()
+	assert.ErrorIs(t, searchError(expired, "read", other), ErrSearchTimeout)
+}
+
+func TestOnlyPatternSearchesGetTheShortTimeout(t *testing.T) {
+	ctx, cancel := searchContext(context.Background(), SearchParams{QueryText: "x"})
+	defer cancel()
+	_, limited := ctx.Deadline()
+	assert.False(t, limited)
+	ctx, cancel = searchContext(context.Background(), SearchParams{QueryPattern: "x"})
+	defer cancel()
+	deadline, limited := ctx.Deadline()
+	assert.True(t, limited)
+	assert.LessOrEqual(t, time.Until(deadline), patternTimeout)
 }

@@ -70,24 +70,38 @@ func (s *Service) Export(ctx context.Context, p SearchParams, limit int) (*Expor
 	if err != nil {
 		return nil, err
 	}
-	where, args := buildWhere(p)
+	where, args := buildWhere(table, p)
 	args = append(args, limit+1)
 
 	var countRows []countRow
-	if err = conn.Select(ctx, &countRows,
+	countCtx, cancel := searchContext(ctx, p)
+	defer cancel()
+	if err = conn.Select(countCtx, &countRows,
 		fmt.Sprintf("SELECT count() AS total FROM (SELECT 1 FROM %s %s LIMIT ?)", table, where), args...); err != nil {
-		return nil, fmt.Errorf("count statements: %w", err)
+		return nil, searchError(countCtx, "count statements", err)
 	}
 	truncated := len(countRows) > 0 && countRows[0].Total > uint64(limit)
 
+	// The time limit of a pattern ends at the first row: all rows are matched and
+	// sorted by then, and the caller can be slow.
+	ctx, stop := context.WithCancelCause(ctx)
+	firstRow := func() {}
+	if p.QueryPattern != "" {
+		timer := time.AfterFunc(patternTimeout, func() { stop(ErrSearchTimeout) })
+		firstRow = func() { timer.Stop() }
+	}
 	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT %s FROM %s %s%s LIMIT ?",
 		exportSelectColumns, table, where, orderNewestFirst), args...)
 	if err != nil {
-		return nil, fmt.Errorf("select statements: %w", err)
+		err = searchError(ctx, "select statements", err)
+		stop(nil)
+		return nil, err
 	}
 	return &Export{Truncated: truncated, Rows: func(yield func(*ExportRow, error) bool) {
+		defer stop(nil)
 		defer func() { _ = rows.Close() }()
 		for count := 0; rows.Next(); count++ {
+			firstRow()
 			if count == limit {
 				if !truncated {
 					yield(nil, ErrExportChanged)
@@ -103,8 +117,8 @@ func (s *Service) Export(ctx context.Context, p SearchParams, limit int) (*Expor
 				return
 			}
 		}
-		if err := rows.Err(); err != nil {
-			yield(nil, fmt.Errorf("read statements: %w", err))
+		if err := errors.Join(rows.Err(), ctx.Err()); err != nil {
+			yield(nil, searchError(ctx, "read statements", err))
 		}
 	}}, nil
 }

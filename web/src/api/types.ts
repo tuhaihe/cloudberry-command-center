@@ -503,6 +503,7 @@ export interface HistoryQuery {
   totalSpillTotalBytes: number;
   totalNtuples: number;
   totalNloops: number;
+  errorMessage: string;
 }
 
 export interface QueryHistoryDetail extends HistoryQuery {

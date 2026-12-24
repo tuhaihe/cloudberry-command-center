@@ -22,17 +22,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp/syntax"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
 
 	"github.com/apache/cloudberry-command-center/internal/config"
 	"github.com/apache/cloudberry-command-center/internal/sink/clickhouse"
 )
 
-var ErrNotFound = errors.New("historical query not found")
+var (
+	ErrNotFound = errors.New("historical query not found")
+	// ErrInvalidPattern has a text that is made for the user.
+	ErrInvalidPattern = errors.New("invalid regular expression")
+	ErrSearchTimeout  = errors.New("the search took too long; use a shorter time range or more filters")
+)
+
+// patternTimeout is the time limit of a search with a regular expression.
+var patternTimeout = 15 * time.Second
 
 const (
 	defaultPageSize = 50
@@ -41,6 +51,19 @@ const (
 	// defaultSearchWindow bounds a search that gives no time range, so an API
 	// call without from/to does not scan the whole archive (180 days by TTL).
 	defaultSearchWindow = 24 * time.Hour
+
+	// These limits bound the work of one regular expression. ClickHouse checks
+	// its time limit only after about 8000 rows. A pattern with a large compiled
+	// form, such as (.*[0-9].{100}){5}, needs a minute for that many texts.
+	maxPatternLength = 500
+	maxPatternSize   = 250
+
+	// applicationMargin widens the time range in which the session samples are
+	// searched: a session is sampled at an interval, not at the query start.
+	applicationMargin = time.Hour
+
+	// The error text has no column of its own.
+	errorExpression = "JSONExtractString(ifNull(_rest, ''), 'message')"
 
 	durationExpression = "dateDiff('millisecond', ifNull(start_time, collect_time), ifNull(end_time, collect_time)) / 1000.0"
 
@@ -94,13 +117,19 @@ func NewService(cfg *config.Config) *Service {
 // SearchParams filters the archived statements table. Zero values mean no
 // filter; time bounds are inclusive.
 type SearchParams struct {
-	From               time.Time
-	To                 time.Time
-	User               string
-	Database           string
-	Status             string
-	StatKind           string
-	QueryText          string
+	From      time.Time
+	To        time.Time
+	User      string
+	Database  string
+	Status    string
+	StatKind  string
+	QueryText string
+	// QueryPattern is an RE2 regular expression; see ValidatePattern.
+	QueryPattern string
+	// Application matches the application name of the session. The archive has
+	// it only in the session samples, so short sessions are never found.
+	Application        string
+	ErrorText          string
 	MinDurationSeconds *float64
 	MaxDurationSeconds *float64
 	ResourceGroup      string
@@ -147,6 +176,7 @@ type QuerySummary struct {
 	TotalSpillTotalBytes uint64    `json:"totalSpillTotalBytes" ch:"total_spill_totalbytes"`
 	TotalNtuples         uint64    `json:"totalNtuples" ch:"total_ntuples"`
 	TotalNloops          uint64    `json:"totalNloops" ch:"total_nloops"`
+	ErrorMessage         string    `json:"errorMessage" ch:"error_message"`
 }
 
 // QueryDetail extends a summary with its plan payload and more metrics.
@@ -236,6 +266,7 @@ const summarySelectColumns = `
   ifNull(total_spill_totalbytes, 0) AS total_spill_totalbytes,
   ifNull(total_ntuples, 0) AS total_ntuples,
   ifNull(total_nloops, 0) AS total_nloops,
+  ` + errorExpression + ` AS error_message,
   ` + durationExpression + ` AS duration_seconds`
 
 const detailSelectColumns = `
@@ -329,7 +360,62 @@ func (s *Service) statementsTable(ctx context.Context, conn driver.Conn) (string
 	return s.cfg.Database + ".statements_part", nil
 }
 
-func buildWhere(p SearchParams) (string, []any) {
+// ValidatePattern checks a regular expression before it is sent to ClickHouse.
+// Go and ClickHouse use the same RE2 syntax.
+func ValidatePattern(pattern string) error {
+	if len(pattern) > maxPatternLength {
+		return fmt.Errorf("%w: it has %d bytes, the limit is %d", ErrInvalidPattern, len(pattern), maxPatternLength)
+	}
+	parsed, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalidPattern, strings.TrimPrefix(err.Error(), "error parsing regexp: "))
+	}
+	program, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidPattern, err)
+	}
+	size := len(program.Inst)
+	for _, inst := range program.Inst {
+		// A class such as \pL is one instruction here and many in ClickHouse.
+		size += len(inst.Rune) / 16
+	}
+	if size > maxPatternSize {
+		return fmt.Errorf("%w: it is too complex; use fewer or smaller repeat counts", ErrInvalidPattern)
+	}
+	return nil
+}
+
+// searchContext limits the time of a search with a regular expression. The
+// driver also passes the deadline to ClickHouse as max_execution_time.
+func searchContext(ctx context.Context, p SearchParams) (context.Context, context.CancelFunc) {
+	if p.QueryPattern == "" {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, patternTimeout)
+}
+
+const (
+	codeTimeoutExceeded     = 159
+	codeCannotCompileRegexp = 427
+)
+
+// searchError replaces errors that the user can do something about.
+func searchError(ctx context.Context, action string, err error) error {
+	var exception *proto.Exception
+	switch {
+	// Not errors.Is(err, ...): a failed dial is also a deadline error.
+	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(context.Cause(ctx), ErrSearchTimeout):
+		return ErrSearchTimeout
+	case errors.As(err, &exception) && exception.Code == codeTimeoutExceeded:
+		return ErrSearchTimeout
+	case errors.As(err, &exception) && exception.Code == codeCannotCompileRegexp:
+		return fmt.Errorf("%w: ClickHouse does not accept it", ErrInvalidPattern)
+	}
+	return fmt.Errorf("%s: %w", action, err)
+}
+
+// buildWhere returns the filter for the given statements table.
+func buildWhere(table string, p SearchParams) (string, []any) {
 	clauses := make([]string, 0, 10)
 	args := make([]any, 0, 10)
 
@@ -363,6 +449,30 @@ func buildWhere(p SearchParams) (string, []any) {
 	if p.QueryText != "" {
 		clauses = append(clauses, "positionCaseInsensitive(ifNull(query_text, ''), ?) > 0")
 		args = append(args, p.QueryText)
+	}
+	if p.QueryPattern != "" {
+		clauses = append(clauses, "match(ifNull(query_text, ''), ?)")
+		args = append(args, p.QueryPattern)
+	}
+	if p.ErrorText != "" {
+		clauses = append(clauses, "positionCaseInsensitive("+errorExpression+", ?) > 0")
+		args = append(args, p.ErrorText)
+	}
+	if p.Application != "" {
+		sessions := strings.Replace(table, ".statements", ".sessions", 1)
+		filter := "positionCaseInsensitive(ifNull(application_name, ''), ?) > 0"
+		args = append(args, p.Application)
+		if !p.From.IsZero() {
+			filter += " AND collect_time >= ?"
+			args = append(args, p.From.Add(-applicationMargin))
+		}
+		if !p.To.IsZero() {
+			filter += " AND collect_time <= ?"
+			args = append(args, p.To.Add(applicationMargin))
+		}
+		// GLOBAL is needed when both tables are distributed.
+		clauses = append(clauses, "(cluster_id, tm_id, sess_id) GLOBAL IN"+
+			" (SELECT cluster_id, tm_id, sess_id FROM "+sessions+" WHERE "+filter+")")
 	}
 	if p.MinDurationSeconds != nil {
 		clauses = append(clauses, durationExpression+" >= ?")
@@ -437,12 +547,14 @@ func (s *Service) Search(ctx context.Context, p SearchParams) (*SearchResult, er
 	if err != nil {
 		return nil, err
 	}
-	where, args := buildWhere(p)
+	where, args := buildWhere(table, p)
+	ctx, cancel := searchContext(ctx, p)
+	defer cancel()
 
 	var countRows []countRow
 	if err := conn.Select(ctx, &countRows,
 		fmt.Sprintf("SELECT count() AS total FROM %s %s", table, where), args...); err != nil {
-		return nil, fmt.Errorf("count statements: %w", err)
+		return nil, searchError(ctx, "count statements", err)
 	}
 	total := uint64(0)
 	if len(countRows) > 0 {
@@ -460,7 +572,7 @@ func (s *Service) Search(ctx context.Context, p SearchParams) (*SearchResult, er
 	listArgs = append(listArgs, args...)
 	listArgs = append(listArgs, pageSize, (page-1)*pageSize)
 	if err := conn.Select(ctx, &result.Queries, query, listArgs...); err != nil {
-		return nil, fmt.Errorf("select statements: %w", err)
+		return nil, searchError(ctx, "select statements", err)
 	}
 	return result, nil
 }
