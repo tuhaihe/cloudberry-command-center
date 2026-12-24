@@ -28,13 +28,17 @@ import {
   Spin,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
-import { ReloadOutlined } from "@ant-design/icons";
+import { EditOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useApi } from "../hooks/useApi";
+import { useCan } from "../hooks/useCan";
+import RecommendationLimitsDrawer from "./RecommendationLimitsDrawer";
 import {
   getRecommendations,
   type RecommendationItem,
+  type RecommendationLimitsState,
   type RecommendationThresholds,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
@@ -121,13 +125,39 @@ function RecommendationCards({ items }: { items: RecommendationItem[] }) {
   );
 }
 
-function ThresholdCard({ thresholds }: { thresholds: RecommendationThresholds }) {
+function ThresholdCard({ thresholds, state, onSaved }: {
+  thresholds: RecommendationThresholds;
+  state: RecommendationLimitsState;
+  onSaved: () => void;
+}) {
+  const canAdmin = useCan("admin");
+  const [editing, setEditing] = useState(false);
+  const why = canAdmin ? state.readOnly && `To change them here, ${state.readOnly}` : "Admin role required";
   return (
-    <Card size="small" title="Active thresholds" style={{ marginTop: 16 }}>
+    <Card
+      size="small"
+      title="Active limits"
+      style={{ marginTop: 16 }}
+      extra={
+        <Tooltip title={why}>
+          <Button size="small" icon={<EditOutlined />} disabled={Boolean(why)} onClick={() => setEditing(true)}>Edit limits</Button>
+        </Tooltip>
+      }
+    >
       <Text type="secondary">
-        Configure these values under <span className="mono">recommendations:</span> in
-        cloudberry-command-center.yaml. Setting a limit to 0 disables that limit.
+        {state.changed
+          ? `Changed here${state.updatedBy ? ` by ${state.updatedBy}` : ""}${state.updatedAt ? ` on ${new Date(state.updatedAt).toLocaleString()}` : ""}.`
+          : <>Set under <span className="mono">recommendations:</span> in the config file.</>}{" "}
+        A limit of 0 is off.
       </Text>
+      {editing && (
+        <RecommendationLimitsDrawer
+          thresholds={thresholds}
+          state={state}
+          onClose={() => setEditing(false)}
+          onSaved={() => { setEditing(false); onSaved(); }}
+        />
+      )}
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2, md: 3 }} style={{ marginTop: 12 }}>
         <Descriptions.Item label="VACUUM dead tuples">
           ≥ {thresholds.vacuumMinDeadTuples.toLocaleString()} and ≥ {thresholds.vacuumDeadTuplePercent}%
@@ -211,7 +241,7 @@ export default function RecommendationsPage() {
                 { key: "SKEW", label: `Data Skew (${skewItems.length})`, children: <RecommendationCards items={skewItems} /> },
               ]}
             />
-            <ThresholdCard thresholds={data.thresholds} />
+            <ThresholdCard thresholds={data.thresholds} state={data.limits} onSaved={() => setForceTick((value) => value + 1)} />
           </>
         )}
         {!data && !loading && !error && (

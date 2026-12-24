@@ -199,6 +199,7 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	action("/api/alerts/rules/delete", "delete-alert-rule", s.handleDeleteAlertRule)
 	action("/api/alerts/rules/mute", "mute-alert-rule", s.handleMuteAlertRule)
 	handle("/api/alerts/rules/preview", s.handlePreviewAlertRule)
+	action("/api/recommendations/limits", "set-recommendation-limits", s.handleSetRecommendationLimits)
 	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
 	handle("/api/sql/meta", s.handleGetSQLMeta)
 	handle("/api/sql/history", s.handleGetSQLHistory)

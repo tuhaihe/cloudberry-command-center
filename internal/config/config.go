@@ -113,6 +113,9 @@ type RecommendationsConfig struct {
 	// rows per segment, so it reads whole tables.
 	SkewMaxTables     int `config:"skew_max_tables" yaml:"skew_max_tables" json:"skewMaxTables"`
 	AOHiddenMaxTables int `config:"ao_hidden_max_tables" yaml:"ao_hidden_max_tables" json:"aoHiddenMaxTables"`
+	// SettingsFile stores the limits that an admin changed in the UI. When it
+	// is empty they can only be changed here.
+	SettingsFile string `config:"settings_file" yaml:"settings_file" json:"-"`
 }
 
 func DefaultRecommendationsConfig() RecommendationsConfig {

@@ -146,6 +146,7 @@ var policies = map[string]Policy{
 	"/api/alerts/rules/preview":     readAdmin,
 	"/api/alerts/rules/save":        administer,
 	"/api/alerts/test-notification": administer,
+	"/api/recommendations/limits":   administer,
 	"/api/audit-log":                readAdmin,
 	"/api/roles":                    readAdmin,
 	"/api/settings":                 readAdmin,

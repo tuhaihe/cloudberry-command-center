@@ -38,19 +38,19 @@ func TestServiceCachesSnapshots(t *testing.T) {
 		return &gp.RecommendationSnapshot{GeneratedAt: time.Now()}, nil
 	})
 
-	first, fromCache, err := service.Get(context.Background(), false)
+	first, err := service.Get(context.Background(), false)
 	require.NoError(t, err)
-	require.NotNil(t, first)
-	assert.False(t, fromCache)
+	require.NotNil(t, first.Snapshot)
+	assert.False(t, first.FromCache)
 
-	second, fromCache, err := service.Get(context.Background(), false)
+	second, err := service.Get(context.Background(), false)
 	require.NoError(t, err)
-	assert.Same(t, first, second)
-	assert.True(t, fromCache)
+	assert.Same(t, first.Snapshot, second.Snapshot)
+	assert.True(t, second.FromCache)
 
-	_, fromCache, err = service.Get(context.Background(), true)
+	third, err := service.Get(context.Background(), true)
 	require.NoError(t, err)
-	assert.False(t, fromCache)
+	assert.False(t, third.FromCache)
 	assert.Equal(t, int32(2), loads.Load())
 	assert.Equal(t, 50, service.Config().SkewMaxTables)
 }

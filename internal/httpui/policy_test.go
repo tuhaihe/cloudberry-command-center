@@ -92,6 +92,7 @@ var routeAccess = map[string]string{
 	"/api/queries/export":               "oyyy",
 	"/api/query/":                       "oyyy",
 	"/api/recommendations":              "nyyy",
+	"/api/recommendations/limits":       "nnny",
 	"/api/resource-manager":             "nyyy",
 	"/api/roles":                        "nnny",
 	"/api/session/":                     "oyyy",

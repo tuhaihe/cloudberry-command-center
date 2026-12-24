@@ -549,6 +549,20 @@ alert because its rule was changed, disabled or deleted; `alert.closeReason` say
 Alerts of rules made in the UI also have `alert.ruleName`. A reminder is a `fired` event
 with `"repeat": true` and a new `eventId`. Resolved events have `resolvedAt`.
 
+### Recommendations
+
+An admin can change the main limits (dead rows, bloat, changed rows, skew coefficient)
+on **Advisor → Recommendations → Edit limits** when a file to store them is configured.
+They then replace the values of the config file until the admin goes back to those.
+
+```yaml
+recommendations:
+  settings_file: /var/lib/cloudberry-command-center/recommendations.json
+```
+
+The settings that bound the cost of a scan (`skew_max_tables`, `ao_hidden_max_tables`,
+`cache_ttl`) can only be changed in the config file.
+
 ### SQL Editor
 
 The **Data → SQL Editor** page runs single SQL statements as the configured

@@ -102,19 +102,19 @@ func (s *Server) handleGetClusterVacuum(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	force := r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1"
-	snapshot, fromCache, recErr := s.recommendationService.Get(ctx, force)
+	result, recErr := s.recommendationService.Get(ctx, force)
 	if recErr != nil {
 		s.logger.Warnf("UI vacuum backlog query error: %v", recErr)
 		resp.BacklogError = recErr.Error()
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	for _, rec := range snapshot.Recommendations {
+	for _, rec := range result.Snapshot.Recommendations {
 		if rec.Kind == "VACUUM" {
 			resp.Backlog = append(resp.Backlog, rec)
 		}
 	}
 	resp.BacklogTotal = len(resp.Backlog)
-	resp.BacklogFromCache = fromCache
+	resp.BacklogFromCache = result.FromCache
 	writeJSON(w, http.StatusOK, resp)
 }
