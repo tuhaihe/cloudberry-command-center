@@ -992,6 +992,9 @@ func (bs *BackgroundStorage) RefreshProcfs(ctx context.Context, procfsRefreshInt
 			// log a warning and continue without spill data for this cycle.
 			if usageEntries, wfErr := bs.workFileLister.List(ctx); wfErr != nil {
 				bs.l.Warnf("failed to read workfile usage, ProcSpill will be unset: %v", wfErr)
+				for _, stat := range hostStats {
+					stat.SpillUnknown = true
+				}
 			} else {
 				enrichWithWorkfileUsage(result, usageEntries)
 			}

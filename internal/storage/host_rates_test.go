@@ -183,3 +183,26 @@ func TestDownsampleKeepsAverageAndMax(t *testing.T) {
 	assert.Equal(t, MetricValues{MetricLoad5: 10}, report.Frames[1].Hosts[0].Max)
 	assert.Equal(t, 60.0, report.StepSeconds)
 }
+
+func TestQueryValuesUnknown(t *testing.T) {
+	useTestSegments(t, map[int32]string{0: "sdw1", 1: "sdw2"})
+	latest := func(responded int64, stats HostStatMap) []HostMetricPoint {
+		ps := NewProcfsStorage()
+		procs := []*pbc.GpPidProcInfo{trendTestProc(0, 10, 0, 1, 0, 0, 0)}
+		ps.RegisterSnapshot(rateTestStart, procs, stats, nil, 2, responded)
+		frame, err := ps.GetLatestMetricsFrame()
+		require.NoError(t, err)
+		return frame.Hosts
+	}
+
+	hosts := latest(1, HostStatMap{"sdw1": {SpillUnknown: true}, "sdw2": {}})
+	assert.Contains(t, hosts[0].Metrics, MetricQueryMemory)
+	assert.NotContains(t, hosts[0].Metrics, MetricSpill, "spill files could not be read")
+	for _, name := range []string{MetricQueryMemory, MetricSpill, MetricHostQueries} {
+		assert.NotContains(t, hosts[1].Metrics, name, "sdw2 did not send its processes")
+	}
+
+	hosts = latest(2, HostStatMap{"sdw1": {}, "sdw2": {}})
+	assert.Contains(t, hosts[0].Metrics, MetricSpill)
+	assert.Equal(t, 0.0, hosts[1].Metrics[MetricHostQueries], "an idle host has 0 queries")
+}
