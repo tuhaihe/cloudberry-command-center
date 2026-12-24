@@ -53,7 +53,7 @@ func TestConnStringQuotesSpecialValues(t *testing.T) {
 
 func TestConnStringKeepsPlainValuesUnquoted(t *testing.T) {
 	dsn := ConnString("host1:5432", "postgres", "gpadmin", "pw", "", "", 0)
-	assert.Equal(t, "host=host1 port=5432 dbname=postgres user=gpadmin password=pw sslmode=require", dsn)
+	assert.Equal(t, "host=host1 port=5432 dbname=postgres user=gpadmin password=pw sslmode=require application_name=cloudberry-command-center", dsn)
 	dsn = ConnString("host1:5432", "postgres", "gpadmin", "", "verify-full", "/etc/ca dir/ca.pem", 0)
 	assert.Contains(t, dsn, "sslrootcert='/etc/ca dir/ca.pem'")
 }

@@ -25,6 +25,10 @@ import (
 	"github.com/jackc/pgx/v4/stdlib"
 )
 
+// ApplicationName is the application name of the connections that Command Center
+// opens. Some have a suffix. Workload rules leave all of them alone.
+const ApplicationName = "cloudberry-command-center"
+
 func RegisterConfigForConnString(connString string, cfg PGConfig) (string, error) {
 	pgxCfg, err := pgx.ParseConfig(connString)
 	if err != nil {
@@ -163,6 +167,8 @@ func ConnString(addr, dbname, user, password, sslMode, sslRootCert string, state
 	if statementTimeout != 0 {
 		add("statement_timeout", fmt.Sprintf("%d", statementTimeout))
 	}
+
+	add("application_name", ApplicationName)
 
 	return strings.Join(connParams, " ")
 }
