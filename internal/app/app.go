@@ -479,6 +479,7 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer.SetAlertsService(app.alertService)
 	uiServer.SetSQLEditorService(app.sqlEditorService)
 	uiServer.SetWorkloadRuleService(app.workloadRuleService)
+	uiServer.SetResourceGroupService(workload.NewGroupService(app.Config.CoordinatorConnection), app.Config.Workload.GroupEditEnabled)
 	uiServer.SetSettingsConfig(app.Config)
 	uiAddr := fmt.Sprintf("[::1]:%d", app.Config.UIPort)
 	app.uiHttp = httpui.NewHTTPServer(uiAddr, uiServer)

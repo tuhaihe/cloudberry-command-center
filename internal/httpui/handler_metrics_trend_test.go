@@ -51,6 +51,11 @@ func (f *fakeMetricsHistory) GetTrend(_ context.Context, p metricshistory.Params
 	}}}, StepSeconds: 300}, nil
 }
 
+func (f *fakeMetricsHistory) GetGroupTrend(_ context.Context, group string, p metricshistory.Params) (*metricshistory.Report, error) {
+	p.Host = group
+	return f.GetTrend(context.Background(), p)
+}
+
 type trendResponse struct {
 	Source      string  `json:"source"`
 	StepSeconds float64 `json:"stepSeconds"`

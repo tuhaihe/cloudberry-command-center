@@ -56,6 +56,7 @@ const (
 // metricsHistory reads trends that are older than the in-memory ring.
 type metricsHistory interface {
 	GetTrend(ctx context.Context, p metricshistory.Params) (*metricshistory.Report, error)
+	GetGroupTrend(ctx context.Context, group string, p metricshistory.Params) (*metricshistory.Report, error)
 }
 
 // trendLongRange tells the UI which ranges it can offer.
