@@ -39,3 +39,4 @@ export * from "./advisor";
 export * from "./operations";
 export * from "./probes";
 export * from "./settings";
+export * from "./usage";

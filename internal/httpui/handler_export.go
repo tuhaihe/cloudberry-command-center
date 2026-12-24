@@ -31,6 +31,7 @@ import (
 
 	pbc "github.com/apache/cloudberry-command-center/api/proto/common"
 	"github.com/apache/cloudberry-command-center/internal/audit"
+	"github.com/apache/cloudberry-command-center/internal/csvcell"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 )
 
@@ -108,6 +109,7 @@ var historyExportColumns = []exportColumn[historyRow]{
 	{"database", func(r historyRow) any { return r.DatabaseName }},
 	{"rsgName", func(r historyRow) any { return r.RsgName }},
 	{"statKind", func(r historyRow) any { return r.StatKind }},
+	{"aggKey", func(r historyRow) any { return r.AggKey }},
 	{"queryStatus", func(r historyRow) any { return r.QueryStatus }},
 	{"startTime", func(r historyRow) any { return r.StartTime }},
 	{"endTime", func(r historyRow) any { return r.EndTime }},
@@ -181,9 +183,9 @@ func (s *Server) handleExportHistory(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, historyNotConfiguredMessage)
 		return
 	}
-	params, err := parseHistorySearchParams(r)
+	params, err := s.historySearchParams(r)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+		s.writeHistoryParamsError(w, r, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), historyExportTimeout)
@@ -296,7 +298,7 @@ func writeCSVRows[T any](w io.Writer, table exportTable[T]) (int, error) {
 			return count, err
 		}
 		for i, column := range table.columns {
-			record[i] = csvCell(column.value(row))
+			record[i] = csvcell.Format(column.value(row))
 		}
 		if err := writer.Write(record); err != nil {
 			return count, err
@@ -332,31 +334,6 @@ func writeJSONRows[T any](w io.Writer, table exportTable[T], generatedAt time.Ti
 	}
 	_, err := io.WriteString(w, "]}\n")
 	return count, err
-}
-
-// csvCell formats one value. Text that a spreadsheet would run as a formula
-// gets a leading quote; numbers never do, so "-1" stays a number.
-func csvCell(value any) string {
-	switch v := value.(type) {
-	case nil:
-		return ""
-	case string:
-		if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
-			return "'" + v
-		}
-		return v
-	case *float64:
-		if v == nil {
-			return ""
-		}
-		return csvCell(*v)
-	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	case time.Time:
-		return v.UTC().Format(time.RFC3339Nano)
-	default:
-		return fmt.Sprint(v)
-	}
 }
 
 func (s *Server) auditExport(r *http.Request, name, format string, rows int, truncated bool, status int) {

@@ -18,6 +18,7 @@
 
 import {
   ApartmentOutlined,
+  BarChartOutlined,
   ApiOutlined,
   AppstoreAddOutlined,
   BulbOutlined,
@@ -154,6 +155,12 @@ export const navigationConfig: NavigationConfig = {
           label: "Workload Rules",
           icon: <SlidersOutlined />,
           path: "/workload-rules",
+        },
+        {
+          key: "usage",
+          label: "Usage",
+          icon: <BarChartOutlined />,
+          path: "/usage",
         },
       ],
     },

@@ -297,7 +297,7 @@ func (s *Service) SaveRule(rule Rule, version int64, user string) (previous *Rul
 		return nil, Rule{}, err
 	}
 	for _, name := range rule.Channels {
-		if s.channelLocked(name) == nil {
+		if c := s.channelLocked(name); c == nil || !c.takesAlerts() {
 			return nil, Rule{}, RuleError(fmt.Sprintf("notification channel %q is not configured", name))
 		}
 	}

@@ -893,6 +893,9 @@ func (bs *BackgroundStorage) RefreshQueries(ctx context.Context,
 			return fmt.Errorf("done context with %w", ctx.Err())
 		case <-ticker.C:
 			currTime := time.Now()
+			if sessions, err := bs.ListStatActivity(ctx); err == nil {
+				bs.SessionStorage.NoteSessions(sessions)
+			}
 			bs.l.Debug("Clear queries list")
 			err := bs.ClearCompletedQueries(
 				ctx,

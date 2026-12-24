@@ -141,6 +141,8 @@ var policies = map[string]Policy{
 	"/api/tables/activity":              readAll,
 	"/api/tables/growth":                readAll,
 	"/api/tables/history":               readAll,
+	"/api/usage":                        readAll,
+	"/api/usage/export":                 readAll,
 	"/api/workload/queues":              readAll,
 	"/api/workload/rules":               readAll,
 
@@ -189,6 +191,11 @@ var policies = map[string]Policy{
 	"/api/workload/rules/save":         administer,
 	"/api/workload/rules/test":         administer,
 	"/api/workload/assignment/save":    {Method: http.MethodPost, MinRole: RoleAdmin},
+	"/api/usage/reports":               readAdmin,
+	"/api/usage/reports/delete":        administer,
+	"/api/usage/reports/preview":       administer,
+	"/api/usage/reports/save":          administer,
+	"/api/usage/reports/send":          administer,
 
 	"/csv/extensions":          readAll,
 	"/csv/queries":             readAll,

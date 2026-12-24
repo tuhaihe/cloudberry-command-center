@@ -80,6 +80,11 @@ app:
 #   scan_start: "01:00"   # local time of this host
 #   scan_end: "05:00"
 
+# Scheduled usage reports (see "Usage reports" in README.md). The reports are
+# defined in the UI and sent through an e-mail channel.
+# usage_reports:
+#   state_file: /var/lib/cloudberry-command-center/usage_reports.json
+
 # Alert notifications (see "Alert notifications" in README.md). The *_env
 # settings name environment variables; never put the secrets in this file.
 # alerts:
@@ -104,3 +109,4 @@ app:
 #         password_env: CC_SMTP_PASSWORD
 #         from: "cc@example.com"
 #         to: ["dba@example.com"]
+#         report_to: ["finance@example.com"]  # may only get scheduled usage reports

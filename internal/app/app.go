@@ -57,6 +57,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 	"github.com/apache/cloudberry-command-center/internal/uds"
+	"github.com/apache/cloudberry-command-center/internal/usage"
 	"github.com/apache/cloudberry-command-center/internal/workload"
 	"go.uber.org/zap"
 
@@ -84,7 +85,11 @@ type AgentApp struct {
 	backgroundStorage    *coordinator.BackgroundStorage
 	metricsHistory       *metricshistory.Service
 	maintenanceScan      *recommendations.Service
-	filelock             *flock.Flock
+	usageService         *usage.Service
+	usageScheduler       *usage.Scheduler
+	// usageSchedulerMessage says why there is no usageScheduler.
+	usageSchedulerMessage string
+	filelock              *flock.Flock
 }
 
 type keepAliveCheck struct {
@@ -392,6 +397,9 @@ func NewApp(
 			return nil, err
 		}
 	}
+	if config.Role == "coordinator" {
+		agentApp.configureUsage()
+	}
 	if config.Role == "segment" {
 		agentApp.SetQIServer = &grpc.SetQueryInfoServer{Logger: baseApp.L(), LogWorkAmount: config.SegmentLogWorkAmount, RQStorage: backgroundStorage.RQStorage, SessionsStorage: backgroundStorage.SessionStorage}
 		pb.RegisterSetQueryInfoServer(s, agentApp.SetQIServer)
@@ -493,6 +501,8 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer.SetHistoryService(queryhistory.NewService(app.Config))
 	uiServer.SetMetricsHistory(app.metricsHistory)
 	uiServer.SetProbes(app.probeService)
+	uiServer.SetUsageService(app.usageService)
+	uiServer.SetUsageScheduler(app.usageScheduler, app.usageSchedulerMessage)
 	uiServer.SetRecommendationsService(app.maintenanceScan)
 	uiServer.ConfigureAuth(app.Config.Auth, app.Config.CoordinatorConnection)
 	uiServer.SetAuditLogger(app.auditLog())
@@ -793,6 +803,9 @@ func Run(ctx context.Context, configFile string) error {
 		agentApp.RunProbes(ctxC)
 		if agentApp.maintenanceScan != nil {
 			go agentApp.maintenanceScan.Run(ctxC)
+		}
+		if agentApp.usageScheduler != nil {
+			go agentApp.usageScheduler.Run(ctxC)
 		}
 		if err = coordinator.InitBG(ctxC, logger, coordinatorSentinel, cfg, backgroundStorage); err != nil {
 			agentApp.awaitOutageNotice(ctxC, agentApp.probeCoordinator)

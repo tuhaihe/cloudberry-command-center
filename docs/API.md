@@ -242,6 +242,7 @@ uses it to reject requests with `FailedPrecondition` (HTTP 409 for
 | `session_state` | `string` | Session state. |
 | `message` | `string` | Error message for failed queries. |
 | `slices` | `int64` | Number of registered slices. |
+| `usage` | `UsageStat` | What the query adds to a usage report; see `api/proto/agent_coordinator/get_service.proto`. |
 
 #### AggregatedMetrics (for SK_AGGREGATED)
 
@@ -809,7 +810,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -1064,6 +1065,47 @@ warning is raised while its source is failing.
   by an older version have no error text. Combined (`SK_AGGREGATED`) rows never have one, and
   no application name either.
 
+### Usage
+
+`GET /api/usage?from=&to=&timezone=&group_by=&sort=&order=&page=&page_size=`
+
+| Parameter | Description |
+|-----------|-------------|
+| `from`, `to` | Required RFC 3339 times, at most 186 days apart. A statement counts when it ended in the range. |
+| `timezone` | IANA name for the days of `days[]`; default `UTC`. |
+| `group_by` | `role` (default), `role_group`, `database`, `resource_group` or `application`. |
+| `role`, `role_group`, `database`, `resource_group`, `application` | Exact names. An empty value is a value too: no name, or in no role group. |
+| `sort` | `name` or a field of the numbers below; default `cpuSeconds`. |
+| `order` | `desc` (default) or `asc`. |
+| `page`, `page_size` | Default 1 and 50, at most 200 rows. |
+
+The response has `total`, `previousTotal`, `days[]` and `rows[]` (`name`, `kind`, `current`,
+`previous`). The numbers are `queries`, `runSeconds`, `queueSeconds`, `cpuSeconds`, `readBytes`,
+`writeBytes`, `spillBytes`, `errors` and `canceled`; see "Usage reports" in the README for what they
+mean. `kind` is empty, `unknown` (not recorded), `none` (in no role group) or `rest` (all groups
+after the first 10000). `previousComplete` is false when the archive does not cover the previous
+period, so that a comparison would mislead. `completeUntil` is the time up to which all short
+queries have arrived, `archiveFrom` the start of the archive of this cluster, `legacyQueries` the
+number of queries recorded before schema version 7, and `running` the queries that run now and are
+not counted (`null` when not known). Without the archive the response is
+`{"available": false, "message": "...", "maxDays": 186}`.
+
+`GET /api/usage/export` takes the same parameters and `format`; see "Exports".
+
+`/api/history/queries` and `/api/history/export` with `usage=true` return the archived rows behind
+a number. They need `from` and `to` and take the exact names as `usage_role`, `usage_role_group`,
+`usage_database`, `usage_resource_group` and `usage_application`. The `self` role gets HTTP 400.
+
+Scheduled reports, all for admins. Saving, deleting and sending are written to the audit log.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/usage/reports` | `available`, `message`, `channels[]` with the allowed `recipients`, and `reports[]` with `nextAt`, `runs[]` and, when a report can no longer be sent, `problem`. |
+| `POST` | `/api/usage/reports/save` | Create (no `id`) or change a report: `name`, `enabled`, `groupBy`, `sortBy`, `frequency` (`daily`, `weekly`, `monthly`), `weekday` (0 = Sunday), `monthDay` (1 to 28), `time` (`HH:MM`), `timezone`, `channel`, `recipients`, `version`. HTTP 409 when somebody else changed the report. |
+| `POST` | `/api/usage/reports/delete` | `{"id": "...", "version": 2}` |
+| `POST` | `/api/usage/reports/send` | `{"id": "..."}` sends the report now. HTTP 502 when the delivery fails. |
+| `POST` | `/api/usage/reports/preview` | Takes a report, saved or not, and returns `subject`, `html` and `fileName`. Sends nothing. |
+
 ### Exports
 
 The export endpoints take the query params of their list endpoint, ignore the page
@@ -1080,6 +1122,9 @@ Any signed-in user may export (the `self` role only its own rows), and each expo
   Numbers are never changed. `null` is an empty cell.
 
 `totalRss` is in memory pages, as archived, not in bytes.
+
+A usage export has one row per group with the period, the numbers, the share of CPU time and
+the numbers of the previous period (`previous`, `null` when the archive does not cover it).
 
 A history export has at most the newest 10000 rows. When more rows match, the response
 has the header `X-Truncated: true`, and JSON has `"truncated": true`. When an export

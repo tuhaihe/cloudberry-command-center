@@ -256,6 +256,7 @@ type Config struct {
 	HBAEditor                       HBAEditorConfig       `config:"hba_editor" yaml:"hba_editor"`
 	Workload                        WorkloadConfig        `config:"workload" yaml:"workload"`
 	Probes                          ProbesConfig          `config:"probes" yaml:"probes"`
+	UsageReports                    UsageReportsConfig    `config:"usage_reports" yaml:"usage_reports"`
 }
 
 var _ AppConfig = &Config{}

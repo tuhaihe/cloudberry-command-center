@@ -28,6 +28,8 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 )
 
+var errBadRequest = errors.New("bad request")
+
 const historyNotConfiguredMessage = "Query history is unavailable: no enabled ClickHouse archive target is configured. Add a type: clickhouse target to writers.targets and restart the coordinator."
 
 type historySearchResponse struct {
@@ -145,6 +147,29 @@ func historySearchStatus(err error) int {
 	}
 }
 
+// historySearchParams adds the limits of a link from the usage page.
+func (s *Server) historySearchParams(r *http.Request) (queryhistory.SearchParams, error) {
+	p, err := parseHistorySearchParams(r)
+	if err != nil {
+		return p, fmt.Errorf("%w: %w", errBadRequest, err)
+	}
+	p.Scope, p.ScopeArgs, err = s.usageHistoryScope(r)
+	if p.Scope != "" {
+		p.From, p.To, p.ShowSystem = time.Time{}, time.Time{}, true
+	}
+	return p, err
+}
+
+// writeHistoryParamsError tells a bad request from a failed lookup.
+func (s *Server) writeHistoryParamsError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errBadRequest) {
+		writeJSONError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), errBadRequest.Error()+": "))
+		return
+	}
+	s.logger.Errorf("UI query history search error: %v", err)
+	writeJSONError(w, http.StatusInternalServerError, requestErrorText(r, err))
+}
+
 // handleGetHistoryQueries handles GET /api/history/queries.
 func (s *Server) handleGetHistoryQueries(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -163,9 +188,9 @@ func (s *Server) handleGetHistoryQueries(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	params, err := parseHistorySearchParams(r)
+	params, err := s.historySearchParams(r)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+		s.writeHistoryParamsError(w, r, err)
 		return
 	}
 
@@ -197,6 +222,7 @@ func parseHistoryDetailParams(r *http.Request) (queryhistory.DetailParams, error
 		QueryID:  strings.TrimSpace(q.Get("query_id")),
 		PlanID:   strings.TrimSpace(q.Get("plan_id")),
 		StatKind: strings.TrimSpace(q.Get("stat_kind")),
+		AggKey:   strings.TrimSpace(q.Get("agg_key")),
 		Owner:    requestOwner(r),
 	}
 

@@ -280,6 +280,24 @@ message QueryStat {
     int64 slices                                    = 19; // the number of registered slices for a query
     Skew skew                                       = 20; // calculated query skew
     DataQuality data_quality                        = 21;
+    UsageStat usage                                 = 22;
+}
+
+// UsageStat holds the numbers of the usage report for one query, or their sums
+// for aggregated queries. A query that runs inside another reported query (for
+// example in a function) is not a statement of its own. The coordinator work of
+// such a query is left out, because the calling query already contains it.
+message UsageStat {
+    optional string application_name = 1; // not set when it is not known
+    uint64 statements                = 2;
+    double run_seconds               = 3; // from start to end, statements only
+    double queue_seconds             = 4; // as seen in pg_stat_activity, so short waits are missed
+    uint64 errors                    = 5;
+    uint64 canceled                  = 6;
+    double cpu_seconds               = 7; // user and kernel time on all hosts
+    uint64 read_bytes                = 8;
+    uint64 write_bytes               = 9;
+    uint64 spill_bytes               = 10;
 }
 
 message QueryStatWrite {
@@ -302,6 +320,10 @@ message QueryStatWrite {
     string session_state                            = 17;
     string message                                  = 18;
     int64 slices                                    = 19; // the number of registered slices for a query
+    UsageStat usage                                 = 20;
+    // Tells apart aggregated rows that differ only in resource group or
+    // application. 0 for single queries.
+    uint64 agg_key                                  = 21;
 }
 
 message SegmentMetrics {

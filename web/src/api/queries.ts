@@ -18,6 +18,7 @@
 
 import { encodePathSegment, get, type RequestOptions } from "./http";
 import type { ExportFormat } from "./exports";
+import { writeUsageLink, type UsageFilter } from "./usage";
 import type {
   LocksResponse,
   PidProcInfoResponse,
@@ -185,6 +186,8 @@ export interface QueryHistoryParams {
   minDiskWriteBytes?: number;
   minPlanCost?: number;
   showSystem?: boolean;
+  /** Only the queries behind a number of the Usage page. */
+  usage?: UsageFilter;
   page?: number;
   pageSize?: number;
 }
@@ -220,6 +223,7 @@ export function historySearchParams(params: QueryHistoryParams): URLSearchParams
     if (value !== undefined) q.set(name, String(value));
   }
   if (params.showSystem) q.set("show_system", "true");
+  if (params.usage) writeUsageLink(q, params.usage);
   if (params.page) q.set("page", String(params.page));
   if (params.pageSize) q.set("page_size", String(params.pageSize));
   return q;
@@ -238,6 +242,7 @@ export interface QueryHistoryDetailParams {
   queryId: string;
   planId: string;
   statKind: string;
+  aggKey: string;
 }
 
 export function getQueryHistoryDetail(params: QueryHistoryDetailParams, options: RequestOptions = {}) {
@@ -250,5 +255,6 @@ export function getQueryHistoryDetail(params: QueryHistoryDetailParams, options:
     plan_id: params.planId,
   });
   if (params.statKind) q.set("stat_kind", params.statKind);
+  if (params.aggKey) q.set("agg_key", params.aggKey);
   return get<QueryHistoryDetailResponse>(`/api/history/query?${q.toString()}`, options);
 }

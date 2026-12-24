@@ -31,6 +31,7 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AlertsPage = lazy(() => import("./pages/AlertsPage"));
 const SqlEditorPage = lazy(() => import("./pages/SqlEditorPage"));
 const WorkloadPage = lazy(() => import("./pages/WorkloadPage"));
+const UsagePage = lazy(() => import("./pages/UsagePage"));
 const WorkloadRulesPage = lazy(() => import("./pages/WorkloadRulesPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const SessionsPage = lazy(() => import("./pages/SessionsPage"));
@@ -99,6 +100,7 @@ export default function App() {
           <Route path="/alerts" element={<AlertsPage />} />
           <Route path="/sql-editor" element={<SqlEditorPage />} />
           <Route path="/resource-groups" element={<WorkloadPage />} />
+          <Route path="/usage" element={<UsagePage />} />
           <Route path="/workload-rules" element={<WorkloadRulesPage />} />
           <Route path="/hosts" element={<HostsPage />} />
           <Route path="/procfs/pid-proc-info" element={<PidProcInfoPage />} />

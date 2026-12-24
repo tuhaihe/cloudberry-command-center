@@ -10,6 +10,7 @@
 - Provides an HTTP CSV export API mirroring the gRPC GetGPInfo service for easy scripting and spreadsheet integration.
 - Optionally archives telemetry (sessions, statements, segments) to **ClickHouse** via native batch inserts, running as a fan-out target alongside the file archive writer.
 - **Web UI** — a browser-based Command Center for monitoring sessions, queries, cluster health, and managing resources (terminate sessions/queries, move queries between resource groups).
+- **Usage reports** — CPU time, queries, queue time, spill and disk use per role, role group, database, resource group or application, also sent by e-mail on a schedule. Needs the ClickHouse archive.
 
 ## Documentation
 
@@ -626,6 +627,7 @@ alerts:
         password_env: CC_SMTP_PASSWORD
         from: "cc@example.com"
         to: ["dba@example.com"]
+        report_to: ["finance@example.com"] # optional; may only get scheduled usage reports
 ```
 
 **Secrets.** The webhook URL, the token and the SMTP credentials are read only from
@@ -1112,6 +1114,68 @@ workload:
   account of Command Center (`coordinator_connection`).
 - The extension must be created in the database of `coordinator_connection`.
 - The rules are stored only in the database, and every change is written to the audit log.
+
+### Usage reports
+
+The **Workload → Usage** page shows who used the cluster: CPU time, queries, run time,
+queue time, spill, disk read and write, failed and canceled queries for a time range,
+grouped by role, role group, database, resource group or application, with the change
+to the previous period of the same length. Every row links to its queries in Query
+History. The numbers come from the ClickHouse archive of this cluster, so the page
+needs `clickhouse.enabled`, an enabled ClickHouse writer target and schema version 7
+(run `--migrate-only` before you start a new version). Everybody but the `self` role sees it.
+
+To charge departments, create one group role per department and grant it to its
+members. The page uses the current membership, including groups in groups:
+
+```sql
+CREATE ROLE finance NOLOGIN;
+GRANT finance TO alice, bob;
+```
+
+A role in two groups counts in both.
+
+What the numbers mean:
+
+- Only finished statements count, in the period in which they ended. Statements inside
+  functions count to the statement that called the function. Long statements that ended
+  in the period count in full, also when they began earlier.
+- CPU time, spill and disk use are sums over the coordinator and all segments. Run time
+  is the sum over the statements, so parallel statements add up.
+- Queue time is read every 2 seconds. Shorter waits, and the application of sessions
+  shorter than that, are often not recorded.
+- Short statements reach the archive in batches. The page says until when a period is complete.
+- Not captured: utility statements, statements that fail while they are planned, and
+  statements that ran while Command Center was down. Rows written before schema version 7
+  have no application and queue time; the page says how many there are.
+
+**Scheduled reports.** On the **Scheduled reports** tab admins define daily, weekly or
+monthly reports. Command Center sends each one as an e-mail with a summary and a CSV
+file, without SQL text. This needs a state file and an e-mail channel:
+
+```yaml
+usage_reports:
+  state_file: /var/lib/cloudberry-command-center/usage_reports.json
+alerts:
+  enabled: true
+  notifications:
+    channels:
+      - name: reports
+        type: email
+        smtp_addr: "smtp.example.com:587"
+        username_env: CC_SMTP_USER
+        password_env: CC_SMTP_PASSWORD
+        from: "cc@example.com"
+        report_to: ["finance@example.com", "head-of-it@example.com"]
+```
+
+- An admin can only choose addresses from `to` and `report_to` of the channel. A channel
+  with only `report_to` gets no alerts.
+- Reports that were due while Command Center was down are sent once after the start, but
+  not those older than 7 days, except the latest one. A temporary failure is tried again. When the
+  connection breaks before the mail server confirms the mail, the result is "Unknown" and
+  the mail is not sent again, because it may have arrived.
+- A standby coordinator has its own state file. Copy the file after a failover to keep the reports.
 
 ### ClickHouse archiving
 

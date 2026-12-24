@@ -124,7 +124,7 @@ An enabled `clickhouse` target requires a non-empty `addrs`; the password is rea
 #### Schema versions
 
 The embedded migrations carry a schema version. It is stored in `cloudberry_command_center._schema_meta`
-and checked by `--verify-schema`. The current expected version is **6**. A number that is not in
+and checked by `--verify-schema`. The current expected version is **7**. A number that is not in
 the table is not used.
 
 | Version | Migration | Change |
@@ -134,6 +134,20 @@ the table is not used.
 | 3 | `0003_metrics` | Metric history: `host_metrics_part`, `cluster_metrics_part`, `host_filesystem_part`, `resgroup_metrics_part` (plus the `Distributed` wrappers in the replicated variant). |
 | 6 | `0006_probes` | Results of the probe queries: `probe_results_part` (plus the `Distributed` wrapper in the replicated variant). |
 | 4 | `0004_table_sizes` | `table_sizes_part` with the table sizes of each maintenance scan (plus the `Distributed` wrapper in the replicated variant), and the `analyze_text` column in `statements_part`. |
+| 7 | `0007_usage_reports` | `agg_key`, `application_name` and the `usage_*` columns in `statements_part`; `agg_key` is added to the sorting key. |
+
+Schema v7 has the numbers of the Usage page. The older `total_*` columns cannot be added up:
+they count CPU time inside functions twice, and aggregated rows hold several statements.
+
+- `usage_statements` - statements that clients sent; 0 for a statement inside a function.
+- `usage_run_seconds`, `usage_queue_seconds`, `usage_errors`, `usage_canceled` - sums over those statements.
+- `usage_cpu_seconds`, `usage_read_bytes`, `usage_write_bytes`, `usage_spill_bytes` - sums over the
+  coordinator and all segments, without the part that the calling statement reports already.
+- `application_name` - `NULL` when the session ended before it was read.
+- `agg_key` - tells aggregated rows apart that differ only in resource group or application.
+
+The `usage_*` columns are `NULL` in rows written before the upgrade. Read the table with `FINAL`:
+a batch that was written twice has double rows until ClickHouse merges the parts.
 
 Schema v2 adds `plan_json` and `analyze_json` (`Nullable(String) CODEC(ZSTD(3))`) right
 after `plan_text`. They carry the `EXPLAIN (FORMAT JSON)` and `EXPLAIN (ANALYZE, FORMAT JSON)`

@@ -414,3 +414,23 @@ func TestRenderEmbeddedProbesMigration(t *testing.T) {
 		t.Errorf("replicated 0006 up has no distributed table:\n%s", replicated)
 	}
 }
+
+func TestRenderEmbeddedUsageReportsMigration(t *testing.T) {
+	// The column can only join the sorting key in the statement that adds it.
+	const newKey = "ADD COLUMN IF NOT EXISTS `agg_key` UInt64,\n    MODIFY ORDER BY"
+	up := renderMigration(t, 7, "up", false)
+	if !strings.Contains(up, newKey) || strings.Contains(up, "ON CLUSTER") {
+		t.Errorf("unexpected standalone 0007 up:\n%s", up)
+	}
+	replicated := renderMigration(t, 7, "up", true)
+	for _, want := range []string{newKey, "ALTER TABLE cloudberry_command_center.statements ON CLUSTER '{cluster}'"} {
+		if !strings.Contains(replicated, want) {
+			t.Errorf("replicated 0007 up missing %q", want)
+		}
+	}
+	for _, name := range StatementsMapping().ColumnNames() {
+		if strings.HasPrefix(name, "usage_") && strings.Count(replicated, "`"+name+"`") != 2 {
+			t.Errorf("0007 does not add %s to both tables", name)
+		}
+	}
+}

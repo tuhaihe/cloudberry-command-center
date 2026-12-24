@@ -38,7 +38,7 @@ var migrationsFS embed.FS
 
 // ExpectedSchemaVersion is the schema version this binary expects after all
 // embedded migrations have been applied. Bump when adding a new migration.
-const ExpectedSchemaVersion = 6
+const ExpectedSchemaVersion = 7
 
 // Migration is one parsed up/down pair from the embedded migrations FS.
 type Migration struct {

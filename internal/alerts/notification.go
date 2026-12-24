@@ -102,6 +102,9 @@ type DeliveryError struct {
 	// Delivered means that the message went out, but not to every recipient.
 	// It is not sent again.
 	Delivered bool
+	// Uncertain means that the whole message was sent, but the answer of the
+	// server is missing. Sending again can give the recipients a second copy.
+	Uncertain bool
 }
 
 func (e *DeliveryError) Error() string { return e.text }

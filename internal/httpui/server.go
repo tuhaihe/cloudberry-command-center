@@ -43,6 +43,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
+	"github.com/apache/cloudberry-command-center/internal/usage"
 	"github.com/apache/cloudberry-command-center/internal/workload"
 	"go.uber.org/zap"
 )
@@ -61,6 +62,9 @@ type Server struct {
 	probes                *probes.Service
 	probeHistory          probeHistory
 	tableHistory          tableHistory
+	usage                 usageSource
+	usageScheduler        *usage.Scheduler
+	usageSchedulerMessage string
 	recommendationService *recommendations.Service
 	authConfig            config.AuthConfig
 	authManager           *authn.Manager
@@ -171,6 +175,10 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/history/queries", s.handleGetHistoryQueries)
 	handle("/api/history/query", s.handleGetHistoryQuery)
 	handle("/api/query/", s.handleGetQuery)
+	handle("/api/usage", s.handleGetUsage)
+	handle("/api/usage/export", s.handleExportUsage)
+	handle("/api/usage/reports", s.handleGetUsageReports)
+	handle("/api/usage/reports/preview", s.handlePreviewUsageReport)
 	handle("/api/stats/sessions", s.handleGetTotalSessionsStat)
 	handle("/api/extensions", s.handleGetExtensions)
 	handle("/api/extensions/consistency-check", s.handleGetExtensionConsistency)
@@ -236,6 +244,9 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	action("/api/recommendations/limits", "set-recommendation-limits", s.handleSetRecommendationLimits)
 	action("/api/configuration/hba/save", "save-pg-hba", s.handleSaveHBA)
 	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
+	action("/api/usage/reports/save", "save-usage-report", s.handleSaveUsageReport)
+	action("/api/usage/reports/delete", "delete-usage-report", s.handleDeleteUsageReport)
+	action("/api/usage/reports/send", "send-usage-report", s.handleSendUsageReport)
 	handle("/api/sql/meta", s.handleGetSQLMeta)
 	handle("/api/sql/history", s.handleGetSQLHistory)
 	handle("/api/sql/execute", s.handleSQLExecute)

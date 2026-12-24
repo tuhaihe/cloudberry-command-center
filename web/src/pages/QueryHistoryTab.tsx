@@ -59,6 +59,8 @@ import { useTimeRange } from "../contexts/TimeRangeContext";
 import { getCodeBlockStyle } from "../theme";
 import { parseHistoryFilters, withHistoryFilters, type HistoryFilters } from "../historyFilters";
 import { formatBytes, formatDurationNs, megabytesToBytes } from "../format";
+import { readUsageFilter, writeUsageFilter, USAGE_FILTERS, type UsageFilter } from "../api/usage";
+import { groupLabels, usageName } from "../usage";
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -199,6 +201,7 @@ function QueryHistoryDetailDrawer({
         queryId: query.queryId,
         planId: query.planId,
         statKind: query.statKind,
+        aggKey: query.aggKey,
       }),
     [query],
   );
@@ -341,6 +344,10 @@ export default function QueryHistoryTab() {
   const [draft, setDraft] = useState(() => draftFromFilters(filters));
   const [moreOpen, setMoreOpen] = useState(() => moreFilterCount(filters) > 0);
   const update = (change: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...change }));
+  const usageKey = canViewAll && searchParams.get("usage") === "true"
+    ? JSON.stringify(readUsageFilter(searchParams, "usage_"))
+    : "";
+  const usage = useMemo(() => (usageKey ? (JSON.parse(usageKey) as UsageFilter) : undefined), [usageKey]);
   const [selectedQuery, setSelectedQuery] = useState<HistoryQuery | null>(null);
   const [view, setView] = useState(() => ({
     from: globalRange.from,
@@ -348,7 +355,7 @@ export default function QueryHistoryTab() {
     page: 1,
     pageSize: 20,
   }));
-  const queryParams = useMemo(() => ({ ...filters, ...view }), [filters, view]);
+  const queryParams = useMemo(() => ({ ...filters, ...view, usage }), [filters, view, usage]);
 
   // The URL can also change without the Search button, for example by a link.
   useEffect(() => {
@@ -372,6 +379,21 @@ export default function QueryHistoryTab() {
     const { from, to } = latestRange.current;
     setView((previous) => ({ ...previous, from, to, page: 1 }));
   }, [selectionKey]);
+
+  // A link from the Usage page can also arrive while this tab is open.
+  const appliedUsageKey = useRef(usageKey);
+  useEffect(() => {
+    if (appliedUsageKey.current === usageKey) return;
+    appliedUsageKey.current = usageKey;
+    setView((previous) => ({ ...previous, page: 1 }));
+  }, [usageKey]);
+
+  const leaveUsage = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("usage");
+    writeUsageFilter(next, {}, "usage_");
+    setSearchParams(next, { replace: true });
+  };
 
   const { data, loading, refreshing, error, refresh } = useApi(
     (signal) => getQueryHistory(queryParams, { signal }),
@@ -458,6 +480,18 @@ export default function QueryHistoryTab() {
         />
       ) : (
         <>
+          {usage && (
+            <Alert
+              type="info"
+              showIcon
+              closable
+              onClose={leaveUsage}
+              style={{ marginBottom: 16 }}
+              message={`Queries from the Usage page${USAGE_FILTERS.filter((name) => usage[name] !== undefined)
+                .map((name) => `, ${groupLabels[name].toLowerCase()}: ${usageName(name, usage[name] ?? "")}`).join("")}`}
+              description="Shows the queries that finished in the time range, also those of system users and those that queries ran inside functions. Short queries are combined: one row can stand for many calls. Close this box for a normal search."
+            />
+          )}
           <Card style={{ marginBottom: 16 }}>
             <Space wrap align="center">
               <RangePicker
@@ -623,7 +657,7 @@ export default function QueryHistoryTab() {
               columns={columns}
               size="small"
               rowKey={(row) =>
-                `${row.ssid}-${row.tmId}-${row.ccnt}-${row.collectTime}-${row.statKind}-${row.queryId}-${row.planId}`
+                `${row.ssid}-${row.tmId}-${row.ccnt}-${row.collectTime}-${row.statKind}-${row.queryId}-${row.planId}-${row.aggKey}`
               }
               scroll={{ x: 1400 }}
               locale={{ emptyText: <Empty description={error ? "The search failed" : "No archived queries match these filters"} /> }}
