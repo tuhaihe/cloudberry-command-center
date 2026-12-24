@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/apache/cloudberry-command-center/internal/storage"
 )
@@ -59,9 +60,37 @@ type resourceGroupStatusRow struct {
 	MemoryUsage string `db:"memory_usage"`
 }
 
-// GetResourceGroupSamples reads the current usage of all resource groups. Call
-// it only when resource groups are active.
-func GetResourceGroupSamples(ctx context.Context) ([]ResourceGroupSample, error) {
+// The query makes every segment measure for about 0.3 seconds, so all pages and
+// the archive share one result, and two measurements never run at once.
+var resourceGroupUsage = NewSnapshotCache(resourceGroupUsageTTL, 15*time.Second, getResourceGroupSamples)
+
+const resourceGroupUsageTTL = 30 * time.Second
+
+// MeasureResourceGroups reads the current usage of all resource groups. Call
+// it only when the cluster uses resource groups.
+func MeasureResourceGroups(ctx context.Context) ([]ResourceGroupSample, error) {
+	result, err := resourceGroupUsage.Get(ctx, true)
+	return result.Value, err
+}
+
+// RecentResourceGroupUsage returns usage that was measured at most a minute
+// ago, and the time of the measurement.
+func RecentResourceGroupUsage(ctx context.Context) ([]ResourceGroupSample, time.Time, error) {
+	result, ok := resourceGroupUsage.Peek()
+	if ok && time.Since(result.LoadedAt) < 2*resourceGroupUsageTTL {
+		return result.Value, result.LoadedAt, nil
+	}
+	result, err := resourceGroupUsage.Get(ctx, true)
+	return result.Value, result.LoadedAt, err
+}
+
+// ForgetResourceGroupUsage makes the next reader measure again, because a group
+// that was dropped and created again has the same name.
+func ForgetResourceGroupUsage() {
+	resourceGroupUsage.Invalidate()
+}
+
+func getResourceGroupSamples(ctx context.Context) ([]ResourceGroupSample, error) {
 	if db == nil {
 		return nil, fmt.Errorf("internal - DB not initialized")
 	}
