@@ -84,6 +84,9 @@ var policies = map[string]Policy{
 	"/api/auth/logout": public(http.MethodPost),
 	"/api/auth/me":     public(http.MethodGet),
 
+	"/api/auth/oidc/login":     public(http.MethodGet),
+	"/api/auth/oidc/callback/": public(http.MethodGet),
+
 	// The stream has only the time of each snapshot.
 	"/api/events": everyRole,
 

@@ -17,17 +17,20 @@
  */
 
 import { useState, type FormEvent } from "react";
-import { Alert, Button, Card, Input, Space, Typography } from "antd";
-import { LockOutlined, UserOutlined } from "@ant-design/icons";
+import { useLocation } from "react-router-dom";
+import { Alert, Button, Card, Divider, Input, Space, Typography } from "antd";
+import { LockOutlined, LoginOutlined, UserOutlined } from "@ant-design/icons";
 import { ApiError } from "../api/client";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { getColors, FONT_UI } from "../theme";
+import { ssoErrorText, ssoLoginUrl } from "../sso";
 
 const { Title, Text } = Typography;
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, databaseLogin, providers, notice, ssoError } = useAuth();
+  const { pathname, search } = useLocation();
   const { mode } = useTheme();
   const colors = getColors(mode);
   const [username, setUsername] = useState("");
@@ -74,8 +77,43 @@ export default function LoginPage() {
           <Text type="secondary">Command Center</Text>
         </Space>
 
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          {notice === "ended" && (
+            <Alert type="info" showIcon message="Your session has ended. Sign in again to return to this page." />
+          )}
+          {notice === "signed-out" && providers.length > 0 && (
+            <Alert
+              type="info"
+              showIcon
+              message="You are signed out of Command Center. You may still be signed in at your identity provider."
+            />
+          )}
+          {ssoError !== null && <Alert type="error" showIcon message={ssoErrorText(ssoError)} />}
+          {!databaseLogin && providers.length === 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              message="No sign-in method is configured. Ask an administrator to check the auth settings."
+            />
+          )}
+          {providers.map((provider) => (
+            <Button
+              key={provider.name}
+              type={databaseLogin ? "default" : "primary"}
+              size="large"
+              icon={<LoginOutlined />}
+              href={ssoLoginUrl(provider.name, pathname + search)}
+              block
+            >
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>Sign in with {provider.displayName}</span>
+            </Button>
+          ))}
+        </Space>
+
+        {databaseLogin && (
         <form onSubmit={submit}>
-          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          {providers.length > 0 && <Divider plain>or use a database password</Divider>}
+          <Space direction="vertical" size={12} style={{ width: "100%", marginTop: providers.length > 0 ? 0 : 12 }}>
             {error && <Alert type="error" showIcon message={error} />}
             <Input
               size="large"
@@ -99,9 +137,10 @@ export default function LoginPage() {
             </Button>
           </Space>
         </form>
+        )}
 
         <Text type="secondary" style={{ display: "block", marginTop: 20, fontSize: 12 }}>
-          Authenticates with the Cloudberry coordinator using your database role. Role membership maps to
+          You sign in as a Cloudberry database role. Role membership maps to
           Basic (read-only), Operator (management actions), or Admin permissions.
         </Text>
       </Card>

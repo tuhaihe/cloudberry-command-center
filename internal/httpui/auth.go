@@ -47,6 +47,30 @@ type authStatusResponse struct {
 	Enabled       bool              `json:"enabled"`
 	Authenticated bool              `json:"authenticated"`
 	User          *authUserResponse `json:"user,omitempty"`
+	// The ways to sign in, for the login page.
+	DatabaseLogin bool                   `json:"databaseLogin"`
+	Providers     []authProviderResponse `json:"providers"`
+}
+
+type authProviderResponse struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+}
+
+// authStatus is the state of authentication for a client that is signed in as
+// user, or not signed in when user is nil.
+func (s *Server) authStatus(user *authUserResponse) authStatusResponse {
+	status := authStatusResponse{
+		Enabled:       s.authEnabled(),
+		Authenticated: user != nil,
+		User:          user,
+		DatabaseLogin: s.authEnabled() && !s.authConfig.DisableDatabaseLogin,
+		Providers:     []authProviderResponse{},
+	}
+	for _, provider := range s.oidcProviders {
+		status.Providers = append(status.Providers, authProviderResponse{Name: provider.Config().Name, DisplayName: provider.Config().DisplayName})
+	}
+	return status
 }
 
 func (s *Server) authEnabled() bool {
@@ -178,6 +202,9 @@ func isMutatingMethod(method string) bool {
 }
 
 func isAuthPublicPath(path string) bool {
+	if strings.HasPrefix(path, oidcCallbackPath) {
+		path = oidcCallbackPath
+	}
 	policy, ok := authn.LookupPolicy(path)
 	return ok && policy.Public
 }
@@ -217,19 +244,15 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.authEnabled() {
-		writeJSON(w, http.StatusOK, authStatusResponse{
-			Enabled:       false,
-			Authenticated: true,
-			User:          &authUserResponse{Username: "local", Role: authn.RoleAdmin},
-		})
+		writeJSON(w, http.StatusOK, s.authStatus(&authUserResponse{Username: "local", Role: authn.RoleAdmin}))
 		return
 	}
 	identity, err := s.identityFromRequest(r, false)
 	if err != nil {
-		writeJSON(w, http.StatusOK, authStatusResponse{Enabled: true, Authenticated: false})
+		writeJSON(w, http.StatusOK, s.authStatus(nil))
 		return
 	}
-	writeJSON(w, http.StatusOK, authStatusResponse{Enabled: true, Authenticated: true, User: s.authUser(identity)})
+	writeJSON(w, http.StatusOK, s.authStatus(s.authUser(identity)))
 }
 
 type authLoginRequest struct {
@@ -244,6 +267,10 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.authEnabled() {
 		writeJSONError(w, http.StatusBadRequest, "authentication is disabled")
+		return
+	}
+	if s.authConfig.DisableDatabaseLogin {
+		writeJSONError(w, http.StatusForbidden, "sign-in with a database password is turned off")
 		return
 	}
 	if !validateActionRequest(w, r) {
@@ -324,7 +351,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	s.loginLimiter.RecordSuccess(username)
 	s.setSessionCookie(w, r, token, s.authConfig.SessionTTL)
 	s.recordAudit(audit.Entry{User: identity.Username, Role: string(identity.Role), Action: "auth.login", Target: "user=" + identity.Username, Outcome: "success", Status: http.StatusOK, ClientIP: clientIP(r)})
-	writeJSON(w, http.StatusOK, authStatusResponse{Enabled: true, Authenticated: true, User: s.authUser(verified)})
+	writeJSON(w, http.StatusOK, s.authStatus(s.authUser(verified)))
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
@@ -357,12 +384,16 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, ttl time.Duration) {
+	s.writeSessionCookie(w, token, ttl, s.cookieSecure(r))
+}
+
+func (s *Server) writeSessionCookie(w http.ResponseWriter, token string, ttl time.Duration, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     s.authConfig.CookieName,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.cookieSecure(r),
+		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int(ttl.Seconds()),
 		Expires:  time.Now().Add(ttl),

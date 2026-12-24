@@ -58,6 +58,34 @@ users. Set `auth.default_role: self` where users should not see each other's SQL
 [Web UI authentication](README.md#web-ui-authentication), also for the interfaces that
 this setting does not cover, such as gRPC.
 
+## Single Sign-On
+
+Whoever controls the identity provider can sign in to Command Center as any database role
+that the settings allow. See [the setup](README.md#single-sign-on-openid-connect).
+
+What Command Center does:
+
+- Authorization code flow with PKCE. State, nonce and verifier are new for each login and
+  kept in an `HttpOnly` cookie, so an answer is accepted only in the browser that asked.
+- It checks signature, issuer, audience, expiry and nonce of the ID token, with the keys
+  that the provider publishes over TLS.
+- Each provider has its own redirect URL, so one provider cannot use a code of another.
+- After login it goes only to a page of Command Center itself.
+- Superusers and the service account are refused unless `allow_superusers` is set.
+- Users see a short text. The reason is in the server log and the audit log, without the
+  client secret, codes or tokens.
+
+What you have to do:
+
+- Choose a `username_claim` that users cannot change themselves. If users can edit it, they
+  can become another role. With several providers, each of them can name every role.
+- Limit who may sign in, with `allowed_groups` or at the provider.
+- Keep the client secret in an environment variable, or make the config file readable for
+  the service user only.
+- Register the exact redirect URL at the provider, without wildcards.
+- `pg_hba.conf` does not apply to these logins, and a user who was disabled at the provider
+  keeps an open session until `session_ttl` ends.
+
 ## Public Discussion
 
 For general security questions or discussions, please use the development

@@ -95,7 +95,8 @@ var ErrRoleRevoked = errors.New("database role can no longer log in")
 
 // RoleState is the current database view of a signed-in user.
 type RoleState struct {
-	Role Role
+	Role      Role
+	Superuser bool
 	// CredentialFingerprint changes when the role's password changes. It is
 	// empty when the service account cannot read pg_authid (not a superuser);
 	// password changes are then not detected until the session expires.
@@ -145,7 +146,7 @@ WHERE r.rolname = $1`, username, authConfig.AdminRoles, authConfig.OperatorRoles
 	if !canLogin || expired {
 		return RoleState{}, ErrRoleRevoked
 	}
-	state := RoleState{}
+	state := RoleState{Superuser: member.superuser}
 	state.Role, _ = effectiveRole(member, authConfig.DefaultRole)
 
 	// pg_authid is readable only by superusers. A permission error here is

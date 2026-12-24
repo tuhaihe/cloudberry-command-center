@@ -476,6 +476,10 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer.ConfigureAuth(app.Config.Auth, app.Config.CoordinatorConnection)
 	uiServer.SetAuditLogger(app.auditLog())
 	uiServer.SetAuthManager(app.authManager)
+	if err := uiServer.ConfigureOIDC(os.LookupEnv); err != nil {
+		app.L().Errorf("failed to configure single sign-on: %v", err)
+		return err
+	}
 	uiServer.SetAlertsService(app.alertService)
 	uiServer.SetSQLEditorService(app.sqlEditorService)
 	uiServer.SetWorkloadRuleService(app.workloadRuleService)

@@ -21,8 +21,13 @@ import {
   getAuthMe,
   loginUser,
   logoutUser,
+  type AuthProviderInfo,
+  type AuthStatusResponse,
   type AuthUser,
 } from "../api/client";
+
+/** Why the login page is shown, when it is not the first visit. */
+export type LoginNotice = "ended" | "signed-out" | null;
 
 interface AuthContextValue {
   loading: boolean;
@@ -30,6 +35,11 @@ interface AuthContextValue {
   user: AuthUser | null;
   /** Set when the auth state could not be read (for example, the server is down). */
   error: Error | null;
+  databaseLogin: boolean;
+  providers: AuthProviderInfo[];
+  notice: LoginNotice;
+  /** Error code of a single sign-on that failed. */
+  ssoError: string | null;
   retry: () => void;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -37,12 +47,33 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+interface AuthProviderProps {
+  children: ReactNode;
+  /** Error code that the server added to the address after a failed single sign-on. */
+  initialSsoError?: string | null;
+}
+
+export function AuthProvider({ children, initialSsoError = null }: AuthProviderProps) {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [databaseLogin, setDatabaseLogin] = useState(true);
+  const [providers, setProviders] = useState<AuthProviderInfo[]>([]);
+  const [notice, setNotice] = useState<LoginNotice>(null);
+  const [ssoError, setSsoError] = useState(initialSsoError);
+
+  const applyStatus = useCallback((status: AuthStatusResponse) => {
+    setEnabled(status.enabled);
+    setUser(status.authenticated ? (status.user ?? null) : null);
+    setDatabaseLogin(status.databaseLogin);
+    setProviders(status.providers);
+    if (status.authenticated) {
+      setNotice(null);
+      setSsoError(null);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -51,8 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((response) => {
         if (!active) return;
         setError(null);
-        setEnabled(response.enabled);
-        setUser(response.authenticated ? (response.user ?? null) : null);
+        applyStatus(response);
       })
       .catch((err: unknown) => {
         if (!active) return;
@@ -67,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [applyStatus, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -75,25 +105,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onUnauthorized = () => {
       setEnabled(true);
       setUser(null);
+      // A request that was still running at sign-out must not change the text.
+      setNotice((current) => current ?? "ended");
     };
     window.addEventListener("cc:unauthorized", onUnauthorized);
     return () => window.removeEventListener("cc:unauthorized", onUnauthorized);
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    const response = await loginUser(username, password);
-    setEnabled(response.enabled);
-    setUser(response.user ?? null);
-  }, []);
+    applyStatus(await loginUser(username, password));
+  }, [applyStatus]);
 
   const logout = useCallback(async () => {
     await logoutUser();
+    setNotice("signed-out");
     setUser(null);
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ loading, enabled, user, error, retry, login, logout }),
-    [enabled, error, loading, login, logout, retry, user],
+    () => ({ loading, enabled, user, error, databaseLogin, providers, notice, ssoError, retry, login, logout }),
+    [databaseLogin, enabled, error, loading, login, logout, notice, providers, retry, ssoError, user],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

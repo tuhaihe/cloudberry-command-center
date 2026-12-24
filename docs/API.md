@@ -842,6 +842,9 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/extensions` | List installed extensions (optional `database_name` param) plus the `available[]` installable extension catalog. Each `databases[]` entry may include `error`; if the available catalog fails the response still returns installed data with top-level `availableError`. |
 | `GET` | `/api/extensions/consistency-check` | Coordinator-only extension inventory. `checked` is false and every result has `checkStatus: "not_checked"` until cross-host comparison is implemented; `isConsistent` is not a positive result. |
 | `GET` | `/api/databases` | List available databases |
+| `GET` | `/api/auth/me` | State of the login: `enabled`, `authenticated`, `user`, and the ways to sign in: `databaseLogin` and `providers[]` (`name`, `displayName`). |
+| `GET` | `/api/auth/oidc/login` | Start a single sign-on in the browser. Query params: `provider`, `return` (page of the UI to open afterwards; anything else becomes `/`). Redirects to the provider. |
+| `GET` | `/api/auth/oidc/callback/{provider}` | Redirect URL for the provider. Sets the session cookie and redirects to the `return` page, on failure with `sso_error` = `cancelled`, `expired`, `denied`, `unavailable` or `failed`. |
 | `GET` | `/api/settings` | Read-only effective Command Center configuration snapshot. Requires the admin role when authentication is enabled. |
 | `GET` | `/api/metrics/trends` | Host and cluster trends, see [Metric trends](#metric-trends). |
 | `GET` | `/api/cluster/info` | Database identity parsed from the coordinator `SELECT version()` string: `system`, `version`, `postgresVersion`, `build`, `platform`, and the raw `raw` value. |
@@ -900,6 +903,7 @@ key file paths.
   },
   "security": {
     "authEnabled": true,
+    "signInMethods": ["Database role", "Example SSO"],
     "sessionTtlSeconds": 43200,
     "adminRoles": ["gpadmin"],
     "operatorRoles": ["cc_operator"],

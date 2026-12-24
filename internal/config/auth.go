@@ -63,6 +63,13 @@ type AuthConfig struct {
 	BasicRoles    []string `config:"basic_roles" yaml:"basic_roles" json:"basicRoles"`
 	AuditLogFile  string   `config:"audit_log_file" yaml:"audit_log_file" json:"-"`
 	AuditLogLimit int      `config:"audit_log_limit" yaml:"audit_log_limit" json:"auditLogLimit"`
+	// DisableDatabaseLogin turns off the login with a database password, so that
+	// only the OIDC providers are left.
+	DisableDatabaseLogin bool `config:"disable_database_login" yaml:"disable_database_login" json:"disableDatabaseLogin"`
+	// ExternalURL is the address users open in the browser. The OIDC redirect
+	// URL is built from it and never from request headers.
+	ExternalURL string       `config:"external_url" yaml:"external_url" json:"externalUrl"`
+	OIDC        []OIDCConfig `config:"oidc" yaml:"oidc" json:"oidc"`
 }
 
 func DefaultAuthConfig() AuthConfig {

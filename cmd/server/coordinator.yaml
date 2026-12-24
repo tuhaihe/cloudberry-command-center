@@ -48,6 +48,18 @@ app:
 #   default_role: self          # only the user's own queries and sessions
 #   basic_roles: [cc_viewers]   # members still see everything
 
+# Single sign-on (see "Single sign-on" in README.md).
+# auth:
+#   external_url: https://cc.example.com
+#   oidc:
+#     - name: corp
+#       display_name: Example SSO
+#       issuer_url: https://sso.example.com/realms/main
+#       client_id: command-center
+#       client_secret_env: CC_OIDC_CLIENT_SECRET
+#       username_claim: preferred_username   # must not be editable by users
+#       allowed_groups: [cc-users]
+
 # Alert notifications (see "Alert notifications" in README.md). The *_env
 # settings name environment variables; never put the secrets in this file.
 # alerts:

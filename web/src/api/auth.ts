@@ -30,6 +30,14 @@ export interface AuthStatusResponse {
   enabled: boolean;
   authenticated: boolean;
   user?: AuthUser;
+  /** False when only single sign-on is left. */
+  databaseLogin: boolean;
+  providers: AuthProviderInfo[];
+}
+
+export interface AuthProviderInfo {
+  name: string;
+  displayName: string;
 }
 
 export function getAuthMe(options: RequestOptions = {}) {
