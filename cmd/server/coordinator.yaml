@@ -48,6 +48,12 @@ app:
 #   default_role: self          # only the user's own queries and sessions
 #   basic_roles: [cc_viewers]   # members still see everything
 
+# Edit pg_hba.conf of the coordinator in the Web UI (see "Client access" in
+# README.md). Off by default; needs auth.enabled.
+# hba_editor:
+#   enabled: true
+#   history_dir: /var/lib/cloudberry-command-center/hba
+
 # Alert notifications (see "Alert notifications" in README.md). The *_env
 # settings name environment variables; never put the secrets in this file.
 # alerts:

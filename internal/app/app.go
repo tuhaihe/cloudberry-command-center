@@ -46,6 +46,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/gp/stat_activity"
 	"github.com/apache/cloudberry-command-center/internal/gp/workfile_usage"
 	"github.com/apache/cloudberry-command-center/internal/grpc"
+	"github.com/apache/cloudberry-command-center/internal/hba"
 	"github.com/apache/cloudberry-command-center/internal/httpcsv"
 	"github.com/apache/cloudberry-command-center/internal/httpui"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
@@ -480,6 +481,9 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer.SetSQLEditorService(app.sqlEditorService)
 	uiServer.SetWorkloadRuleService(app.workloadRuleService)
 	uiServer.SetSettingsConfig(app.Config)
+	hbaService := hba.NewService(app.Config.HBAEditor, app.Config.CoordinatorConnection, app.L())
+	uiServer.SetHBAService(hbaService)
+	go app.recoverHBA(hbaService)
 	uiAddr := fmt.Sprintf("[::1]:%d", app.Config.UIPort)
 	app.uiHttp = httpui.NewHTTPServer(uiAddr, uiServer)
 	if app.Config.UITLS.Enabled {
