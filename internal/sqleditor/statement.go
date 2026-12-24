@@ -172,6 +172,17 @@ func stripLeadingComments(sql string) string {
 	}
 }
 
+// FirstKeyword returns the first word of a statement in upper case, or "" when
+// it does not start with one.
+func FirstKeyword(sql string) string {
+	sql = stripLeadingComments(sql)
+	end := 0
+	for end < len(sql) && isIdentChar(sql[end]) {
+		end++
+	}
+	return strings.ToUpper(sql[:end])
+}
+
 // AuditSummary describes a statement for the audit log: a SHA-256 of the
 // full text, its length in bytes and a short preview that starts at the
 // first real token and never splits a character.
