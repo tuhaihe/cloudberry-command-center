@@ -26,6 +26,7 @@ import { TimeRangeProvider } from "./contexts/TimeRangeContext";
 import { AuthProvider } from "./contexts/AuthContext";
 import { getColors, FONT_UI } from "./theme";
 import "./index.css";
+import { splitSsoError } from "./sso";
 
 function ThemedApp() {
   const { mode } = useTheme();
@@ -178,13 +179,19 @@ function ThemedApp() {
     >
       <BrowserRouter>
         <TimeRangeProvider>
-          <AuthProvider>
+          <AuthProvider initialSsoError={ssoError}>
             <App />
           </AuthProvider>
         </TimeRangeProvider>
       </BrowserRouter>
     </ConfigProvider>
   );
+}
+
+// Before the router reads the address, so that a reload does not show it again.
+const { code: ssoError, search } = splitSsoError(window.location.search);
+if (ssoError !== null) {
+  window.history.replaceState(null, "", window.location.pathname + search);
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

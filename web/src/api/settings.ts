@@ -44,6 +44,7 @@ export interface SettingsInstanceInfo {
 
 export interface SettingsSecurityInfo {
   authEnabled: boolean;
+  signInMethods: string[];
   sessionTtlSeconds: number;
   adminRoles: string[];
   operatorRoles: string[];
