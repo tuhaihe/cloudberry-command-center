@@ -16,13 +16,15 @@
  * permissions and limitations under the License.
  */
 
-import { Alert, Button, Card, Progress, Space, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Progress, Space, Spin, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { getWorkloadQueues, type ResourceQueueInfo } from "../api/client";
 import { useApi } from "../hooks/useApi";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
+import { useResourceManager } from "../hooks/useResourceManager";
 import ErrorAlert from "../components/ErrorAlert";
+import ResourceGroupsPage from "./ResourceGroupsPage";
 
 const { Title, Text } = Typography;
 
@@ -44,11 +46,18 @@ function Stat({ label, value, color }: { label: string; value: number; color?: s
   );
 }
 
+/** The resource groups or the resource queues, whichever the cluster uses. */
 export default function WorkloadPage() {
+  const { data, error, loading, usesResourceGroups } = useResourceManager();
+  if (loading) return <Spin />;
+  if (!data) return <ErrorAlert error={error} />;
+  return usesResourceGroups ? <ResourceGroupsPage /> : <ResourceQueuesPage />;
+}
+
+function ResourceQueuesPage() {
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getWorkloadQueues({ signal }), []);
   useLiveRefresh(refresh);
   const queues = data?.queues ?? [];
-  const isQueue = data?.mode === "queue";
   const roles = new Set(queues.flatMap((queue) => queue.roles));
   const holders = queues.reduce((sum, queue) => sum + queue.usage.holders, 0);
   const waiters = queues.reduce((sum, queue) => sum + queue.usage.waiters, 0);
@@ -116,7 +125,7 @@ export default function WorkloadPage() {
   return (
     <div>
       <Space align="center" wrap style={{ marginBottom: 16 }}>
-        <Title level={3} style={{ margin: 0 }}>{isQueue ? "Resource Queues" : "Resource Groups"}</Title>
+        <Title level={3} style={{ margin: 0 }}>Resource Queues</Title>
         <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={refresh}>Refresh</Button>
         {data && <Tag color="blue">resource manager: {data.mode}</Tag>}
       </Space>
@@ -127,8 +136,8 @@ export default function WorkloadPage() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="Resource group view and editor are a follow-up"
-          description={data.message || "This cluster does not use resource queues; the resource group view is not implemented yet."}
+          message="No resource queues"
+          description={data.message}
         />
       )}
 
@@ -139,7 +148,7 @@ export default function WorkloadPage() {
             showIcon
             style={{ marginBottom: 16 }}
             message="Read-only resource queue view"
-            description="This cluster uses resource queues. Settings, assigned roles and live holders/waiters are shown from pg_resqueue and gp_toolkit.gp_resqueue_status. Queue editing and workload rules are follow-up work."
+            description="This cluster uses resource queues. Settings, assigned roles and live holders/waiters are shown from pg_resqueue and gp_toolkit.gp_resqueue_status. They cannot be changed here."
           />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
             <Stat label="Resource queues" value={queues.length} />

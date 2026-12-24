@@ -48,7 +48,7 @@ export function trendRequestWindow(range: { from: string; to: string }): { from:
 }
 
 /** The time axis that all charts of one response share. */
-export function trendAxis(response: TrendResponse, requested: { from: string; to: string }): TimeWindow {
+export function trendAxis(response: Pick<TrendResponse, "source">, requested: { from: string; to: string }): TimeWindow {
   const to = Date.parse(requested.to);
   const from = Date.parse(requested.from);
   // Without long-term history the answer has only the in-memory window.

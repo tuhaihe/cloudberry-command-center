@@ -95,7 +95,7 @@ function stepLabel(seconds: number): string {
   return `${seconds} s`;
 }
 
-interface ChartDefinition {
+export interface ChartDefinition {
   title: string;
   hint?: string;
   mode: ScaleMode;
@@ -346,7 +346,7 @@ export function TrendGrid({
 }
 
 /** Where the points come from, for the panel header. */
-export function trendSourceLabel(response: TrendResponse): string {
+export function trendSourceLabel(response: Pick<TrendResponse, "source" | "stepSeconds">): string {
   const step = response.stepSeconds > 0 ? `${stepLabel(response.stepSeconds)} steps` : "live samples";
   return response.source === "clickhouse"
     ? `${step} · solid: average, dashed: maximum`
