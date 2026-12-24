@@ -439,6 +439,7 @@ export default function DashboardPage() {
         segments={segments}
         frames={frames}
         sessionStats={sessionStats}
+        hiddenOwnSessions={sessionsApi.data?.hiddenOwn ?? 0}
         locks={locks}
         queueWaiters={queueWaiters}
         loading={initialLoading}

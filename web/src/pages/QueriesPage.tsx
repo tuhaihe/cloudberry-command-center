@@ -30,6 +30,7 @@ import {
   type GetQueriesParams,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
+import OwnSessionsSwitch, { useShowOwn, hiddenOwnText } from "../components/OwnSessionsSwitch";
 import QueryStatusBadge from "../components/QueryStatusBadge";
 import QueryHistoryTab from "./QueryHistoryTab";
 import { useCan } from "../hooks/useCan";
@@ -52,6 +53,7 @@ function RunningQueriesPage() {
   });
   const [filterUser, setFilterUser] = useState("");
   const [filterDatabase, setFilterDatabase] = useState("");
+  const showOwn = useShowOwn();
   const [page, setPage] = useState(1);
   const [pageTokens, setPageTokens] = useState<Record<number, string>>({ 1: "" });
 
@@ -64,13 +66,13 @@ function RunningQueriesPage() {
     const filters: Record<string, string> = {};
     if (filterUser) filters["filter_user"] = filterUser;
     if (filterDatabase) filters["filter_database"] = filterDatabase;
-    return { ...params, pageToken: pageTokens[page] ?? "", filters };
-  }, [params, filterUser, filterDatabase, page, pageTokens]);
+    return { ...params, showOwn, pageToken: pageTokens[page] ?? "", filters };
+  }, [params, showOwn, filterUser, filterDatabase, page, pageTokens]);
 
   const canOperate = useCan("operate");
   const { data, loading, error, refresh } = useApi(
     (signal) => getQueries(buildParams(), { signal }),
-    [params, filterUser, filterDatabase, page, pageTokens],
+    [params, showOwn, filterUser, filterDatabase, page, pageTokens],
   );
 
   useEffect(() => {
@@ -221,6 +223,11 @@ function RunningQueriesPage() {
             }}
             style={{ width: 180 }}
           />
+          <OwnSessionsSwitch
+            noun="query"
+            hidden={data?.hiddenOwn ?? 0}
+            onChange={resetPagination}
+          />
           <Button icon={<ReloadOutlined />} onClick={refresh}>
             Refresh
           </Button>
@@ -254,7 +261,11 @@ function RunningQueriesPage() {
             },
           }}
           scroll={{ x: 2400 }}
-          locale={{ emptyText: "No queries are currently running." }}
+          locale={{
+            emptyText: data?.hiddenOwn
+              ? `No other queries are currently running. ${hiddenOwnText(data.hiddenOwn, "query")}.`
+              : "No queries are currently running.",
+          }}
         />
       </Card>
     </div>
