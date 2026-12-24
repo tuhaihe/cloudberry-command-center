@@ -224,6 +224,62 @@ membership in the database or change the configured role lists and restart.
 Authentication applies to the Web UI, JSON API and, when `auth.enabled` is true, the
 CSV API. gRPC transport security is configured separately with TLS/mTLS described below.
 
+### Single sign-on (OpenID Connect)
+
+Users can sign in through an OpenID Connect provider such as Keycloak, Dex or a cloud
+identity service. The provider says who the user is; the database still decides what the
+user may do. Register Command Center at the provider as a confidential web client with
+the authorization code flow and this redirect URL, then restart Command Center with:
+
+`https://cc.example.com/api/auth/oidc/callback/corp`
+
+```yaml
+auth:
+  external_url: https://cc.example.com   # the address users open, without a path
+  oidc:
+    - name: corp                         # last part of the redirect URL
+      display_name: Example SSO          # text on the button
+      issuer_url: https://sso.example.com/realms/main
+      client_id: command-center
+      client_secret_env: CC_OIDC_CLIENT_SECRET   # or client_secret; empty for a public client
+      username_claim: preferred_username         # required, see "Identity"
+      # scopes: [openid, profile, email]
+      # groups_claim: groups
+      # allowed_groups: [cc-users]       # empty: no limit
+      # allow_superusers: false
+```
+
+- **Identity.** `username_claim` in the ID token must be the exact name of a database role,
+  upper and lower case included. Choose a claim that users cannot change themselves; many
+  providers let users edit `preferred_username`. The role must exist, have `LOGIN` and not be past
+  `VALID UNTIL`. It then gets `self`, `basic`, `operator` or `admin` from the same rules as
+  a database login. It needs no password, and `pg_hba.conf` is not asked.
+- **E-mail addresses.** A name with an `@` counts only when it is also the `email` claim of
+  the token and `email_verified` is `true`. A provider that does not send `email_verified`
+  cannot be used with e-mail addresses as names.
+- **Groups.** With `allowed_groups` the user needs at least one of them in `groups_claim`
+  of the ID token, written exactly as the provider sends it (Keycloak can send `/cc-users`).
+- **Superusers** and the role in `coordinator_connection.user` are refused by default, so
+  that a mistake at the provider does not give full control of the database. This covers
+  `gpadmin`. For administrators use a role that is not a superuser and is a member of
+  `admin_roles`. `allow_superusers: true` lifts the limit for one provider.
+- **Sessions** work as after a database login: the same `session_ttl`, the same re-check of
+  the role, the same cookie. Command Center does not ask the provider again before the
+  session ends. A user who is disabled at the provider keeps the session until then, so use
+  a shorter `session_ttl`, or `ALTER ROLE ... NOLOGIN`, which ends it at the next re-check.
+- **Sign-out** ends the Command Center session, not the one at the provider.
+- **Only single sign-on.** `disable_database_login: true` turns the login with a database
+  password off. Command Center logs a warning at startup when nobody, or no superuser, can
+  sign in any more. Keep the database login until a role from `admin_roles` has signed in
+  through the provider. To get back in, remove the setting and restart.
+- **Proxy.** The redirect URL and the `Secure` flag of the cookies come from `external_url`,
+  not from request headers. Plain `http://` is accepted only for localhost.
+- **Private CA.** Add the CA of the provider to the trust store of the operating system.
+- **Outage.** Command Center starts without the provider and reads its metadata at the first
+  sign-in. The database login keeps working while the provider is down.
+
+[SECURITY.md](SECURITY.md#single-sign-on) has the threat notes.
+
 ### HTTPS and gRPC TLS
 
 The Web UI serves plain HTTP by default when `ui_tls.enabled` is false. To serve
@@ -275,6 +331,8 @@ UI. Log in through `POST /api/auth/login` with a database role and reuse the
 `cc_session` cookie, or send the token as `Authorization: Bearer <token>`. A
 `basic` (read-only) role is enough because every CSV endpoint is a read-only GET.
 The `self` role gets HTTP 403: CSV endpoints return data of all users.
+A session from single sign-on works too, but only a browser can start one: scripts need
+the database login, so they cannot get a new token with `disable_database_login: true`.
 
 ```yaml
 csv_listen_address: 0.0.0.0   # default "::1"; expose only when needed
