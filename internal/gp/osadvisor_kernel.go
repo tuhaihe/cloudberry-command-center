@@ -36,15 +36,15 @@ func osSharedMemoryCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 		shmall, okSmall := osUint(host, "kernel.shmall")
 		shmmax, okMax := osUint(host, "kernel.shmmax")
 		shmmni, okMni := osInt(host, "kernel.shmmni")
-		if host.MemoryTotalBytes == 0 || !okPage || pageSize == 0 {
+		if host.MemoryTotalBytes == 0 || !okPage || pageSize == 0 || !okSmall || !okMax || !okMni {
 			unknown++
-			details = append(details, ConfigAdvisorDetail{Label: host.Hostname, Value: "RAM/page size unavailable"})
+			details = append(details, ConfigAdvisorDetail{Label: host.Hostname, Value: "RAM, page size or shared memory limits unavailable"})
 			continue
 		}
 		physPages := host.MemoryTotalBytes / pageSize
 		targetShmall := physPages / 2
 		targetShmmax := targetShmall * pageSize
-		ok := okSmall && shmall >= targetShmall && okMax && shmmax >= targetShmmax && okMni && shmmni >= 4096
+		ok := shmall >= targetShmall && shmmax >= targetShmmax && shmmni >= 4096
 		if !ok {
 			failed++
 		}
@@ -79,7 +79,9 @@ func osOvercommitCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 	details := make([]ConfigAdvisorDetail, 0, len(hosts))
 	var firstFix []string
 	for _, host := range hosts {
-		if host.MemoryTotalBytes == 0 {
+		mode, okMode := osInt(host, "vm.overcommit_memory")
+		ratio, okRatio := osInt(host, "vm.overcommit_ratio")
+		if host.MemoryTotalBytes == 0 || !okMode || !okRatio {
 			unknown++
 			continue
 		}
@@ -93,9 +95,7 @@ func osOvercommitCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 			gpVmemGB = 0
 		}
 		recommendedRatio := int64(math.Round((ramGB - 0.026*gpVmemGB) / ramGB * 100))
-		mode, okMode := osInt(host, "vm.overcommit_memory")
-		ratio, okRatio := osInt(host, "vm.overcommit_ratio")
-		ok := okMode && mode == 2 && okRatio && absInt64(ratio-recommendedRatio) <= 2
+		ok := mode == 2 && absInt64(ratio-recommendedRatio) <= 2
 		if !ok {
 			failed++
 		}
@@ -126,15 +126,15 @@ func osMinFreeCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 	details := make([]ConfigAdvisorDetail, 0, len(hosts))
 	var firstFix string
 	for _, host := range hosts {
-		if host.MemoryTotalBytes == 0 {
+		current, okCurrent := osInt(host, "vm.min_free_kbytes")
+		if host.MemoryTotalBytes == 0 || !okCurrent {
 			unknown++
 			continue
 		}
 		totalKB := float64(host.MemoryTotalBytes) / 1024
 		low := int64(totalKB * 0.03)
 		high := int64(totalKB * 0.05)
-		current, ok := osInt(host, "vm.min_free_kbytes")
-		if !ok || current < low || current > high {
+		if current < low || current > high {
 			failed++
 			if firstFix == "" {
 				firstFix = fmt.Sprintf("vm.min_free_kbytes = %d", low)
@@ -163,24 +163,20 @@ func osDirtyPageCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 	failed, unknown := 0, 0
 	details := make([]ConfigAdvisorDetail, 0, len(hosts))
 	for _, host := range hosts {
-		if host.MemoryTotalBytes == 0 {
+		bgRatio, ok1 := osInt(host, "vm.dirty_background_ratio")
+		ratio, ok2 := osInt(host, "vm.dirty_ratio")
+		bgBytes, ok3 := osInt(host, "vm.dirty_background_bytes")
+		bytes, ok4 := osInt(host, "vm.dirty_bytes")
+		if host.MemoryTotalBytes == 0 || !ok1 || !ok2 || !ok3 || !ok4 {
 			unknown++
 			continue
 		}
 		ramGB := float64(host.MemoryTotalBytes) / (1024 * 1024 * 1024)
 		ok := false
 		if ramGB <= 64 {
-			bgRatio, ok1 := osInt(host, "vm.dirty_background_ratio")
-			ratio, ok2 := osInt(host, "vm.dirty_ratio")
-			bgBytes, ok3 := osInt(host, "vm.dirty_background_bytes")
-			bytes, ok4 := osInt(host, "vm.dirty_bytes")
-			ok = ok1 && ok2 && ok3 && ok4 && bgRatio == 3 && ratio == 10 && bgBytes == 0 && bytes == 0
+			ok = bgRatio == 3 && ratio == 10 && bgBytes == 0 && bytes == 0
 		} else {
-			bgRatio, ok1 := osInt(host, "vm.dirty_background_ratio")
-			ratio, ok2 := osInt(host, "vm.dirty_ratio")
-			bgBytes, ok3 := osInt(host, "vm.dirty_background_bytes")
-			bytes, ok4 := osInt(host, "vm.dirty_bytes")
-			ok = ok1 && ok2 && ok3 && ok4 && bgRatio == 0 && ratio == 0 && bgBytes == 1610612736 && bytes == 4294967296
+			ok = bgRatio == 0 && ratio == 0 && bgBytes == 1610612736 && bytes == 4294967296
 		}
 		if !ok {
 			failed++
@@ -199,7 +195,9 @@ func osDirtyPageCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 		DocURL:      osAdvisorDocsURL, Details: details,
 	}
 	if failed > 0 {
-		check.Fix = "For hosts ≤64GB RAM: vm.dirty_background_ratio = 3; vm.dirty_ratio = 10; remove byte limits.\nThen run sysctl -p."
+		check.Fix = "Hosts ≤64GB RAM: vm.dirty_background_ratio = 3; vm.dirty_ratio = 10; remove byte limits.\n" +
+			"Hosts >64GB RAM: vm.dirty_background_ratio = 0; vm.dirty_ratio = 0; vm.dirty_background_bytes = 1610612736; vm.dirty_bytes = 4294967296.\n" +
+			"Then run sysctl -p."
 	}
 	return check
 }

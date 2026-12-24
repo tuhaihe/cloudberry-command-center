@@ -75,7 +75,7 @@ func hostDataMounts(host *osAdvisorHost) []string {
 				continue
 			}
 			mount := strings.TrimSuffix(strings.TrimPrefix(key, "disk."), ".fs_type")
-			if dataDir == mount || strings.HasPrefix(dataDir, mount+"/") {
+			if dataDir == mount || strings.HasPrefix(dataDir, strings.TrimSuffix(mount, "/")+"/") {
 				if len(mount) > len(best) {
 					best = mount
 				}
@@ -101,6 +101,10 @@ func splitOptions(options string) map[string]bool {
 	return result
 }
 
+// dataDiskReadAheadKB is "blockdev --setra 16384" from the deployment guide:
+// blockdev counts sectors of 512 bytes, /sys counts kB.
+const dataDiskReadAheadKB = 16384 / 2
+
 func osReadAheadCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 	failed, unknown := 0, 0
 	details := make([]ConfigAdvisorDetail, 0, len(hosts))
@@ -110,27 +114,34 @@ func osReadAheadCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 			unknown++
 			continue
 		}
-		hostOK := true
+		hostOK, readable := true, true
 		values := make([]string, 0, len(mounts))
 		for _, mount := range mounts {
 			text := host.Values["disk."+mount+".read_ahead_kb"]
 			value, err := strconv.ParseInt(text, 10, 64)
-			if err != nil || value != 16384 {
+			if err != nil {
+				readable = false
+				values = append(values, mount+" could not be read")
+				continue
+			}
+			if value != dataDiskReadAheadKB {
 				hostOK = false
 			}
 			values = append(values, fmt.Sprintf("%s=%s kB", mount, text))
 		}
 		if !hostOK {
 			failed++
+		} else if !readable {
+			unknown++
 		}
 		details = append(details, ConfigAdvisorDetail{Label: host.Hostname, Value: strings.Join(values, "; ")})
 	}
 	check := ConfigAdvisorCheck{
 		ID: "os.disk.read_ahead", Setting: "data disk read-ahead",
 		Title: "Data disk read-ahead", Severity: osSeverityFromCounts(failed, unknown, len(hosts)),
-		Current:     fmt.Sprintf("%d/%d hosts read-ahead != 16384 kB", failed, len(hosts)),
-		Recommended: "16384 kB per data disk",
-		Reason:      "Cloudberry recommends a read-ahead of 16384 for block devices containing data directories.",
+		Current:     fmt.Sprintf("%d/%d hosts read-ahead != %d kB", failed, len(hosts), dataDiskReadAheadKB),
+		Recommended: "16384 sectors (8192 kB) per data disk",
+		Reason:      "Cloudberry recommends a read-ahead of 16384 sectors for block devices containing data directories.",
 		DocURL:      osAdvisorDocsURL, Details: details,
 	}
 	if failed > 0 {
@@ -148,13 +159,14 @@ func osSchedulerCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 			unknown++
 			continue
 		}
-		hostOK := true
+		hostOK, readable := true, true
 		values := make([]string, 0, len(mounts))
 		for _, mount := range mounts {
 			scheduler := host.Values["disk."+mount+".scheduler"]
 			rotational := host.Values["disk."+mount+".rotational"]
 			if scheduler == "" || rotational == "" {
-				unknown++
+				readable = false
+				values = append(values, mount+" could not be read")
 				continue
 			}
 			expected := "mq-deadline"
@@ -168,10 +180,10 @@ func osSchedulerCheck(hosts []*osAdvisorHost) ConfigAdvisorCheck {
 		}
 		if !hostOK {
 			failed++
+		} else if !readable {
+			unknown++
 		}
-		if len(values) > 0 {
-			details = append(details, ConfigAdvisorDetail{Label: host.Hostname, Value: strings.Join(values, "; ")})
-		}
+		details = append(details, ConfigAdvisorDetail{Label: host.Hostname, Value: strings.Join(values, "; ")})
 	}
 	check := ConfigAdvisorCheck{
 		ID: "os.disk.scheduler", Setting: "data disk I/O scheduler",
