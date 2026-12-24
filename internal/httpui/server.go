@@ -65,6 +65,8 @@ type Server struct {
 	alerts                *alerts.Service
 	sqlEditor             *sqleditor.Service
 	workloadRules         *workload.RuleService
+	resourceGroups        resourceGroupService
+	groupEditEnabled      bool
 	settings              *settingsSnapshot
 	hba                   *hba.Service
 	loginLimiter          *loginLimiter
@@ -223,6 +225,13 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/sql/execute", s.handleSQLExecute)
 	handle("/api/workload/queues", s.handleGetWorkloadQueues)
 	handle("/api/workload/rules", s.handleGetWorkloadRules)
+	handle("/api/workload/groups", s.handleGetResourceGroups)
+	handle("/api/workload/groups/history", s.handleGetResourceGroupHistory)
+	handle("/api/workload/groups/io", s.handleGetResourceGroupIO)
+	handle("/api/workload/groups/preview", s.handlePreviewResourceGroupChange)
+	for _, change := range []workload.GroupAction{workload.GroupCreate, workload.GroupAlter, workload.GroupDrop, workload.GroupAssignRole} {
+		action("/api/workload/groups/"+string(change), resourceGroupAuditPrefix+string(change), s.changeResourceGroup(change))
+	}
 
 	// Static files — SPA fallback
 	mux.Handle("/", spaHandler())

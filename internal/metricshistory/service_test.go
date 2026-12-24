@@ -121,6 +121,30 @@ func TestQueryTrend(t *testing.T) {
 	assert.Equal(t, []any{"c1", from, from.Add(5 * time.Minute), "sdw1"}, c.args[2])
 }
 
+func TestQueryGroupTrend(t *testing.T) {
+	value := func(v float64) *float64 { return &v }
+	c := &fakeConn{answer: func(query string) ([]bucketRow, error) {
+		if strings.Contains(query, "hostname = ''") {
+			return []bucketRow{{Bucket: 1699999980, Average: []*float64{value(2), value(3)}, Maximum: []*float64{value(2), value(5)}}}, nil
+		}
+		return []bucketRow{{Bucket: 1699999980, Average: []*float64{value(0.4), nil}, Maximum: []*float64{value(0.7), nil}}}, nil
+	}}
+	from := time.Unix(1700000010, 0)
+	report, err := queryGroupTrend(context.Background(), c, "db.resgroup_metrics_part", "c1", "etl", Params{
+		From: from, To: from.Add(5 * time.Minute), Step: time.Minute,
+	})
+	require.NoError(t, err)
+	require.Len(t, report.Frames, 1)
+	point := report.Frames[0].Cluster
+	assert.Equal(t, storage.MetricValues{storage.MetricRunning: 2, storage.MetricQueued: 3, storage.MetricCPUUsage: 0.4}, point.Metrics)
+	assert.Equal(t, storage.MetricValues{storage.MetricRunning: 2, storage.MetricQueued: 5, storage.MetricCPUUsage: 0.7}, point.Max)
+	require.Len(t, c.queries, 2)
+	for i, query := range c.queries {
+		assert.Contains(t, query, "db.resgroup_metrics_part")
+		assert.Equal(t, []any{"c1", from, from.Add(5 * time.Minute), "etl"}, c.args[i])
+	}
+}
+
 func TestQueryTrendError(t *testing.T) {
 	down := errors.New("connection refused")
 	c := &fakeConn{answer: func(string) ([]bucketRow, error) { return nil, down }}

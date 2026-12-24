@@ -192,7 +192,7 @@ func readResourceGroups(ctx context.Context) ([]gp.ResourceGroupSample, error) {
 	if err != nil || !gp.UsesResourceGroups(mode) {
 		return nil, err
 	}
-	return gp.GetResourceGroupSamples(ctxT)
+	return gp.MeasureResourceGroups(ctxT)
 }
 
 var _ MetricsWriter = (*ClickHouseWriters)(nil)

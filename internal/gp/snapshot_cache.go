@@ -56,6 +56,8 @@ type SnapshotCache[T any] struct {
 	value T
 	at    time.Time
 	has   bool
+	// invalidated counts the calls of Invalidate.
+	invalidated int
 }
 
 // NewSnapshotCache returns a cache that reloads values older than ttl. Each
@@ -103,25 +105,33 @@ func (c *SnapshotCache[T]) Peek() (SnapshotResult[T], bool) {
 	return SnapshotResult[T]{Value: value, LoadedAt: at, FromCache: true, Stale: expired}, true
 }
 
-// Invalidate drops the cached value.
+// Invalidate drops the cached value. The result of a load that is running now
+// is not kept, and the next reader starts a new one.
 func (c *SnapshotCache[T]) Invalidate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var zero T
 	c.value, c.at, c.has = zero, time.Time{}, false
+	c.invalidated++
+	c.group.Forget("load")
 }
 
 func (c *SnapshotCache[T]) refresh() <-chan singleflight.Result {
 	return c.group.DoChan("load", func() (interface{}, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), c.loadTimeout)
 		defer cancel()
+		c.mu.Lock()
+		invalidated := c.invalidated
+		c.mu.Unlock()
 		value, err := c.load(ctx)
 		if err != nil {
 			return nil, err
 		}
 		at := c.now()
 		c.mu.Lock()
-		c.value, c.at, c.has = value, at, true
+		if invalidated == c.invalidated {
+			c.value, c.at, c.has = value, at, true
+		}
 		c.mu.Unlock()
 		return SnapshotResult[T]{Value: value, LoadedAt: at}, nil
 	})

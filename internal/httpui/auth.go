@@ -504,6 +504,9 @@ func describeReason(reason string) string {
 }
 
 func describeActionTarget(action string, body []byte) string {
+	if strings.HasPrefix(action, resourceGroupAuditPrefix) {
+		return describeResourceGroupChange(body)
+	}
 	switch action {
 	case "terminate-session":
 		var request terminateSessionRequest

@@ -251,7 +251,7 @@ Role mapping:
 - **self** — only the user's own queries, sessions and history, and cancelling the user's own queries.
 - **basic** — read-only monitoring of the whole cluster, with the SQL text of every user, and cancelling the user's own queries.
 - **operator** — basic plus management actions (terminate session/query, move query to resource group).
-- **admin** — operator plus the Audit Log view. Superusers and members of `admin_roles` are admins.
+- **admin** — operator plus the Audit Log view and changing resource groups (when enabled). Superusers and members of `admin_roles` are admins.
 
 #### Users who must not see each other's SQL
 
@@ -807,9 +807,40 @@ For clusters with `gp_resource_manager = queue`, the **Workload → Resources**
 page shows a read-only **Resource Queues** view from `pg_resqueue`,
 `gp_toolkit.gp_resqueue_status`, `pg_resqueue_attributes` and
 `pg_roles.rolresqueue`: limits, live holders/waiters/cost/memory, assigned roles
-and per-queue attributes. Resource queue editing is not implemented in this
-slice. Clusters using resource groups currently get an informational message;
-the resource group view/editor and workload rules remain follow-up work.
+and per-queue attributes. Resource queues cannot be changed here.
+
+### Resource groups
+
+On clusters with `gp_resource_manager = group` or `group-v2`, the same page shows the
+**Resource Groups**: settings, assigned roles, running and queued queries, and CPU and
+memory per host. The usage is at most a minute old. History charts need the metric
+history in ClickHouse, see [ClickHouse archiving](#clickhouse-archiving).
+
+Administrators can also create, change and drop groups and assign roles to them, when
+this is switched on. It is off by default and needs a restart:
+
+```yaml
+workload:
+  group_edit_enabled: true
+```
+
+- It needs the login of the web UI (`auth.enabled: true`).
+- The database account of Command Center (`coordinator_connection`) must be a superuser
+  or a member of `pg_manage_resource_groups`, where the database has that role.
+- The exact SQL is shown before it runs. The change is refused when somebody else
+  changed the group in the meantime. Each statement is written to the audit log.
+- The database cannot run these statements in a transaction, and each changes one
+  setting. When one fails, the later ones are not run and the earlier ones **stay in
+  effect**. The result lists every statement.
+- When the CPU limits of all groups add up to more than 100%, the database accepts it,
+  so Command Center only asks for a confirmation.
+- The built-in groups cannot be dropped, `system_group` cannot be changed, and the
+  group of a superuser cannot be changed here.
+- Disk I/O limits (`io_limit`) are set per tablespace, in MB/s and IOPS per host. They need
+  `gp_resource_manager = group-v2`, and data directories on a real disk or partition that
+  the database can find. Otherwise the database refuses the change.
+- `cpuset` is read-only. The CPU limit of a group with a `cpuset` cannot
+  be set, because that would remove the `cpuset`.
 
 ### Workload rules
 

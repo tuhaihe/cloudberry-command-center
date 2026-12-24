@@ -214,6 +214,7 @@ type Config struct {
 	SQLEditor                       SQLEditorConfig       `config:"sql_editor" yaml:"sql_editor"`
 	WorkloadRules                   WorkloadRulesConfig   `config:"workload_rules" yaml:"workload_rules"`
 	HBAEditor                       HBAEditorConfig       `config:"hba_editor" yaml:"hba_editor"`
+	Workload                        WorkloadConfig        `config:"workload" yaml:"workload"`
 }
 
 var _ AppConfig = &Config{}

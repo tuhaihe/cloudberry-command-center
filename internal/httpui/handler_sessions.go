@@ -309,7 +309,8 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// parseSessionFilters parses filter query parameters.
+// parseSessionFilters parses filter query parameters. A row matches a
+// repeated parameter when it has one of the values.
 func parseSessionFilters(r *http.Request) []*pbm.SessionFilter {
 	filterMap := map[string]pbm.SessionFilterEnum{
 		"filter_host":             pbm.SessionFilterEnum_SESSION_FILTER_HOST,
@@ -325,11 +326,13 @@ func parseSessionFilters(r *http.Request) []*pbm.SessionFilter {
 
 	var filters []*pbm.SessionFilter
 	for param, enum := range filterMap {
-		if val := r.URL.Query().Get(param); val != "" {
-			filters = append(filters, &pbm.SessionFilter{
-				FieldName: enum,
-				Value:     val,
-			})
+		for _, val := range r.URL.Query()[param] {
+			if val != "" {
+				filters = append(filters, &pbm.SessionFilter{
+					FieldName: enum,
+					Value:     val,
+				})
+			}
 		}
 	}
 	return filters

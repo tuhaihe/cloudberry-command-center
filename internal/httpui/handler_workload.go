@@ -51,7 +51,7 @@ func (s *Server) handleGetWorkloadQueues(w http.ResponseWriter, r *http.Request)
 			Supported:   false,
 			Queues:      []workload.ResourceQueue{},
 			GeneratedAt: time.Now(),
-			Message:     "Resource group view/editor is not implemented in this slice. Only queue-mode clusters show a read-only resource queue view.",
+			Message:     "This cluster does not use resource queues.",
 		})
 		return
 	}

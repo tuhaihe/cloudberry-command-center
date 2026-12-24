@@ -37,15 +37,18 @@ import {
   getLocks,
   getLiveMetrics,
   getSessionStats,
+  getResourceGroups,
   getWorkloadQueues,
   getWorkloadRules,
   type AlertsResponse,
+  type ResourceGroupsResponse,
   type WorkloadQueuesResponse,
   type WorkloadRulesResponse,
   type XIDAgeResponse,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
 import DashboardFlow from "../components/DashboardFlow";
+import { queuedQueries } from "../resourceGroups";
 import { getColors } from "../theme";
 
 const { Title } = Typography;
@@ -91,11 +94,13 @@ function DashboardGuardrails({
   alerts,
   rules,
   queues,
+  groups,
   xidAge,
 }: {
   alerts?: AlertsResponse | null;
   rules?: WorkloadRulesResponse | null;
   queues?: WorkloadQueuesResponse | null;
+  groups?: ResourceGroupsResponse | null;
   xidAge?: XIDAgeResponse | null;
 }) {
   const { mode } = useTheme();
@@ -140,6 +145,7 @@ function DashboardGuardrails({
   const queueDetail = queues?.supported
     ? `${queues.mode} mode · ${queueWaiters ?? 0} waiters`
     : queues?.message ?? "Resource queue information is unavailable";
+  const waitingInGroups = groups ? queuedQueries(groups) : null;
   const xidPercent = xidAge?.maxWraparoundPercent;
   const xidTone = xidPercent === undefined
     ? colors.textSecondary
@@ -163,12 +169,20 @@ function DashboardGuardrails({
     <Card
       size="small"
       title={<Space size={8}><SafetyCertificateOutlined style={{ color: colors.textSecondary }} />Guardrails</Space>}
-      extra={<span style={{ fontSize: 11, color: colors.textSecondary }}>Alerts · workload rules · resource queues · XID/MXID</span>}
+      extra={<span style={{ fontSize: 11, color: colors.textSecondary }}>Alerts · workload rules · resource management · XID/MXID</span>}
     >
       <div className="dashboard-guardrails-grid">
         <GuardrailCard to="/alerts" title="Alerts" value={alertValue} detail={alertDetail} tone={alertTone} />
         <GuardrailCard to="/workload-rules" title="Workload rules" value={ruleValue} detail={ruleDetail} tone={ruleTone} />
-        <GuardrailCard to="/resource-groups" title="Resource queues" value={queueValue} detail={queueDetail} tone={queueTone} />
+        {groups?.supported ? (
+          <GuardrailCard
+            to="/resource-groups"
+            title="Resource groups"
+            value={plural(groups.groups.length, "group")}
+            detail={`${groups.mode} mode · ${waitingInGroups === null ? "queued queries unknown" : `${waitingInGroups} queued`}`}
+            tone={waitingInGroups === null ? colors.textSecondary : waitingInGroups > 0 ? colors.yellow : colors.green}
+          />
+        ) : <GuardrailCard to="/resource-groups" title="Resource queues" value={queueValue} detail={queueDetail} tone={queueTone} />}
         <GuardrailCard to="/cluster?tab=xid" title="Transaction ID age" value={xidValue} detail={xidDetail} tone={xidTone} />
       </div>
     </Card>
@@ -233,6 +247,8 @@ export default function DashboardPage() {
   const alertsApi = useApi((signal) => getAlerts({ signal }), []);
   const rulesApi = useApi((signal) => getWorkloadRules({ signal }), []);
   const queuesApi = useApi((signal) => getWorkloadQueues({ signal }), []);
+  const usesGroups = queuesApi.data !== null && !queuesApi.data.supported;
+  const groupsApi = useApi((signal) => usesGroups ? getResourceGroups({ signal }) : Promise.resolve(null), [usesGroups]);
   const xidAgeApi = useApi((signal) => getClusterXIDAge({ signal }), []);
   const infoApi = useApi((signal) => getClusterInfo({ signal }), []);
 
@@ -245,6 +261,7 @@ export default function DashboardPage() {
     alertsApi.refresh();
     rulesApi.refresh();
     queuesApi.refresh();
+    groupsApi.refresh();
     xidAgeApi.refresh();
     infoApi.refresh();
   };
@@ -265,7 +282,7 @@ export default function DashboardPage() {
   const alertsSummary = alertsApi.data?.summary;
   const queueWaiters = queuesApi.data?.supported
     ? queuesApi.data.queues.reduce((total, queue) => total + (queue.usage?.waiters ?? 0), 0)
-    : null;
+    : groupsApi.data ? queuedQueries(groupsApi.data) : null;
 
   const downCount = segments.filter((segment) => segment.status !== "u").length;
   const notSyncCount = segments.filter((segment) => segment.content >= 0 && segment.mode !== "s").length;
@@ -372,10 +389,10 @@ export default function DashboardPage() {
       : issues.join(" · ");
   const tone = level === "healthy" ? colors.green : level === "warning" ? colors.yellow : level === "critical" ? colors.red : colors.textSecondary;
 
-  const dashboardApis = [healthApi, metricsApi, sessionsApi, locksApi, alertsApi, rulesApi, queuesApi, xidAgeApi, infoApi];
+  const dashboardApis = [healthApi, metricsApi, sessionsApi, locksApi, alertsApi, rulesApi, queuesApi, groupsApi, xidAgeApi, infoApi];
   const initialLoading = dashboardApis.some((api) => api.loading && !api.data);
   const refreshing = dashboardApis.some((api) => api.loading || api.refreshing);
-  const error = healthApi.error ?? metricsApi.error ?? sessionsApi.error ?? locksApi.error ?? alertsApi.error ?? rulesApi.error ?? queuesApi.error ?? xidAgeApi.error ?? infoApi.error;
+  const error = healthApi.error ?? metricsApi.error ?? sessionsApi.error ?? locksApi.error ?? alertsApi.error ?? rulesApi.error ?? queuesApi.error ?? groupsApi.error ?? xidAgeApi.error ?? infoApi.error;
   const databaseInfo = infoApi.data;
   const databaseMeta = databaseInfo
     ? [
@@ -443,7 +460,7 @@ export default function DashboardPage() {
         error={null}
       />
 
-      <DashboardGuardrails alerts={alertsApi.data} rules={rulesApi.data} queues={queuesApi.data} xidAge={xidAgeApi.data} />
+      <DashboardGuardrails alerts={alertsApi.data} rules={rulesApi.data} queues={queuesApi.data} groups={groupsApi.data} xidAge={xidAgeApi.data} />
 
     </div>
   );

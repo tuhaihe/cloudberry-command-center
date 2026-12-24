@@ -112,6 +112,36 @@ func TestSnapshotCacheSharesConcurrentLoads(t *testing.T) {
 	assert.Equal(t, int32(1), loads.Load())
 }
 
+func TestSnapshotCacheInvalidateDropsRunningLoad(t *testing.T) {
+	var loads atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	cache := NewSnapshotCache(time.Minute, time.Second, func(context.Context) (int32, error) {
+		load := loads.Add(1)
+		if load == 1 {
+			close(started)
+			<-release
+		}
+		return load, nil
+	})
+	old := make(chan int32)
+	go func() {
+		result, _ := cache.Get(context.Background(), false)
+		old <- result.Value
+	}()
+	<-started
+	cache.Invalidate()
+
+	result, err := cache.Get(context.Background(), false)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), result.Value, "a reader after Invalidate must not get the old load")
+
+	close(release)
+	assert.Equal(t, int32(1), <-old)
+	result, err = cache.Get(context.Background(), false)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), result.Value, "the old load must not replace the new value")
+}
+
 func TestSnapshotCacheDoesNotCacheErrors(t *testing.T) {
 	var loads atomic.Int32
 	cache := NewSnapshotCache(time.Minute, time.Second, func(context.Context) (int, error) {

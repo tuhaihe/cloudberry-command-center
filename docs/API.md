@@ -828,7 +828,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/resource-manager` | Read `gp_resource_manager` from the active coordinator. Returns `{ "resourceManager": "queue" }`, `group`, or `group-v2`; returns HTTP 503 when detection fails. |
-| `GET` | `/api/sessions` | List sessions (same query params as CSV: `show_system`, `show_query_type`, `hide_empty_queries`, `page_size`, `page_token`, `sort`, `filter_*`) |
+| `GET` | `/api/sessions` | List sessions (same query params as CSV: `show_system`, `show_query_type`, `hide_empty_queries`, `page_size`, `page_token`, `sort`, `filter_*`; repeat a filter to match any of several values) |
 | `GET` | `/api/session/{sess_id}` | Get a single session by session ID |
 | `GET` | `/api/queries` | List currently running queries (SUBMIT/START/CANCELLING only; query params: `page_size`, `page_token`, `sort`, `filter_*`, `activity` (`running`, `queued` or `blocked`), `min_duration_sec`, `min_spill_bytes`) |
 | `GET` | `/api/history/queries` | Search the ClickHouse archive. Query params: `from`, `to`, `user`, `database`, `rsgname`, `q` (`user`, `database`, `rsgname` and `q` match substrings), `status`, `stat_kind`, `min_duration_sec`, `max_duration_sec`, `min_cpu_sec`, `min_peak_memory_kb` (peak virtual memory), `min_spill_bytes`, `min_disk_read_bytes`, `min_disk_write_bytes`, `min_plan_cost`, `show_system`, `page`, `page_size`. The plan cost is the planner's total from the first line of the archived plan text, so rows without a plan never match a positive `min_plan_cost`. |
@@ -1045,6 +1045,52 @@ is given up after one minute. The audit log gets one entry per query.
 characters are removed, line breaks become spaces, and the text is cut to 127 bytes,
 the size the server keeps, without splitting a character. gRPC requests have the same
 `reason` field, and `requested_by` for the user name.
+
+### Resource Group Endpoints
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| `GET` | `/api/workload/groups` | basic | Groups with settings, roles and current usage. `supported` is false when the cluster uses resource queues. |
+| `GET` | `/api/workload/groups/history?group=&from=&to=&step=` | basic | Usage over time from ClickHouse, as in [Metric trends](#metric-trends): `runningQueries`, `queuedQueries`, `cpuUsage` (0 to 1) and `memoryUsedBytes`. CPU and memory are the average over the hosts in `metrics` and the highest host in `max`. Without ClickHouse, `available` is false and `reason` says why. |
+| `GET` | `/api/workload/groups/io` | basic | Disk throughput of the groups with an `io_limit`. Measures for at least a second on every segment, so do not poll it. HTTP 404 when gp_toolkit has no such statistics. |
+| `POST` | `/api/workload/groups/preview` | admin | The SQL and warnings of a change. The body is that of the change plus `action`: `create`, `alter`, `drop` or `assign-role`. |
+| `POST` | `/api/workload/groups/create` | admin | `{"group": "etl", "settings": {"cpu_max_percent": 40, "concurrency": 10}}` |
+| `POST` | `/api/workload/groups/alter` | admin | `{"group": "etl", "fingerprint": "...", "settings": {"concurrency": 5}}` |
+| `POST` | `/api/workload/groups/drop` | admin | `{"group": "etl", "fingerprint": "..."}` |
+| `POST` | `/api/workload/groups/assign-role` | admin | `{"group": "etl", "role": "loader", "currentGroup": "default_group"}` |
+
+In a group, `running`, `queueing`, `cpuPercent` (of all cores of the host) and `memoryMb`
+are `null` when not known; `usageAt` is the time of the measurement. `-1` as a limit
+means no limit. `edit` says whether changes are possible and, if not, why.
+
+The `settings` are `concurrency`, `cpu_max_percent`, `cpu_weight`, `memory_quota` (MB) and
+`min_cost`. `ioLimits` replaces the disk limits and is left out to keep them:
+`[{"tablespace": "pg_default", "readMBps": null, "writeMBps": 50, "readIOPS": null, "writeIOPS": null}]`.
+`"*"` means all tablespaces, `null` no limit, and an empty list removes all limits. It needs
+`ioLimitSupported`. `fingerprint` is the value from `/api/workload/groups`. The changing endpoints
+return HTTP 403 unless `workload.group_edit_enabled` and `auth.enabled` are set, 400 for a change that is not
+allowed, 404 for an unknown group or role, and 409 when the group, the tablespaces or the role's group
+have changed since they were read, or the cluster does not use resource groups. A change with
+warnings needs `confirmedWarnings`, the list of warnings from the preview; when they are
+not those of the change any more, the answer is 409.
+
+The statements cannot share a transaction. Once they have started, the answer is HTTP 200:
+
+```json
+{
+  "outcome": "partial",
+  "results": [
+    {"sql": "ALTER RESOURCE GROUP \"etl\" SET concurrency 5", "status": "applied"},
+    {"sql": "ALTER RESOURCE GROUP \"etl\" SET cpu_weight 200", "status": "failed", "error": "..."},
+    {"sql": "ALTER RESOURCE GROUP \"etl\" SET min_cost 10", "status": "not_run"}
+  ],
+  "group": {"name": "etl"}
+}
+```
+
+`outcome` is `applied`, `partial`, `failed` (nothing changed) or `unknown`: the connection
+broke, and the statement with status `unknown` may have taken effect. `group` is the
+group as read after the change. The audit log gets one entry per statement.
 
 ### Static Assets
 

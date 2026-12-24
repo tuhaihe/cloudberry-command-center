@@ -131,6 +131,9 @@ var policies = map[string]Policy{
 	"/api/recommendations":              readAll,
 	"/api/resource-manager":             readAll,
 	"/api/storage":                      readAll,
+	"/api/workload/groups":              readAll,
+	"/api/workload/groups/history":      readAll,
+	"/api/workload/groups/io":           readAll,
 	"/api/workload/queues":              readAll,
 	"/api/workload/rules":               readAll,
 
@@ -162,8 +165,13 @@ var policies = map[string]Policy{
 	"/api/configuration/hba/version":  readAdmin,
 	"/api/configuration/hba/versions": readAdmin,
 
-	"/api/roles":    readAdmin,
-	"/api/settings": readAdmin,
+	"/api/roles":                       readAdmin,
+	"/api/settings":                    readAdmin,
+	"/api/workload/groups/preview":     administer,
+	"/api/workload/groups/create":      administer,
+	"/api/workload/groups/alter":       administer,
+	"/api/workload/groups/drop":        administer,
+	"/api/workload/groups/assign-role": administer,
 
 	"/csv/extensions":          readAll,
 	"/csv/queries":             readAll,
