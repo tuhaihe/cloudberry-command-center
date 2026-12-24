@@ -1084,3 +1084,102 @@ a:hover {
 .query-diagnosis-evidence li + li {
   margin-top: 4px;
 }
+
+/* Cluster topology map */
+.topology-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: max(480px, calc(100vh - 170px));
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.topology-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid;
+}
+
+.topology-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.topology-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.topology-canvas:focus-visible {
+  outline: 2px solid #d34f0a;
+  outline-offset: -2px;
+}
+
+.topology-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.topology-node:focus-visible .topology-chassis {
+  stroke: #d34f0a;
+  stroke-width: 3;
+}
+
+.topology-link {
+  fill: none;
+  stroke-width: 2;
+}
+
+.topology-link-active {
+  stroke-dasharray: 8 6;
+  animation: topology-flow 1s linear infinite;
+}
+
+@keyframes topology-flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topology-link-active {
+    animation: none;
+  }
+}
+
+.topology-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.topology-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 6px 12px;
+  border-top: 1px solid;
+  font-size: 12px;
+}
+
+.topology-legend i {
+  display: inline-block;
+  width: 16px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
