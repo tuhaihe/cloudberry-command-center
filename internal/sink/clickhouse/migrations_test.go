@@ -46,14 +46,10 @@ func TestParseMigrationsEmbedded(t *testing.T) {
 		t.Error("up file should contain the {{if .Replicated}} variant switch")
 	}
 
-	// Versions are dense and start at 1: 0001..ExpectedSchemaVersion, one pair each.
-	if len(migs) != ExpectedSchemaVersion {
-		t.Fatalf("got %d embedded migrations, want %d (one per version)",
-			len(migs), ExpectedSchemaVersion)
-	}
-	for i, m := range migs {
-		if m.Version != i+1 {
-			t.Errorf("migs[%d].Version = %d, want %d", i, m.Version, i+1)
+	// Versions ascend. A number can be missing while its feature is not merged.
+	for i := 1; i < len(migs); i++ {
+		if migs[i].Version <= migs[i-1].Version {
+			t.Errorf("migs[%d].Version = %d, want more than %d", i, migs[i].Version, migs[i-1].Version)
 		}
 	}
 
@@ -406,5 +402,15 @@ func TestRenderEmbeddedUpMigration(t *testing.T) {
 	}
 	if strings.Contains(rendered, "{{") {
 		t.Errorf("rendered up migration still contains template syntax")
+	}
+}
+
+func TestRenderEmbeddedProbesMigration(t *testing.T) {
+	up := renderMigration(t, 6, "up", false)
+	if !strings.Contains(up, "probe_results_part\n") || strings.Contains(up, "ON CLUSTER") || strings.Contains(up, "Distributed") {
+		t.Errorf("unexpected standalone 0006 up:\n%s", up)
+	}
+	if replicated := renderMigration(t, 6, "up", true); !strings.Contains(replicated, "Distributed('{cluster}'") {
+		t.Errorf("replicated 0006 up has no distributed table:\n%s", replicated)
 	}
 }

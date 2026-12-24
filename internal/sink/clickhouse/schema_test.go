@@ -174,7 +174,7 @@ func TestDumpSchema_Replicated(t *testing.T) {
 	// Both variants must declare the same set of columns for every table.
 	for _, table := range []string{
 		"sessions_part", "statements_part", "segments_part",
-		TableHostMetrics, TableClusterMetrics, TableHostFilesystem, TableResgroupMetrics,
+		TableHostMetrics, TableClusterMetrics, TableHostFilesystem, TableResgroupMetrics, TableProbeResults,
 	} {
 		stdCols := extractColumns(t, std, table)
 		replCols := extractColumns(t, repl, table)

@@ -25,19 +25,21 @@ import (
 
 	"github.com/apache/cloudberry-command-center/internal/gp"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
+	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/sink/clickhouse"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 )
 
-// MetricsSample is one set of host, cluster or resource group metrics. Parts
-// that were not sampled are empty. Writers must not change it: several targets
-// share one sample.
+// MetricsSample is one set of host, cluster or resource group metrics, or of
+// probe results. Parts that were not sampled are empty. Writers must not change
+// it: several targets share one sample.
 type MetricsSample struct {
 	ClusterID      string
 	Time           time.Time
 	Frame          *storage.MetricsTrendFrame
 	Filesystems    []*storage.HostFilesystemInfo
 	ResourceGroups []gp.ResourceGroupSample
+	Probes         []probes.Result
 }
 
 // MetricsWriter is implemented by archive writers that also keep the metric
@@ -126,6 +128,7 @@ func (bs *BackgroundStorage) launchMetricsArchivers(ctx context.Context, writers
 	}
 	if len(bs.metricsArchivers) > 0 {
 		go bs.sampleResourceGroups(ctx, bs.metricsArchivers)
+		go bs.archiveProbes(ctx, bs.metricsArchivers)
 	}
 }
 
@@ -179,6 +182,17 @@ func (bs *BackgroundStorage) sampleResourceGroups(ctx context.Context, archivers
 			if len(groups) > 0 {
 				enqueueMetrics(archivers, &MetricsSample{ClusterID: bs.clusterID, Time: sampleTime, ResourceGroups: groups})
 			}
+		}
+	}
+}
+
+func (bs *BackgroundStorage) archiveProbes(ctx context.Context, archivers []*metricsArchiver) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case result := <-bs.ProbeResults:
+			enqueueMetrics(archivers, &MetricsSample{ClusterID: bs.clusterID, Time: result.Time, Probes: []probes.Result{result}})
 		}
 	}
 }
@@ -258,6 +272,16 @@ func (w *ClickHouseWriters) StoreMetrics(ctx context.Context, sample *MetricsSam
 		"cluster_id", "group_name", "hostname", "collect_time",
 		"cpu_usage", "memory_usage_mb", "num_running", "num_queueing",
 	}, groups)
+
+	results := make([][]any, 0, len(sample.Probes))
+	for _, result := range sample.Probes {
+		results = append(results, []any{
+			sample.ClusterID, result.ProbeID, result.ProbeName, result.Time.UTC(), result.Status, result.ElapsedMs, result.Error,
+		})
+	}
+	insert(clickhouse.TableProbeResults, []string{
+		"cluster_id", "probe_id", "probe_name", "collect_time", "status", "elapsed_ms", "error",
+	}, results)
 	return errors.Join(errs...)
 }
 

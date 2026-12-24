@@ -124,13 +124,15 @@ An enabled `clickhouse` target requires a non-empty `addrs`; the password is rea
 #### Schema versions
 
 The embedded migrations carry a schema version. It is stored in `cloudberry_command_center._schema_meta`
-and checked by `--verify-schema`. The current expected version is **3**.
+and checked by `--verify-schema`. The current expected version is **6**. A number that is not in
+the table is not used.
 
 | Version | Migration | Change |
 |---------|-----------|--------|
 | 1 | `0001_init` | Initial schema: `sessions_part`, `statements_part`, `segments_part` (plus the `Distributed` wrappers in the replicated variant). |
 | 2 | `0002_plan_json` | `plan_json` and `analyze_json` columns in `statements_part` and `segments_part`. |
 | 3 | `0003_metrics` | Metric history: `host_metrics_part`, `cluster_metrics_part`, `host_filesystem_part`, `resgroup_metrics_part` (plus the `Distributed` wrappers in the replicated variant). |
+| 6 | `0006_probes` | Results of the probe queries: `probe_results_part` (plus the `Distributed` wrapper in the replicated variant). |
 
 Schema v2 adds `plan_json` and `analyze_json` (`Nullable(String) CODEC(ZSTD(3))`) right
 after `plan_text`. They carry the `EXPLAIN (FORMAT JSON)` and `EXPLAIN (ANALYZE, FORMAT JSON)`
@@ -153,7 +155,7 @@ Against a v1 database `--verify-schema` returns `ErrSchemaUpgradeRequired`, and 
 ClickHouse target drops every `statements`/`segments` batch, because the columns it inserts
 do not exist. The file target is not affected.
 
-#### Metric history (schema v3)
+#### Metric history (schema v3 and v6)
 
 | Table | One row per | Interval | Default TTL |
 |-------|-------------|----------|-------------|
@@ -161,6 +163,7 @@ do not exist. The file target is not affected.
 | `cluster_metrics_part` | cluster | procfs refresh (15 s) | 30 days |
 | `host_filesystem_part` | host and mount point | 5 minutes | 400 days |
 | `resgroup_metrics_part` | resource group and host, plus one row with an empty `hostname` for the cluster-wide `num_running` and `num_queueing` | 30 seconds, only when resource groups are active | 30 days |
+| `probe_results_part` | run of a probe query | interval of the probe | 30 days |
 
 Agents send cumulative counters and the coordinator computes the rates. A value that is not known
 is `NULL`, never 0: after a host reboot, when a counter goes down, after a gap of more than three
@@ -174,7 +177,7 @@ The TTLs follow `clickhouse.metrics_retention_days` and `clickhouse.filesystem_r
 schema, print the statements and run them yourself:
 
 ```sh
-cloudberry-command-center --dump-migration --from 2 --to 3 --replicated
+cloudberry-command-center --dump-migration --from 2 --to 6 --replicated
 ```
 
 #### Databases created under the old name
