@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/apache/cloudberry-command-center/internal/app"
+	"github.com/apache/cloudberry-command-center/internal/grpc"
 	"github.com/spf13/pflag"
 )
 
@@ -59,8 +60,13 @@ func main() {
 	registerConfigPathFlag(pflag.CommandLine)
 	var schema schemaFlags
 	registerSchemaCLIFlags(pflag.CommandLine, &schema)
+	var hostCheck hostCheckFlags
+	registerHostCheckFlags(pflag.CommandLine, &hostCheck)
 	pflag.Parse()
 
+	if hostCheck.run {
+		os.Exit(runHostCheck(ctxC, hostCheck, grpc.CollectLocalHost, os.Stdout, os.Stderr))
+	}
 	schema.configPath = filepath.Join(*configPathValue, configFile)
 	if schema.schemaCommandRequested() {
 		os.Exit(runSchemaCLI(ctxC, schema, productionSchemaCLIDeps()))

@@ -197,12 +197,19 @@ func GetHostConfigAdvisorReport(ctx context.Context, osInfos []*storage.HostOSIn
 		}
 	}
 
-	report.Checks = append(report.Checks,
+	report.Checks = append(osSystemChecks(hosts), osDiskChecks(hosts)...)
+	report.Checks = append(report.Checks, osPortRangeCheck(hosts, ports), osHostConsistencyCheck(hosts))
+	report.Summary = sortAndSummarize(report.Checks)
+	return report, nil
+}
+
+// osSystemChecks need only the host itself.
+func osSystemChecks(hosts []*osAdvisorHost) []ConfigAdvisorCheck {
+	return []ConfigAdvisorCheck{
 		osSharedMemoryCheck(hosts),
 		osOvercommitCheck(hosts),
 		osMinFreeCheck(hosts),
 		osDirtyPageCheck(hosts),
-		osPortRangeCheck(hosts, ports),
 		osIPFragCheck(hosts),
 		osSocketBufferCheck(hosts),
 		osProcessLimitCheck(hosts, "nofile", 524288, 524288, false),
@@ -213,34 +220,16 @@ func GetHostConfigAdvisorReport(ctx context.Context, osInfos []*storage.HostOSIn
 		osRemoveIPCCheck(hosts),
 		osSSHDCheck(hosts),
 		osNTPCheck(hosts),
+	}
+}
+
+// osDiskChecks also need the data directories.
+func osDiskChecks(hosts []*osAdvisorHost) []ConfigAdvisorCheck {
+	return []ConfigAdvisorCheck{
 		osFilesystemCheck(hosts),
 		osReadAheadCheck(hosts),
 		osSchedulerCheck(hosts),
-		osHostConsistencyCheck(hosts),
-	)
-	sort.SliceStable(report.Checks, func(i, j int) bool {
-		left, right := report.Checks[i], report.Checks[j]
-		if severityOrder(left.Severity) != severityOrder(right.Severity) {
-			return severityOrder(left.Severity) < severityOrder(right.Severity)
-		}
-		return left.ID < right.ID
-	})
-	for _, check := range report.Checks {
-		report.Summary.Total++
-		switch check.Severity {
-		case "ok":
-			report.Summary.OK++
-		case "info":
-			report.Summary.Info++
-		case "warning":
-			report.Summary.Warning++
-		case "critical":
-			report.Summary.Critical++
-		default:
-			report.Summary.Unknown++
-		}
 	}
-	return report, nil
 }
 
 func osMatrixSettingValue(host *osAdvisorHost, name string) string {

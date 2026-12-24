@@ -294,29 +294,36 @@ func GetConfigAdvisorReport(ctx context.Context, hostMemory []*storage.HostMemor
 	report.Checks = append(report.Checks, buildMaxConnectionsCheck(coordinatorSettings, primaryByHost, paramsBySegment)...)
 	report.Checks = append(report.Checks, buildSegmentConsistencyChecks(primaryByHost, paramsBySegment)...)
 	report.Checks = append(report.Checks, buildSharedBuffersCheck(coordinatorSettings, report.MemoryBasis)...)
-	sort.SliceStable(report.Checks, func(i, j int) bool {
-		left, right := report.Checks[i], report.Checks[j]
+	report.Summary = sortAndSummarize(report.Checks)
+	return report, nil
+}
+
+// sortAndSummarize orders the checks by severity and counts them.
+func sortAndSummarize(checks []ConfigAdvisorCheck) ConfigAdvisorSummary {
+	sort.SliceStable(checks, func(i, j int) bool {
+		left, right := checks[i], checks[j]
 		if severityOrder(left.Severity) != severityOrder(right.Severity) {
 			return severityOrder(left.Severity) < severityOrder(right.Severity)
 		}
 		return left.ID < right.ID
 	})
-	for _, check := range report.Checks {
-		report.Summary.Total++
+	summary := ConfigAdvisorSummary{}
+	for _, check := range checks {
+		summary.Total++
 		switch check.Severity {
 		case "ok":
-			report.Summary.OK++
+			summary.OK++
 		case "info":
-			report.Summary.Info++
+			summary.Info++
 		case "warning":
-			report.Summary.Warning++
+			summary.Warning++
 		case "critical":
-			report.Summary.Critical++
+			summary.Critical++
 		default:
-			report.Summary.Unknown++
+			summary.Unknown++
 		}
 	}
-	return report, nil
+	return summary
 }
 
 func calculateMemoryBasis(hostname string, memoryBytes, swapBytes uint64, primaryCount, mirrorCount, maxActing int) ConfigAdvisorMemoryBasis {
