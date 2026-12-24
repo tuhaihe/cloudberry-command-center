@@ -60,6 +60,7 @@ func settingsTestConfig(t *testing.T) *config.Config {
 	cfg.CSVTLS.Enabled = true
 
 	cfg.CoordinatorConnection.Password = "do-not-leak-pg-password"
+	cfg.Auth.OIDC = []config.OIDCConfig{{Name: "corp", DisplayName: "Corp", ClientSecret: "do-not-leak-client-secret"}}
 	cfg.Clickhouse.Password = "do-not-leak-clickhouse-password"
 
 	cfg.Alerts.Enabled = true
@@ -105,6 +106,7 @@ func TestGetSettingsReturnsSafeSnapshot(t *testing.T) {
 	assert.NotEmpty(t, got.Instance.Build.GoVersion)
 
 	assert.True(t, got.Security.AuthEnabled)
+	assert.Equal(t, []string{"Database role", "Corp"}, got.Security.SignInMethods)
 	assert.Equal(t, 12*time.Hour.Seconds(), got.Security.SessionTTLSeconds)
 	assert.Equal(t, []string{"gpadmin"}, got.Security.AdminRoles)
 	assert.Equal(t, []string{"cc_operator"}, got.Security.OperatorRoles)
@@ -140,6 +142,7 @@ func TestGetSettingsReturnsSafeSnapshot(t *testing.T) {
 	for _, secret := range []string{
 		"do-not-leak-session-secret",
 		"do-not-leak-pg-password",
+		"do-not-leak-client-secret",
 		"do-not-leak-clickhouse-password",
 		"/secret/audit.log",
 		"/secret/ui.crt",

@@ -60,6 +60,8 @@ var routeAccess = map[string]string{
 	"/api/auth/login":                   "yyyy",
 	"/api/auth/logout":                  "yyyy",
 	"/api/auth/me":                      "yyyy",
+	"/api/auth/oidc/callback/":          "yyyy",
+	"/api/auth/oidc/login":              "yyyy",
 	"/api/backups":                      "nyyy",
 	"/api/cluster/health":               "nyyy",
 	"/api/cluster/info":                 "nyyy",

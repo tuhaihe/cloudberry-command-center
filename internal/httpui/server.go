@@ -66,6 +66,10 @@ type Server struct {
 	workloadRules         *workload.RuleService
 	settings              *settingsSnapshot
 	loginLimiter          *loginLimiter
+	oidcProviders         []*authn.OIDCProvider
+	// oidcLimiter only caps the logins in flight. It is separate, so that a slow
+	// provider does not block the login with a database password.
+	oidcLimiter *loginLimiter
 	// authenticateLogin checks a login password; tests replace it.
 	authenticateLogin func(ctx context.Context, pg config.PGConfig, authConfig config.AuthConfig, username, password string) (*authn.Identity, error)
 	startedAt         time.Time
@@ -87,6 +91,7 @@ func NewServer(
 		startedAt:         time.Now(),
 		auditLog:          audit.NewLogger("", 1000),
 		loginLimiter:      newLoginLimiter(),
+		oidcLimiter:       newLoginLimiter(),
 		authenticateLogin: authn.AuthenticateDatabase,
 		resourceManager: func(ctx context.Context) (string, error) {
 			if grpcServer == nil {
@@ -179,10 +184,12 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/pxf", s.handleGetPXF)
 	handle("/api/backups", s.handleGetBackups)
 
-	// Authentication and audit (login, me and logout are public).
+	// Authentication and audit (login, me, logout and oidc are public).
 	handle("/api/auth/me", s.handleAuthMe)
 	handle("/api/auth/login", s.handleAuthLogin)
 	handle("/api/auth/logout", s.handleAuthLogout)
+	handle("/api/auth/oidc/login", s.handleOIDCLogin)
+	handle(oidcCallbackPath, s.handleOIDCCallback)
 	handle("/api/audit-log", s.handleGetAuditLog)
 	handle("/api/roles", s.handleGetRoles)
 	handle("/api/alerts", s.handleGetAlerts)

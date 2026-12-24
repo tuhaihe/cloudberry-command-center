@@ -49,6 +49,7 @@ type settingsInstanceResponse struct {
 
 type settingsSecurityResponse struct {
 	AuthEnabled            bool     `json:"authEnabled"`
+	SignInMethods          []string `json:"signInMethods"`
 	SessionTTLSeconds      float64  `json:"sessionTtlSeconds"`
 	AdminRoles             []string `json:"adminRoles"`
 	OperatorRoles          []string `json:"operatorRoles"`
@@ -129,6 +130,20 @@ func alertRuleCounts(cfg config.AlertsConfig) (total int, enabled int) {
 	return total, enabled
 }
 
+func signInMethods(cfg config.AuthConfig) []string {
+	methods := []string{}
+	if !cfg.Enabled {
+		return methods
+	}
+	if !cfg.DisableDatabaseLogin {
+		methods = append(methods, "Database role")
+	}
+	for _, provider := range cfg.OIDC {
+		methods = append(methods, provider.DisplayName)
+	}
+	return methods
+}
+
 func buildSettingsSnapshot(cfg *config.Config) *settingsSnapshot {
 	monitoring := cfg.WorkloadRules
 	alertTotal, alertEnabled := alertRuleCounts(cfg.Alerts)
@@ -157,6 +172,7 @@ func buildSettingsSnapshot(cfg *config.Config) *settingsSnapshot {
 		csvListenAddress:  cfg.CSVListenAddress,
 		security: settingsSecurityResponse{
 			AuthEnabled:            cfg.Auth.Enabled,
+			SignInMethods:          signInMethods(cfg.Auth),
 			SessionTTLSeconds:      cfg.Auth.SessionTTL.Seconds(),
 			AdminRoles:             copyStrings(cfg.Auth.AdminRoles),
 			OperatorRoles:          copyStrings(cfg.Auth.OperatorRoles),
