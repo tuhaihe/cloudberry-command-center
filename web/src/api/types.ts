@@ -489,6 +489,7 @@ export interface HistoryQuery {
   database: string;
   rsgName: string;
   statKind: string;
+  aggKey: string;
   queryStatus: string;
   startTime: string;
   endTime: string;

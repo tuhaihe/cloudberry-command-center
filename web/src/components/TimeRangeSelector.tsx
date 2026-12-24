@@ -86,7 +86,7 @@ export default function TimeRangeSelector() {
 
   return (
     <Space wrap size={[8, 8]} align="center">
-      <Tooltip title="Applies to the trend charts and Query History.">
+      <Tooltip title="Applies to the trend charts, Query History and Usage.">
         <Text type="secondary">Time range</Text>
       </Tooltip>
       <Select

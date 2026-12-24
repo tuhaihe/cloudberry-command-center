@@ -71,6 +71,8 @@ export default function Layout() {
   const showTimeRange =
     location.pathname === "/" ||
     location.pathname === "/hosts" ||
+    (location.pathname === "/usage" &&
+      new URLSearchParams(location.search).get("tab") !== "reports") ||
     (location.pathname === "/queries" &&
       new URLSearchParams(location.search).get("tab") === "history");
 
