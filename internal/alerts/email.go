@@ -31,6 +31,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,8 @@ type emailSender struct {
 	password string
 	from     *mail.Address
 	to       []*mail.Address
+	// reportTo has every address that a report may go to.
+	reportTo []*mail.Address
 	// rootCAs is nil (system roots) outside tests.
 	rootCAs *x509.CertPool
 }
@@ -61,17 +64,33 @@ func newEmailSender(cfg config.NotificationChannelConfig, secrets config.Notific
 	if err != nil {
 		return nil, errors.New("from is not a valid email address")
 	}
-	to := make([]*mail.Address, 0, len(cfg.To))
-	for i, raw := range cfg.To {
-		address, parseErr := mail.ParseAddress(raw)
-		if parseErr != nil {
-			return nil, fmt.Errorf("to[%d] is not a valid email address", i)
+	parse := func(field string, addresses []string) ([]*mail.Address, error) {
+		parsed := make([]*mail.Address, 0, len(addresses))
+		for i, raw := range addresses {
+			address, parseErr := mail.ParseAddress(raw)
+			if parseErr != nil {
+				return nil, fmt.Errorf("%s[%d] is not a valid email address", field, i)
+			}
+			parsed = append(parsed, address)
 		}
-		to = append(to, address)
+		return parsed, nil
+	}
+	to, err := parse("to", cfg.To)
+	if err != nil {
+		return nil, err
+	}
+	reportTo, err := parse("report_to", cfg.ReportTo)
+	if err != nil {
+		return nil, err
+	}
+	reportTo = append(slices.Clone(to), reportTo...)
+	if len(to) == 0 {
+		// A channel without alerts. Test messages still need a recipient.
+		to = reportTo
 	}
 	return &emailSender{
 		addr: cfg.SMTPAddr, host: host, tlsMode: cfg.TLS,
-		username: secrets.Username, password: secrets.Password, from: from, to: to,
+		username: secrets.Username, password: secrets.Password, from: from, to: to, reportTo: reportTo,
 	}, nil
 }
 
@@ -84,6 +103,10 @@ func (e *emailSender) send(ctx context.Context, msg message) error {
 	if err != nil {
 		return &DeliveryError{text: "email: could not encode the message", Permanent: true}
 	}
+	return e.deliver(ctx, e.to, content)
+}
+
+func (e *emailSender) deliver(ctx context.Context, to []*mail.Address, content []byte) error {
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "tcp", e.addr)
 	if err != nil {
@@ -97,14 +120,21 @@ func (e *emailSender) send(ctx context.Context, msg message) error {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	err = e.dialogue(conn, content)
+	err = e.dialogue(conn, to, content)
 	if err != nil && ctx.Err() != nil {
-		return networkError("smtp", ctx.Err())
+		var failure *DeliveryError
+		known := errors.As(err, &failure)
+		if known && failure.Delivered {
+			return err // the time ran out after the server took the message
+		}
+		stopped := networkError("smtp", ctx.Err())
+		stopped.Uncertain = known && failure.Uncertain
+		return stopped
 	}
 	return err
 }
 
-func (e *emailSender) dialogue(conn net.Conn, content []byte) error {
+func (e *emailSender) dialogue(conn net.Conn, to []*mail.Address, content []byte) error {
 	if e.tlsMode == config.SMTPTLS {
 		tlsConn := tls.Client(conn, e.tlsConfig())
 		if err := tlsConn.Handshake(); err != nil {
@@ -145,7 +175,7 @@ func (e *emailSender) dialogue(conn net.Conn, content []byte) error {
 	}
 	accepted := 0
 	var refused *DeliveryError
-	for _, recipient := range e.to {
+	for _, recipient := range to {
 		err = client.Rcpt(recipient.Address)
 		if err == nil {
 			accepted++
@@ -172,13 +202,16 @@ func (e *emailSender) dialogue(conn net.Conn, content []byte) error {
 		return smtpError("smtp DATA", err, true)
 	}
 	if err = writer.Close(); err != nil {
-		return smtpError("smtp DATA", err, true)
+		failure := smtpError("smtp DATA", err, true)
+		var reply *textproto.Error
+		failure.Uncertain = !errors.As(err, &reply)
+		return failure
 	}
 	// The server has accepted the message; a failing QUIT changes nothing.
 	_ = client.Quit()
 	if refused != nil {
 		return &DeliveryError{
-			text:      fmt.Sprintf("%v for %d of %d recipients", refused, len(e.to)-accepted, len(e.to)),
+			text:      fmt.Sprintf("%v for %d of %d recipients", refused, len(to)-accepted, len(to)),
 			Delivered: true,
 		}
 	}
@@ -298,6 +331,10 @@ func emailSubject(msg message) string {
 		}
 		subject = fmt.Sprintf("[%s] %d alert events, %d critical", msg.ClusterID, len(msg.Events), critical)
 	}
+	return shortSubject(subject)
+}
+
+func shortSubject(subject string) string {
 	runes := []rune(singleLine(subject))
 	if len(runes) > maxSubjectRunes {
 		return string(runes[:maxSubjectRunes-1]) + "…"

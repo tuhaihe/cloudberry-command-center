@@ -87,6 +87,9 @@ type NotificationChannelConfig struct {
 	PasswordEnv string   `config:"password_env" yaml:"password_env" json:"passwordEnv"`
 	From        string   `config:"from" yaml:"from" json:"from"`
 	To          []string `config:"to" yaml:"to" json:"to"`
+	// ReportTo has the addresses that may get usage reports besides To. With
+	// only ReportTo, the channel sends no alerts.
+	ReportTo []string `config:"report_to" yaml:"report_to" json:"reportTo"`
 }
 
 // NotificationSecrets holds the values read from a channel's environment
@@ -204,12 +207,14 @@ func (channel *NotificationChannelConfig) normalizeAndValidateEmail() error {
 	if _, err = mail.ParseAddress(channel.From); err != nil {
 		return fmt.Errorf("from is not a valid email address")
 	}
-	if len(channel.To) == 0 {
+	if len(channel.To)+len(channel.ReportTo) == 0 {
 		return fmt.Errorf("to needs at least one address")
 	}
-	for i, address := range channel.To {
-		if _, err = mail.ParseAddress(address); err != nil {
-			return fmt.Errorf("to[%d] is not a valid email address", i)
+	for field, addresses := range map[string][]string{"to": channel.To, "report_to": channel.ReportTo} {
+		for i, address := range addresses {
+			if _, err = mail.ParseAddress(address); err != nil {
+				return fmt.Errorf("%s[%d] is not a valid email address", field, i)
+			}
 		}
 	}
 	return nil
