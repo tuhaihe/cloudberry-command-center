@@ -156,7 +156,9 @@ type ReplicationSample struct {
 }
 
 type Finding struct {
-	RuleID      string
+	RuleID string
+	// RuleName is only set for a rule created in the UI.
+	RuleName    string
 	Fingerprint string
 	Severity    string
 	Title       string
@@ -176,22 +178,27 @@ type Finding struct {
 }
 
 type Alert struct {
-	ID             string     `json:"id"`
-	RuleID         string     `json:"ruleId"`
-	RuleName       string     `json:"ruleName"`
-	Severity       string     `json:"severity"`
-	Fingerprint    string     `json:"fingerprint"`
-	Title          string     `json:"title"`
-	Detail         string     `json:"detail"`
-	QueryText      string     `json:"queryText,omitempty"`
-	Target         string     `json:"target"`
-	Value          float64    `json:"value,omitempty"`
-	Threshold      float64    `json:"threshold,omitempty"`
-	Unit           string     `json:"unit,omitempty"`
-	StartedAt      time.Time  `json:"startedAt"`
-	FiredAt        time.Time  `json:"firedAt"`
-	LastSeenAt     time.Time  `json:"lastSeenAt"`
-	ResolvedAt     *time.Time `json:"resolvedAt,omitempty"`
+	ID          string     `json:"id"`
+	RuleID      string     `json:"ruleId"`
+	RuleName    string     `json:"ruleName"`
+	Severity    string     `json:"severity"`
+	Fingerprint string     `json:"fingerprint"`
+	Title       string     `json:"title"`
+	Detail      string     `json:"detail"`
+	QueryText   string     `json:"queryText,omitempty"`
+	Target      string     `json:"target"`
+	Value       float64    `json:"value,omitempty"`
+	Threshold   float64    `json:"threshold,omitempty"`
+	Unit        string     `json:"unit,omitempty"`
+	StartedAt   time.Time  `json:"startedAt"`
+	FiredAt     time.Time  `json:"firedAt"`
+	LastSeenAt  time.Time  `json:"lastSeenAt"`
+	ResolvedAt  *time.Time `json:"resolvedAt,omitempty"`
+	// CloseReason is set when the alert ended because of a change to its rule
+	// and not because the condition went away.
+	CloseReason string `json:"closeReason,omitempty"`
+	// HeldEvent is the notification that waits for the end of a mute.
+	HeldEvent      string     `json:"heldEvent,omitempty"`
 	AcknowledgedAt *time.Time `json:"acknowledgedAt,omitempty"`
 	AcknowledgedBy string     `json:"acknowledgedBy,omitempty"`
 }
@@ -205,6 +212,16 @@ type RuleView struct {
 	Threshold     float64 `json:"threshold"`
 	ThresholdUnit string  `json:"thresholdUnit"`
 	ForSeconds    float64 `json:"forSeconds"`
+	// Condition is the id of the built-in rule whose condition is used.
+	Condition string `json:"condition"`
+	// Source is file (read-only) or ui.
+	Source string `json:"source"`
+	// Channels are the names of the channels that get the alerts of the rule.
+	Channels   []string   `json:"channels"`
+	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
+	MutedBy    string     `json:"mutedBy,omitempty"`
+	UpdatedAt  *time.Time `json:"updatedAt,omitempty"`
+	UpdatedBy  string     `json:"updatedBy,omitempty"`
 }
 
 type Summary struct {
@@ -222,7 +239,11 @@ type View struct {
 	Active                    []Alert    `json:"active"`
 	History                   []Alert    `json:"history"`
 	Rules                     []RuleView `json:"rules"`
-	Summary                   Summary    `json:"summary"`
+	// RulesVersion must be sent back with every change of a rule.
+	RulesVersion int64 `json:"rulesVersion"`
+	// RulesReadOnly says why no rule can be edited; empty when they can.
+	RulesReadOnly string  `json:"rulesReadOnly,omitempty"`
+	Summary       Summary `json:"summary"`
 	// Notifications lists the state of every configured channel.
 	Notifications []ChannelStatus `json:"notifications"`
 }
@@ -232,6 +253,7 @@ type View struct {
 type ChannelStatus struct {
 	Name          string     `json:"name"`
 	Type          string     `json:"type"`
+	MinSeverity   string     `json:"minSeverity"`
 	LastSuccessAt *time.Time `json:"lastSuccessAt,omitempty"`
 	// LastError is a sanitized message; it is cleared by a successful send.
 	LastError   string     `json:"lastError,omitempty"`

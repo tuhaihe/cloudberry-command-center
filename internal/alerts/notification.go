@@ -47,8 +47,10 @@ type messageEvent struct {
 }
 
 type messageAlert struct {
-	ID         string     `json:"id"`
-	RuleID     string     `json:"ruleId"`
+	ID     string `json:"id"`
+	RuleID string `json:"ruleId"`
+	// RuleName is set for a rule created in the UI, whose id says little.
+	RuleName   string     `json:"ruleName,omitempty"`
 	Severity   string     `json:"severity"`
 	Title      string     `json:"title"`
 	Detail     string     `json:"detail,omitempty"`
@@ -59,6 +61,8 @@ type messageAlert struct {
 	Unit       string     `json:"unit,omitempty"`
 	FiredAt    time.Time  `json:"firedAt"`
 	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
+	// CloseReason is set in closed events.
+	CloseReason string `json:"closeReason,omitempty"`
 }
 
 // newMessage is the only place where alert data leaves for a notification. The
@@ -75,7 +79,10 @@ func newMessage(clusterID string, cfg config.NotificationsConfig, events []outbo
 			ID: alert.ID, RuleID: alert.RuleID, Severity: alert.Severity,
 			Title: alert.Title, Detail: alert.Detail, Target: alert.Target,
 			Value: alert.Value, Threshold: alert.Threshold, Unit: alert.Unit,
-			FiredAt: alert.FiredAt, ResolvedAt: alert.ResolvedAt,
+			FiredAt: alert.FiredAt, ResolvedAt: alert.ResolvedAt, CloseReason: alert.CloseReason,
+		}
+		if isCustomRule(alert.RuleID) {
+			out.RuleName = alert.RuleName
 		}
 		if cfg.IncludeQueryText {
 			out.QueryText = alert.QueryText

@@ -777,6 +777,28 @@ export interface RecommendationThresholds {
   skewMinRows: number;
 }
 
+/** The thresholds an admin may change at run time. */
+export type RecommendationLimits = Pick<
+  RecommendationThresholds,
+  | "vacuumMinDeadTuples"
+  | "vacuumDeadTuplePercent"
+  | "vacuumBloatPercent"
+  | "vacuumAoInvisiblePercent"
+  | "analyzeMinModifiedRows"
+  | "analyzeModifiedPercent"
+  | "skewMinCoefficient"
+>;
+
+export interface RecommendationLimitsState {
+  version: number;
+  /** True when the limits were changed in the UI. */
+  changed: boolean;
+  /** Why they cannot be changed. */
+  readOnly?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface RecommendationCounts {
   vacuum: number;
   analyze: number;
@@ -788,6 +810,7 @@ export interface RecommendationsResponse {
   durationMs: number;
   scannedTables: number;
   thresholds: RecommendationThresholds;
+  limits: RecommendationLimitsState;
   counts: RecommendationCounts;
   recommendations: RecommendationItem[];
   fromCache: boolean;

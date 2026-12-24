@@ -16,10 +16,12 @@
  * permissions and limitations under the License.
  */
 
-import { get, type RequestOptions } from "./http";
+import { get, post, type RequestOptions } from "./http";
 import type {
   ConfigAdvisorReport,
   HostConfigAdvisorReport,
+  RecommendationLimits,
+  RecommendationLimitsState,
   RecommendationsResponse,
 } from "./types";
 
@@ -28,6 +30,11 @@ export function getRecommendations(refresh = false, options: RequestOptions = {}
     `/api/recommendations${refresh ? "?refresh=true" : ""}`,
     options,
   );
+}
+
+/** Change the limits; null goes back to the config file. */
+export function setRecommendationLimits(version: number, limits: RecommendationLimits | null) {
+  return post<RecommendationLimitsState>("/api/recommendations/limits", { version, limits });
 }
 
 export function getConfigAdvisor(options: RequestOptions = {}) {

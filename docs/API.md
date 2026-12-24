@@ -809,7 +809,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification` | no | no | no | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -854,6 +854,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/cluster/failover-history` | Segment changes from `gp_configuration_history`, newest first. Query params: `from` and `to` (RFC 3339, both optional), `page` (default 1), `page_size` (default 50, at most 200). |
 | `GET` | `/api/storage` | Storage overview, cached for 2 minutes and shared by concurrent requests (`fromCache`, `stale`). Skew comes from a background job over the `recommendations.skew_max_tables` largest tables per database (`skewPending`, `skewCollectedAt`, `skewErrors`). Unreadable databases are listed in `databaseErrors`. `?refresh=true` reloads now. |
 | `GET` | `/api/recommendations` | Cached maintenance recommendations; an expired snapshot is returned while a background refresh runs. Skipped databases are listed in `databaseErrors`. `?refresh=true` waits for a new scan. |
+| `POST` | `/api/recommendations/limits` | Change the limits at run time: `{"version": 0, "limits": {"vacuumMinDeadTuples": 1000, "vacuumDeadTuplePercent": 20, "vacuumBloatPercent": 30, "vacuumAoInvisiblePercent": 10, "analyzeMinModifiedRows": 1000, "analyzeModifiedPercent": 20, "skewMinCoefficient": 50}}`; `limits: null` goes back to the config file. `version` is `limits.version` of `GET /api/recommendations`. Requires admin and is audited. HTTP 409 when the limits changed meanwhile or `recommendations.settings_file` is not set. |
 | `GET` | `/api/databases/tree` | Databases, schemas and top-level tables, cached for 1 minute (`?refresh=true` reloads). Leaf partitions are collapsed under their root (`partitionCount`); use `/api/databases/table` to list them. An unreadable database keeps its entry with `error` and is listed in `databaseErrors`. |
 
 ### Metric trends
@@ -999,6 +1000,10 @@ is reported as failed.
 |--------|------|-------------|
 | `GET` | `/api/alerts` | Active alerts, history, rules and `notifications[]`, the state of each notification channel: `name`, `type`, `lastSuccessAt`, `lastError` and `lastErrorAt` (the last failure, cleared by a success; never holds an address or a secret), `pending` (events waiting) and `dropped` (events given up on). Query alerts carry the shortened SQL in `queryText`. |
 | `POST` | `/api/alerts/ack` | Acknowledge an active alert: `{"id": "alert-000123"}`. Requires operator or admin. |
+| `POST` | `/api/alerts/rules/save` | Create an alert rule, or change the one with `rule.id`: `{"version": 3, "rule": {"name": "Hot host", "condition": "host_cpu_high", "enabled": true, "severity": "critical", "threshold": 95, "forSeconds": 60, "channels": ["oncall"]}}`. `condition` is the id of a built-in rule. `version` is `rulesVersion` of `GET /api/alerts`. Requires admin and is audited with the old and new rule. HTTP 400 for an invalid rule or a rule of the config file, 404 for an unknown id, 409 when the rules changed meanwhile or cannot be edited (`rulesReadOnly`). |
+| `POST` | `/api/alerts/rules/delete` | Delete a rule made in the UI: `{"version": 3, "id": "custom-1"}`. Requires admin; errors as above. |
+| `POST` | `/api/alerts/rules/mute` | Hold back the notifications of any rule: `{"version": 3, "id": "segment_down", "minutes": 60}`, at most 30 days; `0` ends the mute. Requires admin; errors as above. |
+| `GET` | `/api/alerts/rules/preview` | What a rule with `?condition=...&threshold=...` finds in the data of the last evaluation: `highest`, `total`, up to 5 `matches`, or `unavailable` with the reason. Requires admin. |
 | `POST` | `/api/alerts/test-notification` | Send a test message: `{"channel": "oncall"}`. Requires admin and is audited. Only a configured channel name is accepted; other fields return HTTP 400. Returns `{"ok": true}`, HTTP 404 for an unknown channel, or HTTP 502 when delivery fails. |
 
 ### Action Endpoints

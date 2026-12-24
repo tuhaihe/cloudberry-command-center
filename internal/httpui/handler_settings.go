@@ -263,6 +263,17 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	if !s.startedAt.IsZero() {
 		uptime = int64(time.Since(s.startedAt).Seconds())
 	}
+	monitoring := s.settings.monitoring
+	if s.alerts != nil {
+		// Rules created in the UI count too.
+		monitoring.AlertRuleCount, monitoring.EnabledAlertRuleCount = 0, 0
+		for _, rule := range s.alerts.Snapshot().Rules {
+			monitoring.AlertRuleCount++
+			if rule.Enabled {
+				monitoring.EnabledAlertRuleCount++
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, settingsResponse{
 		GeneratedAt: time.Now().UTC(),
 		ReadOnly:    true,
@@ -278,7 +289,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 			Build:             settingsBuildInfo(),
 		},
 		Security:   s.settings.security,
-		Monitoring: s.settings.monitoring,
+		Monitoring: monitoring,
 		SQLEditor:  s.settings.sqlEditor,
 	})
 }

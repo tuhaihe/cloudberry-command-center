@@ -23,11 +23,14 @@ import (
 	"time"
 
 	"github.com/apache/cloudberry-command-center/internal/gp"
+	"github.com/apache/cloudberry-command-center/internal/recommendations"
 )
 
 type recommendationsResponse struct {
 	*gp.RecommendationSnapshot
 	FromCache bool `json:"fromCache"`
+	// Limits says whether the thresholds were changed in the UI.
+	Limits recommendations.LimitsState `json:"limits"`
 }
 
 // handleGetRecommendations handles GET /api/recommendations. Add
@@ -45,7 +48,7 @@ func (s *Server) handleGetRecommendations(w http.ResponseWriter, r *http.Request
 	force := r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1"
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	snapshot, fromCache, err := s.recommendationService.Get(ctx, force)
+	result, err := s.recommendationService.Get(ctx, force)
 	if errors.Is(err, context.DeadlineExceeded) {
 		// The scan keeps running in the background; a retry picks it up.
 		writeJSONError(w, http.StatusServiceUnavailable, "recommendations are still being collected; retry in a moment")
@@ -56,5 +59,36 @@ func (s *Server) handleGetRecommendations(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, recommendationsResponse{RecommendationSnapshot: snapshot, FromCache: fromCache})
+	writeJSON(w, http.StatusOK, recommendationsResponse{RecommendationSnapshot: result.Snapshot, FromCache: result.FromCache, Limits: result.Limits})
+}
+
+type setRecommendationLimitsRequest struct {
+	Version int64 `json:"version"`
+	// Limits is null to go back to the values of the config file.
+	Limits *recommendations.Limits `json:"limits"`
+}
+
+// handleSetRecommendationLimits handles POST /api/recommendations/limits.
+func (s *Server) handleSetRecommendationLimits(w http.ResponseWriter, r *http.Request) {
+	if s.recommendationService == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "recommendations service is not configured")
+		return
+	}
+	var request setRecommendationLimitsRequest
+	if !validateActionRequest(w, r) || !decodeJSONBodyStrict(w, r, &request) {
+		return
+	}
+	before, after, err := s.recommendationService.SetLimits(request.Limits, request.Version, requestUser(r))
+	switch {
+	case err == nil:
+		recordActionItems(w, []actionItem{{target: "old=" + auditJSON(before) + " new=" + auditJSON(after), status: http.StatusOK}})
+		writeJSON(w, http.StatusOK, s.recommendationService.LimitsState())
+	case errors.Is(err, recommendations.ErrInvalid):
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, recommendations.ErrConflict), errors.Is(err, recommendations.ErrReadOnly):
+		writeJSONError(w, http.StatusConflict, err.Error())
+	default:
+		s.logger.Errorf("set recommendation limits: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "the limits could not be saved, see the server log")
+	}
 }

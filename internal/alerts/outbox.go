@@ -17,9 +17,11 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -36,8 +38,13 @@ const (
 	eventFired     = "fired"
 	eventEscalated = "escalated"
 	eventResolved  = "resolved"
-	eventTest      = "test"
+	// eventClosed ends an alert because its rule was changed, disabled or
+	// deleted. The condition may still hold.
+	eventClosed = "closed"
+	eventTest   = "test"
 )
+
+func endsAlert(eventType string) bool { return eventType == eventResolved || eventType == eventClosed }
 
 const (
 	// maxChannelEvents caps the events one channel may have waiting.
@@ -69,7 +76,7 @@ type outboxEvent struct {
 
 // urgent events are sent without waiting for the group.
 func (e outboxEvent) urgent() bool {
-	return !e.Repeat && e.Type != eventResolved && e.Alert.Severity == "critical"
+	return !e.Repeat && !endsAlert(e.Type) && e.Alert.Severity == "critical"
 }
 
 // channelRecord remembers what a channel was told about one active alert. An
@@ -140,8 +147,14 @@ type channel struct {
 	inFlight      map[string]struct{}
 }
 
+// takesSeverity applies the min_severity of the channel.
+func (c *channel) takesSeverity(severity string) bool {
+	return c.cfg.MinSeverity != "critical" || severity == "critical"
+}
+
+// matches applies the filters of the channel to an alert of a built-in rule.
 func (c *channel) matches(alert *Alert) bool {
-	if c.cfg.MinSeverity == "critical" && alert.Severity != "critical" {
+	if !c.takesSeverity(alert.Severity) {
 		return false
 	}
 	if len(c.rules) == 0 {
@@ -249,13 +262,80 @@ func eventID(alert *Alert, eventType string, sequence int) string {
 	return fmt.Sprintf("%s-%s:%s:%d", alert.ID, strconv.FormatInt(alert.FiredAt.UnixMilli(), 36), eventType, sequence)
 }
 
+// wantsLocked reports whether alert goes to c. A rule created in the UI names
+// its channels; for a built-in rule the channel decides.
+func (s *Service) wantsLocked(c *channel, alert *Alert) bool {
+	if rule := s.rules.find(alert.RuleID); rule != nil {
+		return slices.Contains(rule.Channels, c.cfg.Name) && c.takesSeverity(alert.Severity)
+	}
+	// Without the rules file it is not known which channels a rule names.
+	return !isCustomRule(alert.RuleID) && c.matches(alert)
+}
+
 // notifyActiveLocked queues a fired or escalated event on every channel that
-// wants the alert.
+// wants the alert. While the rule is muted the event is held back.
 func (s *Service) notifyActiveLocked(alert *Alert, eventType string) {
+	eventType = cmp.Or(alert.HeldEvent, eventType)
+	alert.HeldEvent = ""
+	if s.mutedLocked(alert.RuleID) {
+		alert.HeldEvent = eventType
+		return
+	}
 	for _, c := range s.channels {
-		if c.matches(alert) {
+		_, told := s.notify.Notified[alert.ID][c.cfg.Name]
+		if s.wantsLocked(c, alert) && (!told || eventType != eventFired) {
 			s.queueActiveLocked(c, alert, eventType, false)
 		}
+	}
+}
+
+// releaseHeldLocked sends what was held back by a mute that is over, for alerts
+// that are still active.
+func (s *Service) releaseHeldLocked() {
+	if s.rulesErr != nil {
+		// The mutes are in the file that could not be read.
+		return
+	}
+	for _, fingerprint := range slices.Sorted(maps.Keys(s.active)) {
+		alert := s.active[fingerprint]
+		if _, clearing := s.clearing[fingerprint]; alert.HeldEvent == "" || clearing || s.mutedLocked(alert.RuleID) {
+			continue
+		}
+		s.notifyActiveLocked(alert, alert.HeldEvent)
+		s.dirty = true
+	}
+}
+
+// holdQueuedLocked takes back the notifications of a rule that wait to be sent,
+// so that a mute works at once. They are sent when the mute is over.
+func (s *Service) holdQueuedLocked(ruleID string) {
+	for _, alert := range s.active {
+		if alert.RuleID != ruleID {
+			continue
+		}
+		records := s.notify.Notified[alert.ID]
+		for _, c := range s.channels {
+			name := c.cfg.Name
+			s.notify.Outbox[name] = slices.DeleteFunc(s.notify.Outbox[name], func(e outboxEvent) bool {
+				if _, sending := c.inFlight[e.EventID]; sending || e.Alert.ID != alert.ID {
+					return false
+				}
+				record := records[name]
+				if e.Type == eventEscalated {
+					record.Escalated--
+				} else {
+					record.Fired--
+				}
+				if records[name] = record; record.Fired+record.Escalated <= 0 {
+					delete(records, name)
+				}
+				if !e.Repeat && alert.HeldEvent != eventFired {
+					alert.HeldEvent = e.Type
+				}
+				return true
+			})
+		}
+		s.dirty = true
 	}
 }
 
@@ -282,16 +362,21 @@ func (s *Service) queueActiveLocked(c *channel, alert *Alert, eventType string, 
 	})
 }
 
-// notifyResolvedLocked queues a resolved event on the channels that were told
-// about the alert.
-func (s *Service) notifyResolvedLocked(alert *Alert) {
+// notifyEndedLocked queues a resolved or closed event on the channels that were
+// told about the alert, also while the rule is muted: the receiver would keep
+// the alert open otherwise.
+func (s *Service) notifyEndedLocked(alert *Alert) {
+	eventType := eventResolved
+	if alert.CloseReason != "" {
+		eventType = eventClosed
+	}
 	records := s.notify.Notified[alert.ID]
 	for _, c := range s.channels {
 		if _, told := records[c.cfg.Name]; !told || !c.cfg.ShouldSendResolved() {
 			continue
 		}
 		s.enqueueLocked(c, outboxEvent{
-			EventID: eventID(alert, eventResolved, 1), Type: eventResolved, Alert: *alert, CreatedAt: s.now(),
+			EventID: eventID(alert, eventType, 1), Type: eventType, Alert: *alert, CreatedAt: s.now(),
 		})
 	}
 	delete(s.notify.Notified, alert.ID)
@@ -313,7 +398,7 @@ func (s *Service) queueRepeatsLocked() {
 	sort.Strings(fingerprints)
 	for _, fingerprint := range fingerprints {
 		alert := s.active[fingerprint]
-		if alert.Severity != "critical" || alert.AcknowledgedAt != nil {
+		if alert.Severity != "critical" || alert.AcknowledgedAt != nil || s.mutedLocked(alert.RuleID) {
 			continue
 		}
 		if _, clearing := s.clearing[fingerprint]; clearing {
@@ -321,7 +406,7 @@ func (s *Service) queueRepeatsLocked() {
 		}
 		for _, c := range s.channels {
 			record, told := s.notify.Notified[alert.ID][c.cfg.Name]
-			if !told || !c.matches(alert) || now.Sub(record.LastAt) < interval {
+			if !told || !s.wantsLocked(c, alert) || now.Sub(record.LastAt) < interval {
 				continue
 			}
 			// A channel that is down needs no second copy of the same alert.
@@ -376,7 +461,7 @@ func (s *Service) enforceCapLocked(c *channel) {
 		events := s.notify.Outbox[name]
 		index := -1
 		for _, droppable := range []func(outboxEvent) bool{
-			func(e outboxEvent) bool { return e.Type == eventResolved },
+			func(e outboxEvent) bool { return endsAlert(e.Type) },
 			func(e outboxEvent) bool { return e.Alert.Severity != "critical" },
 			func(outboxEvent) bool { return true },
 		} {
@@ -595,23 +680,33 @@ func (s *Service) HasChannels() bool {
 	return len(s.channels) > 0
 }
 
-// OutageReported reports whether a coordinator_unreachable alert is active and
-// every channel is done with it.
+// OutageReported reports whether every enabled rule about an unreachable
+// coordinator has fired and every channel is done with the alerts.
 func (s *Service) OutageReported() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, alert := range s.active {
-		if alert.RuleID != "coordinator_unreachable" {
-			continue
+	const condition = "coordinator_unreachable"
+	fingerprints := []string{}
+	if s.cfg.CoordinatorUnreachable.Enabled {
+		fingerprints = append(fingerprints, condition+":")
+	}
+	for _, rule := range s.rules.Rules {
+		if rule.Enabled && rule.Condition == condition {
+			fingerprints = append(fingerprints, rule.ID+"|"+condition+":")
+		}
+	}
+	for _, fingerprint := range fingerprints {
+		alert, active := s.active[fingerprint]
+		if !active {
+			return false
 		}
 		for _, c := range s.channels {
 			if slices.ContainsFunc(s.notify.Outbox[c.cfg.Name], func(e outboxEvent) bool { return e.Alert.ID == alert.ID }) {
 				return false
 			}
 		}
-		return true
 	}
-	return false
+	return len(fingerprints) > 0
 }
 
 func (s *Service) channelStatusesLocked() []ChannelStatus {
@@ -619,7 +714,7 @@ func (s *Service) channelStatusesLocked() []ChannelStatus {
 	for _, c := range s.channels {
 		stats := s.notify.Channels[c.cfg.Name]
 		statuses = append(statuses, ChannelStatus{
-			Name: c.cfg.Name, Type: c.cfg.Type,
+			Name: c.cfg.Name, Type: c.cfg.Type, MinSeverity: c.cfg.MinSeverity,
 			LastSuccessAt: stats.LastSuccessAt, LastError: stats.LastError, LastErrorAt: stats.LastErrorAt,
 			Pending: len(s.notify.Outbox[c.cfg.Name]), Dropped: stats.Dropped,
 		})

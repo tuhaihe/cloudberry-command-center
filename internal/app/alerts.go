@@ -35,8 +35,12 @@ func (app *AgentApp) RunAlerts(ctx context.Context) {
 		return
 	}
 	gatherer := &alertGatherer{server: app.getCoordinatorServer, maxHostDataAge: max(3*app.Config.ProcfsRefreshInterval, time.Minute)}
-	if app.Config.Alerts.CoordinatorUnreachable.Enabled {
-		gatherer.probe = app.probeCoordinator
+	gatherer.probe = func(ctx context.Context) error {
+		// Rules can change at run time.
+		if _, used := app.alertService.ConditionUse("coordinator_unreachable"); !used {
+			return nil
+		}
+		return app.probeCoordinator(ctx)
 	}
 	go app.alertService.Run(ctx, gatherer.gather)
 }
@@ -55,14 +59,18 @@ const maxOutageNoticeWait = 2 * time.Minute
 // answers or when there is nobody to notify.
 func (app *AgentApp) awaitOutageNotice(ctx context.Context, probe func(context.Context) error) {
 	cfg := app.Config.Alerts
-	if app.alertService == nil || !cfg.Enabled || !cfg.CoordinatorUnreachable.Enabled || !app.alertService.HasChannels() {
+	if app.alertService == nil || !cfg.Enabled || !app.alertService.HasChannels() {
+		return
+	}
+	outageFor, used := app.alertService.ConditionUse("coordinator_unreachable")
+	if !used {
 		return
 	}
 	if probe(ctx) == nil {
 		return
 	}
 	// Two evaluations to see the outage and its duration, then one delivery.
-	limit := min(cfg.CoordinatorUnreachable.For+2*cfg.EvaluationInterval+30*time.Second, maxOutageNoticeWait)
+	limit := min(outageFor+2*cfg.EvaluationInterval+30*time.Second, maxOutageNoticeWait)
 	app.L().Warnf("the coordinator is unreachable; waiting up to %s to send the alert before exiting", limit)
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -101,7 +109,7 @@ type alertDataServer interface {
 // alertGatherer collects the input of one alert evaluation.
 type alertGatherer struct {
 	server alertDataServer
-	// probe checks the coordinator; nil when coordinator_unreachable is off.
+	// probe checks the coordinator; nil skips the check.
 	probe func(context.Context) error
 	// maxHostDataAge is the age after which host data says nothing about now.
 	maxHostDataAge time.Duration
