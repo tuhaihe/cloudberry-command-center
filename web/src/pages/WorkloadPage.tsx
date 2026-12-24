@@ -139,7 +139,7 @@ export default function WorkloadPage() {
             showIcon
             style={{ marginBottom: 16 }}
             message="Read-only resource queue view"
-            description="This cluster uses resource queues. Settings, assigned roles and live holders/waiters are shown from pg_resqueue and gp_toolkit.gp_resqueue_status. Queue editing and workload rules are follow-up work."
+            description="This cluster uses resource queues. Settings, assigned roles and live holders/waiters are shown from pg_resqueue and gp_toolkit.gp_resqueue_status. Queues cannot be edited here yet."
           />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
             <Stat label="Resource queues" value={queues.length} />
