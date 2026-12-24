@@ -38,6 +38,7 @@ import { confirmWithReason } from "../components/confirmWithReason";
 import ErrorAlert from "../components/ErrorAlert";
 import ExportButton from "../components/ExportButton";
 import QueryStatusBadge from "../components/QueryStatusBadge";
+import PlanCheckerTab from "./PlanCheckerTab";
 import QueryHistoryTab from "./QueryHistoryTab";
 import { useCan, useCanCancelQueryOf } from "../hooks/useCan";
 
@@ -394,14 +395,15 @@ function RunningQueriesPage() {
 
 export default function QueriesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get("tab") === "history" ? "history" : "running";
+  const tab = searchParams.get("tab");
+  const activeTab = tab === "history" || tab === "plan-checker" ? tab : "running";
 
   const handleTabChange = (key: string) => {
     const next = new URLSearchParams(searchParams);
-    if (key === "history") {
-      next.set("tab", "history");
-    } else {
+    if (key === "running") {
       next.delete("tab");
+    } else {
+      next.set("tab", key);
     }
     setSearchParams(next, { replace: true });
   };
@@ -415,6 +417,7 @@ export default function QueriesPage() {
         items={[
           { key: "running", label: "Running", children: <RunningQueriesPage /> },
           { key: "history", label: "History", children: <QueryHistoryTab /> },
+          { key: "plan-checker", label: "Plan checker", children: <PlanCheckerTab /> },
         ]}
       />
     </div>

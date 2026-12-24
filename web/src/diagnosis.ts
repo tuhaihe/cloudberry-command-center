@@ -22,6 +22,7 @@ import type {
   QueryRuntimeReplayResponse,
   SegmentMetricsInfo,
 } from "./api/client";
+import { parsePlan, type ParsedPlan, type PlanNode } from "./planChecker";
 import { tableBrowserPath } from "./tableLinks";
 import { formatBytes, formatFractionAsPercent } from "./format";
 
@@ -34,7 +35,7 @@ export interface DiagnosisLink {
 
 export interface DiagnosisFinding {
   id: string;
-  category: "spill" | "skew" | "wait" | "motion" | "cpu";
+  category: "spill" | "skew" | "wait" | "motion" | "cpu" | "estimate";
   severity: DiagnosisSeverity;
   title: string;
   summary: string;
@@ -151,6 +152,35 @@ export function diagnosisSourceFromHistory(detail: QueryHistoryDetail): QueryDia
   };
 }
 
+/** A pasted plan has no counters of a real query, so only the plan rules find something. */
+export function diagnosisSourceFromPlan(plan: ParsedPlan): QueryDiagnosisSource {
+  return {
+    queryText: "",
+    database: "",
+    // Only the node lines: a filter can be very long, and it is not evidence.
+    planText: plan.nodes.map((node) =>
+      `${node.title}${node.slice === null ? "" : `  (slice${node.slice}${node.segments === null ? "" : `; segments: ${node.segments}`})`}`).join("\n"),
+    analyzeText: plan.analyzed ? plan.text : "",
+    status: "",
+    durationSeconds: 0,
+    userSeconds: 0,
+    kernelSeconds: 0,
+    spillBytes: plan.spillBytes,
+    spillFiles: 0,
+    totalTupleCount: 0,
+    totalNtuples: 0,
+    totalNloops: 0,
+    querySlices: 0,
+    networkSentBytes: 0,
+    blockedBySessId: 0,
+    waitMode: "",
+    waitEventType: "",
+    waitEvent: "",
+    rsgName: "",
+    segmentMetrics: [],
+  };
+}
+
 function cellCPU(cell: { runtimeMetrics: { utime: number; stime: number } | null }): number {
   return numberOrZero(cell.runtimeMetrics?.utime) + numberOrZero(cell.runtimeMetrics?.stime);
 }
@@ -249,12 +279,13 @@ function spillFinding(
     category: "spill",
     severity,
     title: "Spill to workfiles detected",
-    summary: `The query spilled ${formatBytes(spillBytes)} across ${spillFiles} file${spillFiles === 1 ? "" : "s"}.`,
+    // A plan has the size but not the number of files.
+    summary: `The query spilled ${formatBytes(spillBytes)}${spillFiles > 0 ? ` across ${spillFiles} file${spillFiles === 1 ? "" : "s"}` : ""}.`,
     evidence: [
-      `Spill total: ${formatBytes(spillBytes)} (${spillFiles} file${spillFiles === 1 ? "" : "s"}).`,
+      `Spill total: ${formatBytes(spillBytes)}${spillFiles > 0 ? ` (${spillFiles} file${spillFiles === 1 ? "" : "s"})` : ""}.`,
       replaySpill > 0
         ? `Peak retained procfs spill: ${formatBytes(replaySpill)}.`
-        : "Spill is reported by the query metrics.",
+        : spillFiles > 0 ? "Spill is reported by the query metrics." : "Spill is reported without a number of files.",
     ],
     suggestion: "Review statement_mem and the resource group memory limit; inspect the plan for the operator producing the workfiles.",
     links: [
@@ -425,11 +456,38 @@ function motionFinding(source: QueryDiagnosisSource): DiagnosisFinding | null {
   };
 }
 
+const MIN_ESTIMATE_RATIO = 10;
+const MIN_ESTIMATE_ROWS = 1000;
+
+// Only too low estimates count. A LIMIT above a node makes it return fewer rows
+// than estimated, and that is not a mistake of the planner.
+function rowEstimateFinding(nodes: PlanNode[]): DiagnosisFinding | null {
+  const wrong = nodes
+    .flatMap((node) => (node.actual ? [{ node, actual: node.actual.rows, ratio: node.actual.rows / Math.max(1, node.rows) }] : []))
+    .filter((item) => item.actual >= MIN_ESTIMATE_ROWS && item.ratio >= MIN_ESTIMATE_RATIO)
+    // The deepest one first: an error is carried up to the nodes above it.
+    .sort((left, right) => right.node.depth - left.node.depth || right.ratio - left.ratio);
+  if (wrong.length === 0) return null;
+  return {
+    id: "diagnosis-row-estimate",
+    category: "estimate",
+    severity: "warning",
+    title: "More rows than the planner expected",
+    summary: `${wrong.length} plan ${wrong.length === 1 ? "node" : "nodes"} returned at least ${MIN_ESTIMATE_RATIO} times the estimated rows.`,
+    evidence: wrong.slice(0, 3).map(({ node, actual, ratio }) =>
+      `${node.title}: ${actual.toLocaleString()} rows, estimated ${node.rows.toLocaleString()} (${Math.round(ratio).toLocaleString()}×).`),
+    suggestion: "Run ANALYZE on the tables below the first node in this list; wrong estimates lead to a bad join order and too little memory.",
+    links: [{ label: "Open Recommendations", to: "/recommendations" }],
+  };
+}
+
 export function diagnoseQuery(
   source: QueryDiagnosisSource,
   replay: QueryRuntimeReplayResponse | null | undefined,
 ): DiagnosisReport {
   const expectedSegments = parseExpectedSegments(source.planText);
+  const analyzed = source.analyzeText ? parsePlan(source.analyzeText) : null;
+  const analyzedNodes = analyzed && "plan" in analyzed && analyzed.plan.analyzed ? analyzed.plan.nodes : [];
   const frame = latestFrame(replay);
   const observedSegments = frame
     ? Array.from(new Set(frame.cells.filter((cell) => cell.segindex >= 0).map((cell) => cell.segindex))).sort(
@@ -443,10 +501,11 @@ export function diagnoseQuery(
     waitFinding(source),
     lowCPUFinding(source),
     motionFinding(source),
+    rowEstimateFinding(analyzedNodes),
   ].filter((finding): finding is DiagnosisFinding => finding !== null);
   const order: Record<DiagnosisSeverity, number> = { critical: 0, warning: 1, info: 2 };
   findings.sort((left, right) => order[left.severity] - order[right.severity]);
-  const notEvaluated = ["Per-node estimated-vs-actual rows: structured EXPLAIN ANALYZE data is not available."];
+  const notEvaluated = analyzedNodes.length > 0 ? [] : ["Estimated and actual rows of each node: there is no EXPLAIN ANALYZE output."];
   return {
     findings,
     hotspots: replayHotspots(replay, source.planText),
