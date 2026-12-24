@@ -847,9 +847,10 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/cluster/info` | Database identity parsed from the coordinator `SELECT version()` string: `system`, `version`, `postgresVersion`, `build`, `platform`, and the raw `raw` value. |
 | `GET` | `/api/cluster/xid-age` | Worst per-database XID/MXID age across the coordinator and all segments, plus wraparound percentage and remaining transactions. |
 | `GET` | `/api/cluster/replication` | Per-content primary/mirror WAL stream state, sync state/error, write/flush/replay lag, and LSN positions. |
-| `GET` | `/api/cluster/vacuum` | Current per-segment VACUUM progress, autovacuum worker count, and VACUUM backlog from the Recommendations snapshot. Add `?refresh=true` to force a recommendations rescan. |
-| `GET` | `/api/storage` | Storage overview, cached for 2 minutes and shared by concurrent requests (`fromCache`, `stale`). Skew comes from a background job over the `recommendations.skew_max_tables` largest tables per database (`skewPending`, `skewCollectedAt`, `skewErrors`). Unreadable databases are listed in `databaseErrors`. `?refresh=true` reloads now. |
-| `GET` | `/api/recommendations` | Cached maintenance recommendations; an expired snapshot is returned while a background refresh runs. Skipped databases are listed in `databaseErrors`. `?refresh=true` waits for a new scan. |
+| `GET` | `/api/cluster/vacuum` | Current per-segment VACUUM progress, autovacuum worker count, and the VACUUM backlog of the last maintenance scan. |
+| `GET` | `/api/storage` | Database sizes and spill files, cached for 2 minutes and shared by concurrent requests (`fromCache`, `stale`; `?refresh=true` reloads now), and disk use with `forecasts[]`. `schemas[]`, `tables[]` and `skew[]` come from the last maintenance scan (`scannedAt`, `skewCheckedAt`, `databaseErrors`). |
+| `GET` | `/api/tables/activity`, `/api/tables/growth`, `/api/tables/history` | Use and size of tables, see [Table insights](#table-insights). |
+| `GET` | `/api/recommendations` | Result, schedule and state of the maintenance scan. It never starts one, see [Maintenance scan](#maintenance-scan). |
 | `GET` | `/api/databases/tree` | Databases, schemas and top-level tables, cached for 1 minute (`?refresh=true` reloads). Leaf partitions are collapsed under their root (`partitionCount`); use `/api/databases/table` to list them. An unreadable database keeps its entry with `error` and is listed in `databaseErrors`. |
 
 ### Metric trends
@@ -866,6 +867,43 @@ Each frame has `cluster.metrics` and `hosts[].metrics`, and `max` with the highe
 frame covers several samples. A metric that is missing is not known; it does not mean 0. CPU values
 are fractions from 0 to 1. `hostReadBytesPerSec` / `hostWriteBytesPerSec` cover all disk I/O of the
 host, `queryReadBytesPerSec` / `queryWriteBytesPerSec` only the query processes.
+
+### Maintenance scan
+
+| Method | Path | Role | Description |
+|--------|------|------|-------------|
+| `GET` | `/api/recommendations` | basic | `recommendations[]`, `counts` by kind, `thresholds`, `databases[]` (`scannedAt`, `durationMs`, `tables`, `warnings[]`), `databaseErrors[]` and `scan` |
+| `POST` | `/api/recommendations/run` | operator | Start a full scan. `202` with the state; `409` when one is running. |
+| `POST` | `/api/recommendations/schedule` | admin | `{"enabled": true, "start": "01:00", "end": "05:00", "version": 0}`. `version` is `scan.version` of the schedule that was edited; `409` when it was changed meanwhile or when `recommendations.state_file` is not set. |
+
+`scan` has `schedule`, `fromConfig`, `version`, `editable`, `timeZone`, `nextRun`, `running` and
+`lastRun`. The `outcome` of a run is `completed`, `partial` (some databases failed), `failed`,
+`out_of_time` or `interrupted`.
+
+A recommendation has `kind` (`VACUUM`, `FREEZE`, `ANALYZE`, `REINDEX`, `SKEW`), `severity`, `score`
+(100 is the threshold), `reason`, `measurements[]`, `suggestion` (SQL), `lock` and `cost`. A finding
+about partitions is reported once for the table, with `partitionCount` and the worst `partitions[]`.
+
+### Table insights
+
+All three are read-only and need the basic role. Bad parameters return `400`.
+
+- `GET /api/tables/activity?database=&search=&use=&days=30&minBytes=&sort=size&order=desc&page=1&pageSize=20`
+  lists the largest tables of each database. `use` is `cold` (no read for `days`, and observed for at
+  least as long), `unclear` (no known read, but observed for a shorter time) or `read`. `sort` is
+  `size`, `lastRead`, `lastWrite` or `name`. The answer has the sums `cold`, `unclear`, `read` and
+  `other` (tables that are not listed). `databases[]` says where the data comes from: `source` is
+  `gp_relaccess_stats` or `counters`, and `relaccess` is `active`, `disabled`, `not_installed`,
+  `not_loaded`, `not_available` or `failed`. With `counters`, `lastRead` and `lastWrite` are the time
+  of the scan that saw the change, and `reads` and `writes` are `null`.
+- `GET /api/tables/growth?days=30&database=&search=&page=1&pageSize=20` returns `databases[]`,
+  `points[]` for a chart and `items[]`, the fastest growing tables first. `bytesPerDay` is `null` when
+  the sizes span less than a day.
+- `GET /api/tables/history?database=&schema=&table=&days=30` returns `use` and the size `points[]` of
+  one table. `use` is `null` when the last scan does not list the table.
+
+`growth` and `history` read ClickHouse. `history.available` is `false`, with a `reason`, when it is
+not configured or its schema is too old; `502` means that it did not answer.
 
 ### Settings Endpoint
 
@@ -953,7 +991,7 @@ UI renders this response as a read-only view; changing values requires editing
 |--------|------|-------------|
 | `GET` | `/api/cluster/xid-age` | `databases[]` entries have `database`, `xidAge`, `mxidAge`, `xidWraparoundPercent`, `mxidWraparoundPercent`, `wraparoundPercent` (worst of XID/MXID), and `remaining`. `age()` and `mxid_age()` are evaluated locally on the coordinator and each segment before taking the worst value. `maxXidAge`, `maxMxidAge`, `maxXidWraparoundPercent`, `maxMxidWraparoundPercent`, and `maxWraparoundPercent` are the report maxima. All databases (including templates) are included; ages are cumulative, not time-window values. `wraparoundLimit` is `2147483647`. |
 | `GET` | `/api/cluster/replication` | `summary` contains `streams`, `streaming`, `synchronized`, `notSynchronized`, and `maxReplayLagSeconds`. Each `streams[]` entry has `content` (`-1` = coordinator standby), `primaryHost`, `mirrorHost`, `state`, `syncState`, `syncError`, `writeLagSeconds`, `flushLagSeconds`, `replayLagSeconds` (nullable), and `sentLsn`/`writeLsn`/`flushLsn`/`replayLsn`. |
-| `GET` | `/api/cluster/vacuum` | `progress[]` unions coordinator-local `pg_stat_progress_vacuum` (segmentId `-1`) with `gp_dist_random('pg_stat_progress_vacuum')` and includes `segmentId`, `pid`, `database`, `relation`, `phase`, and heap-block/dead-tuple counters. `inProgress` and `autovacuumWorkers` are summary counts. `backlog[]` is the VACUUM subset of the Recommendations snapshot, with `backlogTotal`, `backlogFromCache`, and an optional non-fatal `backlogError`. |
+| `GET` | `/api/cluster/vacuum` | `progress[]` unions coordinator-local `pg_stat_progress_vacuum` (segmentId `-1`) with `gp_dist_random('pg_stat_progress_vacuum')` and includes `segmentId`, `pid`, `database`, `relation`, `phase`, and heap-block/dead-tuple counters. `inProgress` and `autovacuumWorkers` are summary counts. `backlog[]` has the VACUUM recommendations of the last maintenance scan, with `backlogTotal` and an optional non-fatal `backlogError`. |
 
 The XID and replication responses also feed built-in alert rules `xid_age_high`
 (threshold in percent of the XID or MXID wraparound limit, default 50; detail
