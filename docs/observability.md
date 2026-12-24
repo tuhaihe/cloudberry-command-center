@@ -96,7 +96,9 @@ and `unknown` by default.
 - A host whose agent does not answer disappears with the next snapshot. When collection stops, all
   `cloudberry_*` metrics disappear after three and a half refresh intervals.
 - The resource group metrics are collected every 30 seconds, and only when a ClickHouse target is
-  enabled and the cluster uses resource groups.
+  enabled and the cluster uses resource groups. They come from the database, so a host whose agent is
+  down still has them.
+- The network and disk counters cover physical devices. A container without such a device has none.
 
 The older metrics about Command Center itself keep their names, see
 [Prometheus metrics](performance-tuning.md#prometheus-metrics). Some look similar but count something
