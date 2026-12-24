@@ -1,0 +1,321 @@
+-- Licensed to the Apache Software Foundation (ASF) under one or more
+-- contributor license agreements. See the NOTICE file distributed
+-- with this work for additional information regarding copyright
+-- ownership. The ASF licenses this file to You under the Apache
+-- License, Version 2.0 (the "License"); you may not use this file
+-- except in compliance with the License. You may obtain a copy of the
+-- License at
+--
+--    http://www.apache.org/licenses/LICENSE-2.0
+--
+-- Unless required by applicable law or agreed to in writing, software
+-- distributed under the License is distributed on an "AS IS" BASIS,
+-- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+-- implied. See the License for the specific language governing
+-- permissions and limitations under the License.
+-- Needs shared_preload_libraries = 'query_assignment' and resource groups.
+-- start_ignore
+DROP EXTENSION IF EXISTS query_assignment;
+NOTICE:  extension "query_assignment" does not exist, skipping
+DROP ROLE IF EXISTS qa_user;
+NOTICE:  role "qa_user" does not exist, skipping
+DROP ROLE IF EXISTS qa_admin;
+NOTICE:  role "qa_admin" does not exist, skipping
+DROP RESOURCE GROUP qa_own;
+ERROR:  resource group "qa_own" does not exist
+DROP RESOURCE GROUP qa_etl;
+ERROR:  resource group "qa_etl" does not exist
+DROP RESOURCE GROUP qa_bi;
+ERROR:  resource group "qa_bi" does not exist
+-- end_ignore
+CREATE EXTENSION query_assignment;
+CREATE RESOURCE GROUP qa_own WITH (cpu_max_percent=10, concurrency=5);
+CREATE RESOURCE GROUP qa_etl WITH (cpu_max_percent=10, concurrency=5);
+CREATE RESOURCE GROUP qa_bi WITH (cpu_max_percent=10, concurrency=5);
+CREATE ROLE qa_user RESOURCE GROUP qa_own;
+CREATE ROLE qa_admin SUPERUSER;
+NOTICE:  resource group required -- using admin resource group "admin_group"
+CREATE FUNCTION my_group() RETURNS text LANGUAGE sql SECURITY DEFINER AS
+  'SELECT rsgname FROM pg_stat_activity WHERE pid = pg_backend_pid()';
+CREATE FUNCTION my_rule() RETURNS text LANGUAGE sql SECURITY DEFINER AS
+  'SELECT rule FROM query_assignment.sessions() WHERE pid = pg_backend_pid()';
+-- No rules yet.
+SET ROLE qa_user;
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_own   | 
+(1 row)
+
+RESET ROLE;
+-- The first rule that matches wins. All tags of a rule must be there.
+SELECT query_assignment.set_rules($$[
+  {"name": "off", "group": "qa_bi", "tags": "app=etl", "enabled": false},
+  {"name": "nightly", "group": "qa_bi", "tags": "app=etl; run=nightly"},
+  {"name": "etl", "group": "qa_etl", "tags": "app=etl"},
+  {"name": "report", "group": "qa_bi", "role": "qa_user", "database": "contrib_regression", "application": "report"},
+  {"name": "gone", "group": "qa_missing", "tags": "app=gone"},
+  {"name": "system", "group": "system_group", "tags": "app=system"},
+  {"name": "admin", "group": "qa_bi", "role": "qa_admin", "tags": "app=admin"}
+]$$) IS NOT NULL AS saved;
+ saved 
+-------
+ t
+(1 row)
+
+SELECT r->>'enabled' AS enabled, r->>'name' AS name, r->>'group' AS "group", r->>'role' AS role,
+       r->>'database' AS database, r->>'application' AS application, r->>'tags' AS tags
+  FROM query_assignment.rules(), json_array_elements(rules) r;
+ enabled |  name   |    group     |   role   |      database      | application |         tags         
+---------+---------+--------------+----------+--------------------+-------------+----------------------
+ false   | off     | qa_bi        |          |                    |             | app=etl
+ true    | nightly | qa_bi        |          |                    |             | app=etl; run=nightly
+ true    | etl     | qa_etl       |          |                    |             | app=etl
+ true    | report  | qa_bi        | qa_user  | contrib_regression | report      | 
+ true    | gone    | qa_missing   |          |                    |             | app=gone
+ true    | system  | system_group |          |                    |             | app=system
+ true    | admin   | qa_bi        | qa_admin |                    |             | app=admin
+(7 rows)
+
+SET ROLE qa_user;
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_own   | 
+(1 row)
+
+SET query_assignment.tags = 'app=etl';
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_etl   | etl
+(1 row)
+
+SET query_assignment.tags = 'run=nightly;; x=y ;app=etl;';
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_bi    | nightly
+(1 row)
+
+-- A longer value is another tag.
+SET query_assignment.tags = 'app=etl2;xapp=etl';
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_own   | 
+(1 row)
+
+SET application_name = 'report';
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_bi    | report
+(1 row)
+
+RESET application_name;
+-- A group that does not exist or cannot run queries: the group of the role.
+SET query_assignment.tags = 'app=gone';
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_own   | gone
+(1 row)
+
+SET query_assignment.tags = 'app=system';
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_own   | system
+(1 row)
+
+-- A transaction keeps its group.
+SET query_assignment.tags = 'app=etl';
+BEGIN;
+SELECT my_group();
+ my_group 
+----------
+ qa_etl
+(1 row)
+
+SET query_assignment.tags = '';
+SELECT my_group();
+ my_group 
+----------
+ qa_etl
+(1 row)
+
+COMMIT;
+SELECT my_group();
+ my_group 
+----------
+ qa_own
+(1 row)
+
+-- A superuser needs a rule that names the role.
+SET ROLE qa_admin;
+SET query_assignment.tags = 'app=etl';
+SELECT my_group(), my_rule();
+  my_group   | my_rule 
+-------------+---------
+ admin_group | 
+(1 row)
+
+SET query_assignment.tags = 'app=admin';
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_bi    | admin
+(1 row)
+
+RESET ROLE;
+RESET query_assignment.tags;
+-- The check gives the same answers.
+SELECT * FROM query_assignment.check_session('qa_user', 'any', 'psql', 'app=etl');
+ rule | rule_group | role_group 
+------+------------+------------
+ etl  | qa_etl     | qa_own
+(1 row)
+
+SELECT * FROM query_assignment.check_session('qa_user', 'any', 'psql', '');
+ rule | rule_group | role_group 
+------+------------+------------
+      |            | qa_own
+(1 row)
+
+SELECT * FROM query_assignment.check_session('qa_user', 'contrib_regression', 'report', '');
+  rule  | rule_group | role_group 
+--------+------------+------------
+ report | qa_bi      | qa_own
+(1 row)
+
+SELECT * FROM query_assignment.check_session('qa_user', 'any', 'psql', 'app=gone');
+ rule | rule_group | role_group 
+------+------------+------------
+ gone |            | qa_own
+(1 row)
+
+SELECT * FROM query_assignment.check_session('qa_admin', 'any', 'psql', 'app=etl');
+ rule | rule_group | role_group  
+------+------------+-------------
+      |            | admin_group
+(1 row)
+
+SELECT * FROM query_assignment.check_session('qa_nobody', 'any', 'psql', '');
+ERROR:  role "qa_nobody" does not exist
+CONTEXT:  PL/pgSQL function query_assignment.check_session(text,text,text,text) line 9 at RAISE
+-- The switch, a rolled back change, and a change by someone else.
+SET query_assignment.tags = 'app=etl';
+SELECT query_assignment.set_enabled(false) IS NOT NULL AS saved;
+ saved 
+-------
+ t
+(1 row)
+
+SET ROLE qa_user;
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_own   | 
+(1 row)
+
+RESET ROLE;
+SELECT enabled, json_array_length(rules) FROM query_assignment.rules();
+ enabled | json_array_length 
+---------+-------------------
+ f       |                 7
+(1 row)
+
+BEGIN;
+SELECT query_assignment.set_enabled(true) IS NOT NULL AS saved;
+ saved 
+-------
+ t
+(1 row)
+
+ROLLBACK;
+SET ROLE qa_user;
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_own   | 
+(1 row)
+
+RESET ROLE;
+SELECT query_assignment.set_enabled(true) IS NOT NULL AS saved;
+ saved 
+-------
+ t
+(1 row)
+
+SET ROLE qa_user;
+SELECT my_group(), my_rule();
+ my_group | my_rule 
+----------+---------
+ qa_etl   | etl
+(1 row)
+
+RESET ROLE;
+SELECT query_assignment.set_rules('[]', true, 'old version');
+ERROR:  the assignment rules were changed by someone else
+CONTEXT:  PL/pgSQL function query_assignment.set_rules(json,boolean,text) line 8 at RAISE
+-- Long tags are not cut in the middle of a character.
+SELECT length(set_config('query_assignment.tags', 'a=' || repeat(U&'\00e9', 200), false));
+ length 
+--------
+    202
+(1 row)
+
+SELECT octet_length(tags), length(tags) FROM query_assignment.sessions() WHERE pid = pg_backend_pid();
+ octet_length | length 
+--------------+--------
+          254 |    128
+(1 row)
+
+SELECT convert_to(tags, 'UTF8') IS NOT NULL AS valid FROM query_assignment.sessions() WHERE pid = pg_backend_pid();
+ valid 
+-------
+ t
+(1 row)
+
+RESET query_assignment.tags;
+-- Rules that cannot be stored.
+SELECT query_assignment.set_rules('[{"name": "x"}]');
+ERROR:  invalid value for parameter "query_assignment.rules": "on	x					"
+DETAIL:  a rule must have a name and a resource group
+CONTEXT:  SQL statement "ALTER ROLE ALL SET query_assignment.rules = 'on	x					'"
+PL/pgSQL function query_assignment.set_rules(json,boolean,text) line 15 at EXECUTE
+SELECT query_assignment.set_rules('[{"name": "x\ty", "group": "qa_etl"}]');
+ERROR:  a rule must not contain tabs, line breaks or other control characters
+CONTEXT:  PL/pgSQL function query_assignment.rules_to_text(json,boolean) line 7 at RAISE
+PL/pgSQL function query_assignment.set_rules(json,boolean,text) line 14 at assignment
+SELECT query_assignment.set_rules('[{"name": "x", "group": "qa_etl"}, {"name": "x", "group": "qa_bi"}]');
+ERROR:  two rules have the same name
+CONTEXT:  PL/pgSQL function query_assignment.set_rules(json,boolean,text) line 12 at RAISE
+ALTER ROLE ALL SET query_assignment.rules = 'nonsense';
+ERROR:  invalid value for parameter "query_assignment.rules": "nonsense"
+DETAIL:  a rule must have 7 fields
+-- Only superusers read and change the rules.
+SET ROLE qa_user;
+SELECT query_assignment.rules();
+ERROR:  permission denied for schema query_assignment
+LINE 1: SELECT query_assignment.rules();
+               ^
+SET query_assignment.rules = '';
+ERROR:  permission denied to set parameter "query_assignment.rules"
+RESET ROLE;
+SELECT query_assignment.set_rules('[]') IS NOT NULL AS saved;
+ saved 
+-------
+ t
+(1 row)
+
+ALTER ROLE ALL RESET query_assignment.rules;
+DROP FUNCTION my_group();
+DROP FUNCTION my_rule();
+DROP EXTENSION query_assignment;
+DROP ROLE qa_user;
+DROP ROLE qa_admin;
+DROP RESOURCE GROUP qa_own;
+DROP RESOURCE GROUP qa_etl;
+DROP RESOURCE GROUP qa_bi;
