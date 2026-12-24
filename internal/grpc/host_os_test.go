@@ -52,3 +52,10 @@ func TestMinLimitValue(t *testing.T) {
 	assert.Equal(t, "1024", minLimitValue("1024", "unlimited"))
 	assert.Equal(t, "unlimited", minLimitValue("unlimited", "unlimited"))
 }
+
+func TestIsNetworkFilesystemType(t *testing.T) {
+	assert.True(t, isNetworkFilesystemType("nfs4"))
+	assert.True(t, isNetworkFilesystemType("fuse.sshfs"))
+	assert.False(t, isNetworkFilesystemType("xfs"))
+	assert.False(t, isNetworkFilesystemType("tmpfs"))
+}

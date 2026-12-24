@@ -122,7 +122,7 @@ func collectHostOSConfig(ctx context.Context) map[string]string {
 	if value := sshd["MaxSessions"]; value != "" {
 		values["sshd.maxsessions"] = value
 	}
-	if _, err := os.Stat("/run/systemd/timesync/synchronized"); err == nil {
+	if _, err := os.Stat("/run/systemd/timesync/synchronized"); err == nil || kernelClockSynchronized() {
 		values["ntp.synchronized"] = "true"
 	}
 
@@ -227,6 +227,10 @@ func blockDeviceNames(device string) []string {
 	if !strings.HasPrefix(device, "/dev/") {
 		return nil
 	}
+	// /dev/mapper/<name> is a link to the dm-<n> device that /sys lists.
+	if resolved, err := filepath.EvalSymlinks(device); err == nil {
+		device = resolved
+	}
 	base := filepath.Base(device)
 	names := []string{base}
 	if index := strings.LastIndex(base, "p"); index > 0 {
@@ -242,13 +246,23 @@ func blockDeviceNames(device string) []string {
 	return names
 }
 
+// isNetworkFilesystemType finds mounts that are no local disk but can hold a
+// data directory. Without them the directory would seem to be on the parent.
+func isNetworkFilesystemType(fsType string) bool {
+	switch fsType {
+	case "nfs", "nfs4", "cifs", "ceph", "lustre", "gpfs", "glusterfs":
+		return true
+	}
+	return strings.HasPrefix(fsType, "fuse.")
+}
+
 func collectDiskTuningValues(values map[string]string) {
 	data, err := os.ReadFile("/proc/mounts")
 	if err != nil {
 		return
 	}
 	for _, mount := range parseHostMounts(string(data)) {
-		if !isDiskFilesystemType(mount.FSType) {
+		if !isDiskFilesystemType(mount.FSType) && !isNetworkFilesystemType(mount.FSType) {
 			continue
 		}
 		prefix := "disk." + mount.MountPoint + "."
