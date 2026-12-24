@@ -64,6 +64,7 @@ import {
   parseImport,
   toInput,
 } from "./workloadRules";
+import AssignmentRulesTab from "./AssignmentRulesTab";
 
 const { Title, Text } = Typography;
 
@@ -441,17 +442,19 @@ function HistoryTab({ data }: { data: WorkloadRulesResponse }) {
   );
 }
 
+const TABS = ["rules", "history", "assignment"];
+
 export default function WorkloadRulesPage() {
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getWorkloadRules({ signal }), []);
   useLiveRefresh(refresh);
   const [params, setParams] = useSearchParams();
   const summary = data?.summary;
   const check = data?.lastCheck;
+  const tab = TABS.find((key) => key === params.get("tab")) ?? "rules";
 
-  return (
-    <div>
+  const status = (
+    <>
       <Space align="center" wrap style={{ marginBottom: 16 }}>
-        <Title level={3} style={{ margin: 0 }}>Workload rules</Title>
         <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={refresh}>Refresh</Button>
         {data?.enabled && (
           <Text type="secondary">
@@ -471,30 +474,49 @@ export default function WorkloadRulesPage() {
         />
       )}
       {data && <LastCheck data={data} />}
+    </>
+  );
+  const notLoaded = !loading && <Text type="secondary">The rules could not be loaded.</Text>;
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
-        <Stat label="Rules" value={summary?.total} />
-        <Stat label="Enabled" value={summary?.enabled} />
-        <Stat label="Only record" value={summary?.dryRun} />
-        <Stat label="Act" value={summary?.enforce} />
-        <Stat label="History entries" value={summary?.events} />
-        <Stat label="Failed actions" value={summary?.errors} color={summary?.errors ? "#cf6b6b" : undefined} />
-      </div>
-
-      <Card loading={loading}>
-        {data ? (
-          <Tabs
-            activeKey={params.get("tab") === "history" ? "history" : "rules"}
-            onChange={(tab) => setParams(tab === "rules" ? {} : { tab }, { replace: true })}
-            items={[
-              { key: "rules", label: `Rules (${data.rules.length})`, children: <RulesTab data={data} refresh={refresh} /> },
-              { key: "history", label: `History (${data.history.length})`, children: <HistoryTab data={data} /> },
-            ]}
-          />
-        ) : (
-          <Text type="secondary">The rules could not be loaded.</Text>
-        )}
-      </Card>
+  return (
+    <div>
+      <Title level={3} style={{ marginTop: 0 }}>Workload Rules</Title>
+      <Tabs
+        activeKey={tab}
+        onChange={(key) => setParams(key === "rules" ? {} : { tab: key }, { replace: true })}
+        destroyInactiveTabPane
+        items={[
+          {
+            key: "rules",
+            label: `Rules${data ? ` (${data.rules.length})` : ""}`,
+            children: (
+              <>
+                {status}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
+                  <Stat label="Rules" value={summary?.total} />
+                  <Stat label="Enabled" value={summary?.enabled} />
+                  <Stat label="Only record" value={summary?.dryRun} />
+                  <Stat label="Act" value={summary?.enforce} />
+                  <Stat label="History entries" value={summary?.events} />
+                  <Stat label="Failed actions" value={summary?.errors} color={summary?.errors ? "#cf6b6b" : undefined} />
+                </div>
+                <Card loading={loading}>{data ? <RulesTab data={data} refresh={refresh} /> : notLoaded}</Card>
+              </>
+            ),
+          },
+          {
+            key: "history",
+            label: `History${data ? ` (${data.history.length})` : ""}`,
+            children: (
+              <>
+                {status}
+                <Card loading={loading}>{data ? <HistoryTab data={data} /> : notLoaded}</Card>
+              </>
+            ),
+          },
+          { key: "assignment", label: "Resource group assignment", children: <AssignmentRulesTab /> },
+        ]}
+      />
     </div>
   );
 }

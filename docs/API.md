@@ -879,6 +879,34 @@ frame covers several samples. A metric that is missing is not known; it does not
 are fractions from 0 to 1. `hostReadBytesPerSec` / `hostWriteBytesPerSec` cover all disk I/O of the
 host, `queryReadBytesPerSec` / `queryWriteBytesPerSec` only the query processes.
 
+### Assignment Rules
+
+The rules are stored in the database, by the extension
+[query_assignment](../extensions/query_assignment/README.md).
+
+| Endpoint | Role | Result |
+|----------|------|--------|
+| `GET /api/workload/assignment` | basic | `supported` is false without resource groups. `status` is `ready`, `not_available`, `not_loaded` or `not_created`. With `rules` in the order they are tried in, `enabled` for all rules, `ruleVersion`, and the names of `groups`, `roles` and `databases`. `editReason` says why the rules cannot be changed. |
+| `GET /api/workload/assignment/check?role=&database=&application=&tags=` | basic | The `group` that a session would get, the `rule` that chose it, and the `roleGroup`. `fallback` is true when the group of the rule cannot be used. `role` is required. |
+| `POST /api/workload/assignment/save` | admin | Replaces all rules. Written to the audit log with the old and new values. |
+
+```json
+{
+  "rules": [
+    {"name": "nightly", "group": "batch", "role": "", "database": "", "application": "", "tags": "app=etl;run=nightly", "enabled": true}
+  ],
+  "enabled": true,
+  "ruleVersion": "1648ba90f4ca78722df8bd3b732ececb"
+}
+```
+
+`rules`, `enabled` and `ruleVersion` are required. `409` means that the rules have changed since
+`ruleVersion`, or that the extension is not ready. `403` means that editing is off
+(`workload.assignment_edit_enabled`).
+
+Rows of `/api/queries` and `/api/sessions`, and a running query or session, have `queryTags` and
+`assignmentRule` when the session's last transaction had tags or matched a rule.
+
 ### Settings Endpoint
 
 #### GET /api/settings

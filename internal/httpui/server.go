@@ -67,6 +67,8 @@ type Server struct {
 	workloadRules         *workload.RuleService
 	resourceGroups        resourceGroupService
 	groupEditEnabled      bool
+	assignment            assignmentService
+	assignmentEditEnabled bool
 	settings              *settingsSnapshot
 	hba                   *hba.Service
 	loginLimiter          *loginLimiter
@@ -237,6 +239,9 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	action("/api/workload/rules/reorder", "reorder-workload-rules", s.handleReorderWorkloadRules)
 	action("/api/workload/rules/import", "import-workload-rules", s.handleImportWorkloadRules)
 	handle("/api/workload/rules/test", s.handleTestWorkloadRule)
+	handle("/api/workload/assignment", s.handleGetAssignment)
+	handle("/api/workload/assignment/check", s.handleCheckAssignment)
+	action("/api/workload/assignment/save", "save-assignment-rules", s.handleSaveAssignment)
 
 	// Static files — SPA fallback
 	mux.Handle("/", spaHandler())

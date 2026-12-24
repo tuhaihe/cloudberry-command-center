@@ -487,6 +487,7 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer.SetSQLEditorService(app.sqlEditorService)
 	uiServer.SetWorkloadRuleService(app.workloadRuleService)
 	uiServer.SetResourceGroupService(workload.NewGroupService(app.Config.CoordinatorConnection), app.Config.Workload.GroupEditEnabled)
+	uiServer.SetAssignmentService(workload.NewAssignmentService(app.Config.CoordinatorConnection), app.Config.Workload.AssignmentEditEnabled)
 	uiServer.SetSettingsConfig(app.Config)
 	hbaService := hba.NewService(app.Config.HBAEditor, app.Config.CoordinatorConnection, app.L())
 	uiServer.SetHBAService(hbaService)

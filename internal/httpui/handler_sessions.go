@@ -245,6 +245,7 @@ func (s *Server) handleGetSessions(w http.ResponseWriter, r *http.Request) {
 			sessions = append(sessions, session)
 		}
 	}
+	s.addSessionTags(r.Context(), sessions...)
 
 	response := map[string]interface{}{
 		"sessions":      sessions,
@@ -304,6 +305,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.addSessionTags(r.Context(), session)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"session": session,
 	})

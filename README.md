@@ -946,6 +946,38 @@ their turn.
 Every action is written to the Audit Log as user `workload-rule:<id>`, and every
 change of a rule with its old and new value.
 
+### Assignment rules and query tags
+
+Workload rules act on queries that already run. Assignment rules choose the resource
+group **before** a transaction starts, by role, database, application name and query
+tags. The first rule that matches wins; without a match, the normal group of the role is
+used. They need resource groups and the database extension `query_assignment`, which is in
+[extensions/query_assignment](extensions/query_assignment/README.md) with its install steps.
+
+Clients tag their queries in the connection options or with `SET`:
+
+```sql
+SET query_assignment.tags = 'app=etl;run=nightly';
+```
+
+The rules are on the **Assignment** tab of **Workload → Workload Rules**, with a check that
+shows which group a session would get. The query list and the pages of a query and a
+session show the tags and the rule of the session's last transaction. Tags are not in the
+query history, because the collector does not send them.
+
+Administrators can change the rules in the UI when this is switched on. It is off by
+default and needs a restart:
+
+```yaml
+workload:
+  assignment_edit_enabled: true
+```
+
+- It needs the login of the web UI (`auth.enabled: true`), and a superuser as the database
+  account of Command Center (`coordinator_connection`).
+- The extension must be created in the database of `coordinator_connection`.
+- The rules are stored only in the database, and every change is written to the audit log.
+
 ### ClickHouse archiving
 
 The coordinator can archive telemetry to ClickHouse in addition to (or alongside) the file writer. Add a `clickhouse` entry to `writers.targets` and the top-level `clickhouse:` block for schema management. The ClickHouse password may be supplied out of the config file via the `CLOUDBERRY_COMMAND_CENTER_CH_PASSWORD` environment variable. See [Historical stats flow](docs/historical-stats-flow.md) for a full example and the schema layout.

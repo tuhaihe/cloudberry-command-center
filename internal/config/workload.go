@@ -16,8 +16,10 @@
 
 package config
 
-// WorkloadConfig configures the resource group pages.
+// WorkloadConfig configures the workload pages.
 type WorkloadConfig struct {
 	// GroupEditEnabled lets administrators change resource groups in the UI.
 	GroupEditEnabled bool `config:"group_edit_enabled" yaml:"group_edit_enabled" json:"groupEditEnabled"`
+	// AssignmentEditEnabled lets administrators change assignment rules in the UI.
+	AssignmentEditEnabled bool `config:"assignment_edit_enabled" yaml:"assignment_edit_enabled" json:"assignmentEditEnabled"`
 }

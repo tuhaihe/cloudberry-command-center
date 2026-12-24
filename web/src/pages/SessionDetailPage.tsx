@@ -162,6 +162,12 @@ export default function SessionDetailPage() {
                 {usesResourceGroups && (<Descriptions.Item label="Resource Group">
                   {session.rsgName}
                 </Descriptions.Item>)}
+                {session.queryTags !== undefined && (<Descriptions.Item label="Query Tags">
+                  {session.queryTags || "–"}
+                </Descriptions.Item>)}
+                {session.assignmentRule !== undefined && (<Descriptions.Item label="Assignment Rule">
+                  {session.assignmentRule || "none matched"}
+                </Descriptions.Item>)}
                 {usesResourceGroups && (<Descriptions.Item label="Resource Group ID">
                   {session.rsgId || ""}
                 </Descriptions.Item>)}
