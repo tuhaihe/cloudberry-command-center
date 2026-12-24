@@ -35,6 +35,7 @@ import (
 //   - page_token: string
 //   - sort: FIELD_NAME:ASC|DESC (repeatable)
 //   - filter_*: same as /api/sessions
+//   - show_own: bool (default false), include Command Center's own queries
 func (s *Server) handleGetQueries(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -62,6 +63,7 @@ func (s *Server) handleGetQueries(w http.ResponseWriter, r *http.Request) {
 		PageSize:    pageSize,
 		PageToken:   pageToken,
 		RunningOnly: true,
+		HideOwn:     !parseShowOwn(r),
 	}
 
 	resp, err := s.grpcServer.GetGPQueries(r.Context(), req)
@@ -122,6 +124,7 @@ func (s *Server) handleGetQueries(w http.ResponseWriter, r *http.Request) {
 		"queries":       queries,
 		"nextPageToken": resp.GetNextPageToken(),
 		"totalCount":    fmt.Sprintf("%d", len(queries)),
+		"hiddenOwn":     resp.GetHiddenOwnCount(),
 	}
 
 	writeJSON(w, http.StatusOK, response)

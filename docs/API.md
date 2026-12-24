@@ -652,7 +652,7 @@ The coordinator Command Center also exposes an **HTTP service** that mirrors the
 
 The CSV HTTP server listens on the port configured by `csv_port` (default **1440**) and binds to `csv_listen_address` (default `::1`, localhost IPv6). It is available only on the **coordinator** role.
 
-All endpoints accept only **GET** requests. Business logic (filtering, sorting, pagination) is delegated to the same `GetCoordinatorInfoServer` implementation used by gRPC, so results are identical.
+All endpoints accept only **GET** requests. Business logic (filtering, sorting, pagination) is delegated to the same `GetCoordinatorInfoServer` implementation used by gRPC, so results are identical, except that the CSV and JSON APIs leave out Command Center's own sessions unless `show_own=true`. gRPC clients opt in with `hide_own`.
 
 ### Endpoints
 
@@ -672,6 +672,7 @@ All endpoints accept only **GET** requests. Business logic (filtering, sorting, 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `show_system` | bool | `false` | Include system sessions. |
+| `show_own` | bool | `false` | Include sessions of Command Center itself. When some are left out, the `X-Hidden-Own-Count` response header has their number. |
 | `show_query_type` | string | `RQT_UNSPECIFIED` | `RQT_TOP` (top query) or `RQT_LAST` (last executed query). |
 | `hide_empty_queries` | bool | `false` | Hide sessions with no running query. |
 | `page_size` | int | `100` | Number of sessions per page. |
@@ -699,6 +700,7 @@ Same parameters as `/csv/sessions` except `show_system`, `show_query_type`, and 
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
+| `show_own` | bool | `false` | Same as in `/csv/sessions`. |
 | `page_size` | int | `100` | Number of results per page. |
 | `page_token` | string | | Pagination token. |
 | `sort` | string | | Repeatable. Same format as `/csv/sessions`. |
@@ -713,7 +715,7 @@ Same parameters as `/csv/sessions` except `show_system`, `show_query_type`, and 
 
 #### GET /csv/total_sessions_stat
 
-No parameters. Returns aggregate session counts by state.
+Returns aggregate session counts by state. The only parameter is `show_own`, as in `/csv/sessions`.
 
 ### Response format
 
@@ -792,15 +794,15 @@ serialized using `protojson` with camelCase field names and zero-value fields in
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/resource-manager` | Read `gp_resource_manager` from the active coordinator. Returns `{ "resourceManager": "queue" }`, `group`, or `group-v2`; returns HTTP 503 when detection fails. |
-| `GET` | `/api/sessions` | List sessions (same query params as CSV: `show_system`, `show_query_type`, `hide_empty_queries`, `page_size`, `page_token`, `sort`, `filter_*`) |
+| `GET` | `/api/sessions` | List sessions (same query params as CSV: `show_system`, `show_own`, `show_query_type`, `hide_empty_queries`, `page_size`, `page_token`, `sort`, `filter_*`). `hiddenOwn` is the number of sessions of Command Center itself that were left out. |
 | `GET` | `/api/session/{sess_id}` | Get a single session by session ID |
-| `GET` | `/api/queries` | List currently running queries (SUBMIT/START/CANCELLING only; query params: `page_size`, `page_token`, `sort`, `filter_*`) |
+| `GET` | `/api/queries` | List currently running queries (SUBMIT/START/CANCELLING only; query params: `show_own`, `page_size`, `page_token`, `sort`, `filter_*`). `hiddenOwn` is the number of queries of Command Center itself that were left out. |
 | `GET` | `/api/query/{ssid}/{ccnt}` | Get a single query by SSID and CCNT |
 | `GET` | `/api/query/{ssid}/{ccnt}/running-metrics` | Get procfs runtime metrics matrix cells for a query. Returns `cellMetrics[]` with `sliceId`, `segindex`, and `runtimeMetrics` (`utime`, `stime`, `vmPeak`, `vmRss`, `state`, `procIo`, `procSpill`), plus `skew` and `dataQuality`. Idle cells can be rendered separately using `runtimeMetrics.state == "idle"`. |
 | `GET` | `/api/hosts/running-queries` | Get aggregated host-level statistics for all hosts with running queries. Returns `hosts[]` with `hostName`, `segindex[]`, `activeQueries`, `activeSlices`, `cpuUsage`, `memoryUsage`, `diskUsage`, `spillBytes`, `skew`, `dataQuality`, `avg5`, `diskReads`, `diskWrites`, `totalSessions`. |
 | `GET` | `/api/hosts/{host_name}/running-queries` | Get paginated per-host process/query details. Query params: `page_size` (default 50), `page_token`. Idle session processes are grouped by session ID and returned with `isIdle=true`, parsed `queryKey.ccnt` when available, `dbName`/`queryText` from coordinator query metadata when available, and runtime metrics. |
 | `GET` | `/api/procfs/pid-proc-info` | Get paginated procfs process rows for a query/session. Query params: `ssid` (required), `hostname` or `segindex` (at least one required), optional `ccnt`, optional `slice_id`, `page_size` (default 50), `page_token`. Returns `pidProcData[]` and `nextPageToken`. Default sort is CPU descending. Rows are compact by default; full detailed procfs fields require `extended_procfs_stat: true`. |
-| `GET` | `/api/stats/sessions` | Get session state statistics (counts by state) |
+| `GET` | `/api/stats/sessions` | Get session state statistics (counts by state). Query param: `show_own`; returns `hiddenOwn` as in `/api/sessions`. |
 | `GET` | `/api/extensions` | List installed extensions (optional `database_name` param) plus the `available[]` installable extension catalog. Each `databases[]` entry may include `error`; if the available catalog fails the response still returns installed data with top-level `availableError`. |
 | `GET` | `/api/extensions/consistency-check` | Coordinator-only extension inventory. `checked` is false and every result has `checkStatus: "not_checked"` until cross-host comparison is implemented; `isConsistent` is not a positive result. |
 | `GET` | `/api/databases` | List available databases |

@@ -710,6 +710,25 @@ func (bs *BackgroundStorage) GetGpPidProcInfo(filter storage.ProcInfoFilter) ([]
 	return bs.procfsStorage.GetGpPidProcInfoRows(filter)
 }
 
+// OwnSessions returns the IDs of the live sessions that Command Center opened
+// for itself: those with its application name and its database role. Anyone can
+// set the name, so sessions of other roles do not count. The collector reports
+// queries without an application name; pg_stat_activity, which the lister
+// caches for about two seconds, is the only source for it.
+func (bs *BackgroundStorage) OwnSessions(ctx context.Context, role string) (map[int64]bool, error) {
+	sessions, err := bs.statActivityLister.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("error getting sessions: %w", err)
+	}
+	own := make(map[int64]bool)
+	for _, session := range sessions {
+		if session.Usename == role && session.ApplicationName != nil && *session.ApplicationName == config.OwnApplicationName {
+			own[int64(session.SessID)] = true
+		}
+	}
+	return own, nil
+}
+
 func (bs *BackgroundStorage) TryRefreshSessionsFromGP(
 	ctx context.Context,
 	clearDeletedSessions bool,

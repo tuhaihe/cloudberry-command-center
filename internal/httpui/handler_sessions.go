@@ -178,6 +178,7 @@ func convertSessionState(sessionState *pbc.SessionState) map[string]interface{} 
 //
 // Query parameters (same as CSV endpoint):
 //   - show_system: bool (default false)
+//   - show_own: bool (default false), include Command Center's own sessions
 //   - show_query_type: RQT_TOP|RQT_LAST (default RQT_UNSPECIFIED)
 //   - page_size: int (default 100)
 //   - page_token: string
@@ -222,6 +223,7 @@ func (s *Server) handleGetSessions(w http.ResponseWriter, r *http.Request) {
 		PageSize:      pageSize,
 		PageToken:     pageToken,
 		ShowQueryType: queryType,
+		HideOwn:       !parseShowOwn(r),
 	}
 
 	resp, err := s.grpcServer.GetGPSessions(r.Context(), req)
@@ -243,6 +245,7 @@ func (s *Server) handleGetSessions(w http.ResponseWriter, r *http.Request) {
 		"sessions":      sessions,
 		"nextPageToken": resp.GetNextPageToken(),
 		"totalCount":    fmt.Sprintf("%d", len(sessions)),
+		"hiddenOwn":     resp.GetHiddenOwnCount(),
 	}
 
 	writeJSON(w, http.StatusOK, response)
@@ -294,6 +297,12 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"session": session,
 	})
+}
+
+// parseShowOwn reports whether to include Command Center's own sessions.
+func parseShowOwn(r *http.Request) bool {
+	showOwn, _ := strconv.ParseBool(r.URL.Query().Get("show_own"))
+	return showOwn
 }
 
 // parseSessionFilters parses filter query parameters.

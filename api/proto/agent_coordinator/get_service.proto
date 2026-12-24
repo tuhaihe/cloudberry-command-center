@@ -143,6 +143,8 @@ message GetGPHostRunningQueriesResponse {
 }
 
 message GetTotalSessionsReq {
+    // Leave out sessions of Command Center itself.
+    bool hide_own                                   =  1;
 }
 
 message GetGPQueriesReq {
@@ -153,6 +155,8 @@ message GetGPQueriesReq {
     // Keep only queries that are submitted, started or cancelling and have
     // query info. Applied before pagination, so pages stay full.
     bool running_only                               =  5;
+    // Leave out queries of Command Center itself. Applied before pagination.
+    bool hide_own                                   =  7;
 }
 
 message SessionStat {
@@ -162,6 +166,8 @@ message SessionStat {
 
 message GetTotalSessionsResponse {
     repeated SessionStat sessions_stat = 1;
+    // Number of sessions left out because of hide_own.
+    int64 hidden_own_count             = 2;
 }
 
 enum RunningQueryType
@@ -182,11 +188,16 @@ message GetGPSessionsReq {
     string page_token                               =  5;
     bool hide_empty_queries                         =  6;
     RunningQueryType show_query_type                =  7;
+    // Leave out sessions of Command Center itself. Applied before pagination.
+    bool hide_own                                   =  8;
 }
 
 message GetGPSessionsResponse {
     repeated SessionState sessions_state = 1;
     string next_page_token               = 2;
+    // Number of rows on all pages that match the request but were left out
+    // because of hide_own.
+    int64 hidden_own_count               = 3;
 }
 
 message GetGPQueryReq {

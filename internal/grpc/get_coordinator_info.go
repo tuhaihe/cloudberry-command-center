@@ -43,6 +43,7 @@ type GetCoordinatorInfoServer struct {
 	extensionsCacheTTL time.Duration
 	extendedProcfsStat bool
 	resourceManager    func(context.Context) (string, error)
+	serviceRole        string
 }
 
 func NewGetCoordinatorInfoServer(clusterID string, logger *zap.SugaredLogger, maxMessageSize int, backgroundStorage *coordinator.BackgroundStorage, extensionsCacheTTL time.Duration, extendedProcfsStat bool) *GetCoordinatorInfoServer {
@@ -55,6 +56,25 @@ func NewGetCoordinatorInfoServer(clusterID string, logger *zap.SugaredLogger, ma
 		extendedProcfsStat: extendedProcfsStat,
 		resourceManager:    gp.GetResourceManager,
 	}
+}
+
+// SetServiceRole sets the database role that Command Center connects with.
+// Without it, hide_own hides nothing.
+func (s *GetCoordinatorInfoServer) SetServiceRole(role string) {
+	s.serviceRole = role
+}
+
+// ownSessions returns the IDs of the sessions that hide_own leaves out. When
+// they cannot be determined it returns none, so that no user session is hidden.
+func (s *GetCoordinatorInfoServer) ownSessions(ctx context.Context, hideOwn bool) map[int64]bool {
+	if !hideOwn || s.serviceRole == "" {
+		return nil
+	}
+	own, err := s.backgroundStorage.OwnSessions(ctx, s.serviceRole)
+	if err != nil {
+		s.logger.Warnf("cannot tell Command Center's own sessions apart, showing all: %v", err)
+	}
+	return own
 }
 
 func FilterOutSession(filters []*pbm.SessionFilter, sessionState *pbc.SessionState) bool {
@@ -154,6 +174,7 @@ func (s *GetCoordinatorInfoServer) GetGPSessions(ctx context.Context, in *pbm.Ge
 			Filter:    in.Filter,
 			PageSize:  in.PageSize,
 			PageToken: in.PageToken,
+			HideOwn:   in.HideOwn,
 		})
 	}
 	queryType := in.ShowQueryType
@@ -175,9 +196,15 @@ func (s *GetCoordinatorInfoServer) GetGPSessions(ctx context.Context, in *pbm.Ge
 	if len(responseI.SessionsState) > 0 {
 		s.logger.Debugf("first session state data is %v len is %v", responseI.SessionsState[0], len(responseI.SessionsState))
 	}
+	own := s.ownSessions(ctx, in.HideOwn)
+	hiddenOwn := int64(0)
 	filteredState := make([]*pbc.SessionState, 0)
 	for _, sessionState := range responseI.SessionsState {
 		if FilterOutSession(in.Filter, sessionState) {
+			continue
+		}
+		if own[sessionState.SessionKey.SessId] {
+			hiddenOwn++
 			continue
 		}
 		filteredState = append(filteredState, sessionState)
@@ -187,7 +214,8 @@ func (s *GetCoordinatorInfoServer) GetGPSessions(ctx context.Context, in *pbm.Ge
 	}
 	s.logger.Debugf("Get session data took %v", time.Since(start))
 	result := &pbm.GetGPSessionsResponse{
-		SessionsState: make([]*pbc.SessionState, 0),
+		SessionsState:  make([]*pbc.SessionState, 0),
+		HiddenOwnCount: hiddenOwn,
 	}
 	err = SortResult(&filteredState, in.Field)
 	if err != nil {
@@ -245,7 +273,12 @@ func (s *GetCoordinatorInfoServer) GetTotalSessionsStat(ctx context.Context, in 
 	totalResponse := pbm.GetTotalSessionsResponse{}
 	statMap := make(map[string]int)
 	sMap := s.backgroundStorage.SessionStorage.GetSessions()
-	for _, valSO := range sMap {
+	own := s.ownSessions(ctx, in.HideOwn)
+	for key, valSO := range sMap {
+		if own[int64(key.SessID)] {
+			totalResponse.HiddenOwnCount++
+			continue
+		}
 		valSO.SessionLock.RLock()
 		state := "Unknown"
 		if valSO.SessionData.GpStatInfo != nil && valSO.SessionData.GpStatInfo.State != nil {
@@ -276,6 +309,8 @@ func (s *GetCoordinatorInfoServer) GetGPQueries(ctx context.Context, in *pbm.Get
 	s.logger.Debugf("got running queries request %v", in)
 	start := time.Now()
 	rQueries := s.backgroundStorage.RQStorage.GetQueries()
+	own := s.ownSessions(ctx, in.HideOwn)
+	hiddenOwn := int64(0)
 	filteredState := make([]*pbc.SessionState, 0)
 	for qKeyI := range rQueries {
 		sessionState, err := s.backgroundStorage.SessionStorage.GetQueryDesc(&qKeyI, true)
@@ -289,11 +324,16 @@ func (s *GetCoordinatorInfoServer) GetGPQueries(ctx context.Context, in *pbm.Get
 		if FilterOutSession(in.Filter, sessionState) {
 			continue
 		}
+		if own[sessionState.SessionKey.SessId] {
+			hiddenOwn++
+			continue
+		}
 		filteredState = append(filteredState, sessionState)
 	}
 	s.logger.Debugf("Get session data len %v of running queries took %v", len(filteredState), time.Since(start))
 	result := &pbm.GetGPSessionsResponse{
-		SessionsState: make([]*pbc.SessionState, 0),
+		SessionsState:  make([]*pbc.SessionState, 0),
+		HiddenOwnCount: hiddenOwn,
 	}
 	err := SortResult(&filteredState, in.Field)
 	if err != nil {
