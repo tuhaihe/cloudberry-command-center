@@ -211,6 +211,22 @@ func GetAllExtensions(ctx context.Context, durability time.Duration) (AllDatabas
 	return allExtensions, nil
 }
 
+// ForgetExtensions drops the cached extension lists, so the next request reads
+// them from the databases.
+func ForgetExtensions() {
+	DeleteCachedItem(ExtensionsConfig)
+	DeleteCachedItem(AvailableExtensionsConfig)
+}
+
+// ExtensionsReadAt returns when the cached extension list was read, or the
+// present time if there is none (a list with failed databases is not cached).
+func ExtensionsReadAt() time.Time {
+	if item, ok := GetCachedItem(ExtensionsConfig); ok && item != nil {
+		return item.RefreshDate
+	}
+	return time.Now()
+}
+
 // GetDatabaseExtensions retrieves extension information for a specific database
 func GetDatabaseExtensions(ctx context.Context, durability time.Duration, databaseName string) (DatabaseExtensions, error) {
 	// Get all extensions first (this will use caching)

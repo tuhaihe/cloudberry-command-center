@@ -25,7 +25,8 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/gp"
 )
 
-// handleGetExtensions handles GET /api/extensions
+// handleGetExtensions handles GET /api/extensions. The lists are cached; add
+// ?refresh=true to read them again.
 func (s *Server) handleGetExtensions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -36,6 +37,9 @@ func (s *Server) handleGetExtensions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	databaseName := r.URL.Query().Get("database_name")
+	if refresh := r.URL.Query().Get("refresh"); refresh == "true" || refresh == "1" {
+		gp.ForgetExtensions()
+	}
 
 	req := &pbm.GetGPExtensionsReq{
 		DatabaseName: databaseName,
@@ -68,6 +72,7 @@ func (s *Server) handleGetExtensions(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
 		"databases": databases,
 		"available": available,
+		"readAt":    gp.ExtensionsReadAt(),
 	}
 	if availableError != "" {
 		response["availableError"] = availableError

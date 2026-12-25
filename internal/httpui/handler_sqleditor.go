@@ -25,6 +25,7 @@ import (
 
 	"github.com/apache/cloudberry-command-center/internal/audit"
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
+	"github.com/apache/cloudberry-command-center/internal/gp"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
 )
 
@@ -157,6 +158,10 @@ func (s *Server) handleSQLExecute(w http.ResponseWriter, r *http.Request) {
 		User: username, Role: string(role), Action: action,
 		Target: sqlAuditTarget(request), Outcome: "success", Status: http.StatusOK, ClientIP: clientIP(r),
 	})
+	if request.AllowWrite && strings.Contains(strings.ToLower(request.SQL), "extension") {
+		// The Extensions page must show what was just installed or dropped.
+		gp.ForgetExtensions()
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 

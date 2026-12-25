@@ -18,94 +18,86 @@ package httpui
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 
-	pbm "github.com/apache/cloudberry-command-center/api/proto/agent_coordinator"
+	"github.com/apache/cloudberry-command-center/internal/gp"
 )
 
+// extensionCheckTimeout bounds a check that visits every database.
+const extensionCheckTimeout = 60 * time.Second
+
 type ExtensionConsistencyCheckResult struct {
-	ExtensionName     string            `json:"extensionName"`
-	IsConsistent      bool              `json:"isConsistent"`
-	CheckStatus       string            `json:"checkStatus"` // not_checked | consistent | inconsistent
-	VersionsByHost    map[string]string `json:"versionsByHost"`
-	InconsistentHosts []string          `json:"inconsistentHosts"`
-	Databases         []string          `json:"databases"` // which databases have this extension
-	RequiresRestart   bool              `json:"requiresRestart"`
-	InPreloadLibs     bool              `json:"inPreloadLibs"`
+	ExtensionName  string                `json:"extensionName"`
+	IsConsistent   bool                  `json:"isConsistent"`
+	CheckStatus    string                `json:"checkStatus"` // consistent | inconsistent
+	VersionsByHost map[string]string     `json:"versionsByHost"`
+	Problems       []gp.ExtensionProblem `json:"problems"`
+	Databases      []string              `json:"databases"` // which databases have this extension
 }
 
 type ExtensionConsistencyResponse struct {
-	Checked bool                              `json:"checked"`
-	Results []ExtensionConsistencyCheckResult `json:"results"`
-	Summary struct {
-		TotalExtensions    int `json:"totalExtensions"`
-		CheckedCount       int `json:"checkedCount"`
-		ConsistentCount    int `json:"consistentCount"`
-		InconsistentCount  int `json:"inconsistentCount"`
-		MissingOnSomeHosts int `json:"missingOnSomeHosts"`
+	Checked        bool                              `json:"checked"`
+	CheckedAt      time.Time                         `json:"checkedAt"`
+	Hosts          []string                          `json:"hosts"`
+	Results        []ExtensionConsistencyCheckResult `json:"results"`
+	DatabaseErrors []gp.DatabaseError                `json:"databaseErrors"`
+	Summary        struct {
+		TotalExtensions   int `json:"totalExtensions"`
+		ConsistentCount   int `json:"consistentCount"`
+		InconsistentCount int `json:"inconsistentCount"`
 	} `json:"summary"`
 }
 
-// handleGetExtensionConsistency handles GET /api/extensions/consistency-check
-// This checks whether extensions are consistently installed across all hosts
+// handleGetExtensionConsistency handles GET /api/extensions/consistency-check.
+// It compares the extension files and catalogs of the segments with the
+// coordinator. The result is never cached.
 func (s *Server) handleGetExtensionConsistency(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-
 	if !s.grpcServerReady(w) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), extensionCheckTimeout)
 	defer cancel()
 
-	// Get extensions from all databases
-	req := &pbm.GetGPExtensionsReq{}
-	resp, err := s.grpcServer.GetGPExtensions(ctx, req)
+	check, err := gp.CheckExtensionConsistency(ctx)
 	if err != nil {
-		s.logger.Errorf("UI GetGPExtensions error: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("error: %v", err))
+		s.logger.Errorf("UI extension consistency check error: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "the extensions could not be compared; see the service log")
 		return
 	}
+	writeJSON(w, http.StatusOK, extensionConsistencyResponse(check))
+}
 
-	// Build a map of extensions and their hosts
-	extensionMap := make(map[string]*ExtensionConsistencyCheckResult)
-	for _, db := range resp.GetDatabases() {
-		for _, ext := range db.GetExtensions() {
-			if _, ok := extensionMap[ext.GetName()]; !ok {
-				extensionMap[ext.GetName()] = &ExtensionConsistencyCheckResult{
-					ExtensionName:     ext.GetName(),
-					VersionsByHost:    make(map[string]string),
-					Databases:         make([]string, 0),
-					InconsistentHosts: make([]string, 0),
-				}
-			}
-			result := extensionMap[ext.GetName()]
-			result.Databases = append(result.Databases, db.GetDatabaseName())
-		}
-	}
-
-	// The response only contains coordinator-side metadata. Do not claim a
-	// cluster-wide consistency result until segment hosts are actually compared.
-	results := make([]ExtensionConsistencyCheckResult, 0, len(extensionMap))
-	for name, result := range extensionMap {
-		result.ExtensionName = name
-		result.IsConsistent = false
-		result.CheckStatus = "not_checked"
-		results = append(results, *result)
-	}
-
+func extensionConsistencyResponse(check *gp.ExtensionConsistency) ExtensionConsistencyResponse {
 	response := ExtensionConsistencyResponse{
-		Results: results,
+		Checked:        true,
+		CheckedAt:      check.CheckedAt,
+		Hosts:          check.Hosts,
+		Results:        make([]ExtensionConsistencyCheckResult, 0, len(check.Extensions)),
+		DatabaseErrors: append(make([]gp.DatabaseError, 0), check.Failures...),
 	}
-	response.Summary.TotalExtensions = len(results)
-	response.Summary.CheckedCount = 0
-	response.Summary.ConsistentCount = 0
-	response.Summary.InconsistentCount = 0
-
-	writeJSON(w, http.StatusOK, response)
+	for _, ext := range check.Extensions {
+		result := ExtensionConsistencyCheckResult{
+			ExtensionName:  ext.Name,
+			IsConsistent:   len(ext.Problems) == 0,
+			CheckStatus:    "consistent",
+			VersionsByHost: ext.VersionsByHost,
+			Problems:       append(make([]gp.ExtensionProblem, 0), ext.Problems...),
+			Databases:      ext.Databases,
+		}
+		if result.IsConsistent {
+			response.Summary.ConsistentCount++
+		} else {
+			result.CheckStatus = "inconsistent"
+			response.Summary.InconsistentCount++
+		}
+		response.Results = append(response.Results, result)
+	}
+	response.Summary.TotalExtensions = len(response.Results)
+	return response
 }

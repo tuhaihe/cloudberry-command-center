@@ -16,27 +16,20 @@
  * permissions and limitations under the License.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Button, Card, Checkbox, Input, Select, Space, Spin, Table, Tabs, Tag, Typography } from "antd";
-import {
-  ReloadOutlined,
-  CheckCircleOutlined,
-  ExclamationCircleOutlined,
-  QuestionCircleOutlined,
-  SearchOutlined,
-} from "@ant-design/icons";
+import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import {
   getExtensions,
   getDatabases,
-  getExtensionConsistency,
   type PgExtensionInfo,
   type PgAvailableExtensionInfo,
   type DatabaseExtensionsInfo,
-  type ExtensionConsistencyCheckResult,
 } from "../api/client";
 import ErrorAlert from "../components/ErrorAlert";
+import ExtensionConsistencyTab from "./ExtensionConsistencyTab";
 
 const { Title, Text } = Typography;
 
@@ -52,8 +45,15 @@ export default function ExtensionsPage() {
   const [installableOnly, setInstallableOnly] = useState(false);
 
   const databases = useApi((signal) => getDatabases({ signal }), []);
-  const extensions = useApi((signal) => getExtensions(undefined, { signal }), []);
-  const consistency = useApi((signal) => getExtensionConsistency({ signal }), []);
+  // The server caches the lists, so the Refresh button must ask for new ones.
+  const forceRefresh = useRef(false);
+  const extensions = useApi((signal) => getExtensions(forceRefresh.current, { signal }), []);
+  const refreshing = extensions.loading || extensions.refreshing;
+  const refresh = () => {
+    forceRefresh.current = true;
+    databases.refresh();
+    extensions.refresh();
+  };
 
   const allDatabaseExtensions: DatabaseExtensionsInfo[] = extensions.data?.databases ?? [];
   const failedDatabaseExtensions = allDatabaseExtensions.filter((db) => db.error);
@@ -109,48 +109,14 @@ export default function ExtensionsPage() {
           label: db,
         }))}
       />
-      <Button icon={<ReloadOutlined />} onClick={extensions.refresh} loading={extensions.loading || extensions.refreshing}>
+      <Button icon={<ReloadOutlined />} onClick={refresh} loading={refreshing}>
         Refresh
       </Button>
+      {extensions.data && (
+        <Text type="secondary">Updated at {new Date(extensions.data.readAt).toLocaleTimeString()}</Text>
+      )}
     </Space>
   );
-
-  const consistencyColumns = [
-    {
-      title: "Extension Name",
-      dataIndex: "extensionName",
-      key: "extensionName",
-      width: 200,
-      render: (name: string) => <code>{name}</code>,
-    },
-    {
-      title: "Status",
-      dataIndex: "isConsistent",
-      key: "isConsistent",
-      width: 120,
-      render: (_consistent: boolean, record: ExtensionConsistencyCheckResult) =>
-        record.checkStatus === "consistent" ? (
-          <Tag icon={<CheckCircleOutlined />} color="green">
-            Consistent
-          </Tag>
-        ) : record.checkStatus === "inconsistent" ? (
-          <Tag icon={<ExclamationCircleOutlined />} color="red">
-            Inconsistent
-          </Tag>
-        ) : (
-          <Tag icon={<QuestionCircleOutlined />} color="default">
-            Not checked
-          </Tag>
-        ),
-    },
-    {
-      title: "Databases",
-      dataIndex: "databases",
-      key: "databases",
-      width: 300,
-      render: (dbs: string[]) => dbs.join(", "),
-    },
-  ];
 
   const tabItems = [
     {
@@ -161,7 +127,7 @@ export default function ExtensionsPage() {
           <Card style={{ marginBottom: 16 }}>{sharedFilters}</Card>
 
           <Card>
-            <Spin spinning={extensions.loading}>
+            <Spin spinning={refreshing}>
               <Table
                 dataSource={allExtensions}
                 rowKey={(r) => `${r.databaseName}-${r.name}`}
@@ -235,7 +201,7 @@ export default function ExtensionsPage() {
           />
 
           <Card>
-            <Spin spinning={extensions.loading}>
+            <Spin spinning={refreshing}>
               <Table
                 dataSource={filteredAvailable}
                 rowKey={(row: AvailableRow) => row.name}
@@ -290,64 +256,7 @@ export default function ExtensionsPage() {
     {
       key: "consistency",
       label: "Consistency Check",
-      children: (
-        <>
-          <ErrorAlert error={consistency.error} />
-
-          <Card style={{ marginBottom: 16 }}>
-            <Space direction="vertical" style={{ width: "100%" }}>
-              {consistency.data?.checked ? (
-                <div>
-                  <div style={{ fontSize: 12, color: "#666", marginBottom: 8 }}>
-                    Overall Health
-                  </div>
-                  <div style={{ display: "flex", gap: 32 }}>
-                    <div>
-                      <div style={{ fontSize: 24, fontWeight: "bold", color: "#52c41a" }}>
-                        {consistency.data.summary.consistentCount}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#666" }}>Consistent</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: 24, fontWeight: "bold", color: "#ff4d4f" }}>
-                        {consistency.data.summary.inconsistentCount}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#666" }}>Inconsistent</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: 24, fontWeight: "bold" }}>
-                        {consistency.data.summary.totalExtensions}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#666" }}>Total</div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <Alert
-                  type="info"
-                  showIcon
-                  message="Host-level consistency has not been checked"
-                  description="This view only lists extension metadata returned by the coordinator. Extension versions, files and installation state on segment hosts are not compared, so no consistent or inconsistent result is assigned."
-                />
-              )}
-              <Button icon={<ReloadOutlined />} onClick={consistency.refresh} loading={consistency.loading || consistency.refreshing}>
-                {consistency.data?.checked ? "Check Consistency" : "Reload coordinator list"}
-              </Button>
-            </Space>
-          </Card>
-
-          <Card>
-            <Table
-              dataSource={consistency.data?.results}
-              rowKey={(r: ExtensionConsistencyCheckResult) => r.extensionName}
-              size="small"
-              pagination={{ pageSize: 50, showSizeChanger: true }}
-              columns={consistencyColumns}
-              loading={consistency.loading}
-            />
-          </Card>
-        </>
-      ),
+      children: <ExtensionConsistencyTab />,
     },
   ];
 
