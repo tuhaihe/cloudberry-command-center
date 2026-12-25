@@ -28,6 +28,15 @@ import { getColors, FONT_UI } from "./theme";
 import "./index.css";
 import { splitSsoError } from "./sso";
 
+// After an upgrade, an open page cannot load the scripts of the old build. Load
+// the new build, but not again and again if the scripts are really missing.
+window.addEventListener("vite:preloadError", () => {
+  const key = "cloudberry-command-center-reloaded-at";
+  if (Date.now() - Number(sessionStorage.getItem(key)) < 60_000) return;
+  sessionStorage.setItem(key, String(Date.now()));
+  window.location.reload();
+});
+
 function ThemedApp() {
   const { mode } = useTheme();
   const c = getColors(mode);

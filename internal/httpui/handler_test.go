@@ -600,6 +600,12 @@ func TestSPAHandlerRejectsAPIPaths(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
+func TestSPAHandlerReportsMissingAssets(t *testing.T) {
+	rec := httptest.NewRecorder()
+	spaHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/old-build.js", nil))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
 // --- grpcServerReady / actionServerReady guard tests ---
 
 func TestGrpcServerReadyWithNil(t *testing.T) {

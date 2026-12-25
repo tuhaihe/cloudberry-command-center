@@ -53,6 +53,12 @@ func spaHandler() http.Handler {
 		}
 
 		f, err := sub.Open(path)
+		if err != nil && strings.HasPrefix(path, "assets/") {
+			// A page that was open during an upgrade asks for scripts of the
+			// old build. HTML instead of a script would only hide that.
+			http.NotFound(w, r)
+			return
+		}
 		if err != nil {
 			// File not found — serve index.html for SPA routing.
 			r.URL.Path = "/"
