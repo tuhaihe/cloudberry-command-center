@@ -26,6 +26,7 @@ import {
   MAX_SCALE,
   MAX_SLOTS,
   nodeSize,
+  segmentHostProblems,
   visibleSlots,
   zoomAt,
 } from "./topology";
@@ -157,5 +158,24 @@ describe("matchNodes", () => {
     expect([...matchNodes(nodes, "P1")]).toEqual(["host:sdw2"]);
     expect([...matchNodes(nodes, "m1")]).toEqual(["host:sdw3"]);
     expect(matchNodes(nodes, "").size).toBe(0);
+  });
+});
+
+describe("segmentHostProblems", () => {
+  it("is empty for a healthy cluster", () => {
+    expect(segmentHostProblems(cluster(3))).toEqual([]);
+  });
+
+  it("groups the segments of a host and lists failed ones first", () => {
+    const segments = cluster(4, (s) => {
+      if (s.content < 0) return { status: "d" };
+      if (s.hostname === "sdw3") return { status: "d", mode: "n" };
+      if (s.hostname === "sdw2" && s.role === "p") return { mode: "n" };
+      return {};
+    });
+    expect(segmentHostProblems(segments)).toEqual([
+      { hostname: "sdw3", down: true, text: "M1, P2 down" },
+      { hostname: "sdw2", down: false, text: "P1 not in sync" },
+    ]);
   });
 });
