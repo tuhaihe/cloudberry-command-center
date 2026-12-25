@@ -225,7 +225,6 @@ func connectGroupDB(ctx context.Context, pg config.PGConfig) (*pgGroupDB, error)
 	db := &pgGroupDB{}
 	conn, err := authn.ConnectCoordinator(ctx, pg, func(c *pgx.ConnConfig) {
 		c.PreferSimpleProtocol = true
-		c.RuntimeParams["application_name"] = OwnApplicationNamePrefix + "-resource-groups"
 		c.RuntimeParams["statement_timeout"] = strconv.FormatInt(groupStatementTimeout.Milliseconds(), 10)
 		c.OnNotice = func(_ *pgconn.PgConn, notice *pgconn.Notice) {
 			if notice.Severity == "WARNING" {

@@ -145,7 +145,7 @@ func (s *Server) handleExportQueries(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	states := s.grpcServer.ListQueries(r.Context(), req)
+	states, _ := s.grpcServer.ListQueries(r.Context(), req)
 	writeExport(s, w, r, format, exportTable[map[string]any]{
 		name:    "queries",
 		columns: queryExportColumns,
@@ -160,7 +160,7 @@ func (s *Server) handleExportSessions(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.grpcServerReady(w) {
 		return
 	}
-	states, err := s.grpcServer.ListSessions(r.Context(), parseSessionsRequest(r))
+	states, _, err := s.grpcServer.ListSessions(r.Context(), parseSessionsRequest(r))
 	if err != nil {
 		s.failExport(w, r, "sessions", format, err)
 		return

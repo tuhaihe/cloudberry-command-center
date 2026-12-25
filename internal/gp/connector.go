@@ -42,6 +42,29 @@ var (
 	configKeyMap  = make(map[string]string)
 )
 
+// sharePool makes db the pool for addr and returns it. If another caller was
+// faster, it closes db, so that its idle connections do not stay open, and
+// returns the pool that is already there.
+func sharePool(addr string, db *sqlx.DB) *sqlx.DB {
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
+	if current, ok := connectionMap[addr]; ok {
+		_ = db.Close()
+		return current
+	}
+	connectionMap[addr] = db
+	return db
+}
+
+// forgetPool drops the failed pool db, but not a pool that replaced it.
+func forgetPool(addr string, db *sqlx.DB) {
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
+	if connectionMap[addr] == db {
+		delete(connectionMap, addr)
+	}
+}
+
 func GetAliveConnection(ctx context.Context, log *zap.SugaredLogger, pgconfig *config.PGConfig) (*Connection, error) {
 	const connectTimeout = time.Second * 1
 
@@ -73,9 +96,7 @@ func GetAliveConnection(ctx context.Context, log *zap.SugaredLogger, pgconfig *c
 				if errClose != nil {
 					log.Debugf("cannot close connection with error %v", errClose)
 				}
-				dbMutex.Lock()
-				delete(connectionMap, addr)
-				dbMutex.Unlock()
+				forgetPool(addr, cachedDB)
 				continue
 			}
 
@@ -123,12 +144,9 @@ func GetAliveConnection(ctx context.Context, log *zap.SugaredLogger, pgconfig *c
 		}
 
 		ctxTimeoutCancel()
-		dbMutex.Lock()
-		connectionMap[addr] = newDB
-		dbMutex.Unlock()
 		log.Debugf("Successfully connected to %v", addr)
 
-		return NewConnection(log, pgconfig, newDB), nil
+		return NewConnection(log, pgconfig, sharePool(addr, newDB)), nil
 	}
 
 	return NewConnection(log, pgconfig, nil), fmt.Errorf("cannot get alive connection: %w", err)

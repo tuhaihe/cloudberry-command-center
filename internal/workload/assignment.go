@@ -125,7 +125,6 @@ func (s *AssignmentService) connect(ctx context.Context) (*pgx.Conn, error) {
 		if c.RuntimeParams == nil {
 			c.RuntimeParams = make(map[string]string)
 		}
-		c.RuntimeParams["application_name"] = OwnApplicationNamePrefix + "-assignment"
 		c.RuntimeParams["gp_resource_group_bypass"] = "on"
 	})
 	if err != nil {

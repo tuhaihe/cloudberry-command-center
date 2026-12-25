@@ -145,6 +145,8 @@ message GetGPHostRunningQueriesResponse {
 message GetTotalSessionsReq {
     // Count only sessions of this user, compared exactly. Empty means all.
     string owner = 1;
+    // Leave out sessions of Command Center itself.
+    bool hide_own = 2;
 }
 
 message GetGPQueriesReq {
@@ -161,6 +163,8 @@ message GetGPQueriesReq {
     // filter is then ignored and the blocking session is hidden. Empty means
     // all users. The caller chooses the value: this is not access control.
     string owner                                    =  7;
+    // Leave out queries of Command Center itself. Applied before pagination.
+    bool hide_own                                   =  8;
 }
 
 enum QueryActivity
@@ -190,6 +194,8 @@ message SessionStat {
 
 message GetTotalSessionsResponse {
     repeated SessionStat sessions_stat = 1;
+    // Number of sessions left out because of hide_own.
+    int64 hidden_own_count             = 2;
 }
 
 enum RunningQueryType
@@ -214,11 +220,16 @@ message GetGPSessionsReq {
     // filter is then ignored and the blocking session is hidden. Empty means
     // all users. The caller chooses the value: this is not access control.
     string owner                                    =  8;
+    // Leave out sessions of Command Center itself. Applied before pagination.
+    bool hide_own                                   =  9;
 }
 
 message GetGPSessionsResponse {
     repeated SessionState sessions_state = 1;
     string next_page_token               = 2;
+    // Number of rows on all pages that match the request but were left out
+    // because of hide_own.
+    int64 hidden_own_count               = 3;
 }
 
 message GetGPQueryReq {

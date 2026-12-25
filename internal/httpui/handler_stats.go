@@ -23,6 +23,9 @@ import (
 )
 
 // handleGetTotalSessionsStat handles GET /api/stats/sessions
+//
+// Query parameters:
+//   - show_own: bool (default false), include Command Center's own sessions
 func (s *Server) handleGetTotalSessionsStat(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -32,7 +35,7 @@ func (s *Server) handleGetTotalSessionsStat(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	req := &pbm.GetTotalSessionsReq{Owner: requestOwner(r)}
+	req := &pbm.GetTotalSessionsReq{Owner: requestOwner(r), HideOwn: !parseShowOwn(r)}
 
 	resp, err := s.grpcServer.GetTotalSessionsStat(r.Context(), req)
 	if err != nil {
@@ -51,6 +54,7 @@ func (s *Server) handleGetTotalSessionsStat(w http.ResponseWriter, r *http.Reque
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"stats": stats,
+		"stats":     stats,
+		"hiddenOwn": resp.GetHiddenOwnCount(),
 	})
 }

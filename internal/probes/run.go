@@ -29,11 +29,10 @@ import (
 
 	"github.com/apache/cloudberry-command-center/internal/auth"
 	"github.com/apache/cloudberry-command-center/internal/config"
-	"github.com/apache/cloudberry-command-center/internal/workload"
 )
 
 const (
-	applicationName = workload.OwnApplicationNamePrefix + "-probe"
+	applicationName = config.OwnApplicationName + "-probe"
 
 	connectTimeout = 10 * time.Second
 	closeTimeout   = 2 * time.Second

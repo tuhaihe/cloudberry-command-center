@@ -161,7 +161,8 @@ func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 	start := (response.Page - 1) * size
 	report.Rows = report.Rows[start:min(start+size, len(report.Rows))]
 	if s.grpcServer != nil {
-		running := len(s.grpcServer.ListQueries(r.Context(), &pbm.GetGPQueriesReq{RunningOnly: true}))
+		queries, _ := s.grpcServer.ListQueries(r.Context(), &pbm.GetGPQueriesReq{RunningOnly: true})
+		running := len(queries)
 		response.Running = &running
 	}
 	writeJSON(w, http.StatusOK, response)

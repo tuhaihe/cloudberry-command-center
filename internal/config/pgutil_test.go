@@ -47,6 +47,7 @@ func TestConnStringQuotesSpecialValues(t *testing.T) {
 			assert.Equal(t, "cc user", parsed.User)
 			assert.Equal(t, test.password, parsed.Password)
 			assert.Equal(t, "5000", parsed.RuntimeParams["statement_timeout"])
+			assert.Equal(t, OwnApplicationName, parsed.RuntimeParams["application_name"])
 		})
 	}
 }

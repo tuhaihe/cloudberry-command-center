@@ -115,7 +115,7 @@ See [API description](API.md) for full request/response and metrics.
 
 | Aspect | Detail |
 |--------|--------|
-| **Transport** | TCP (`csv_port`, default 1440), binds to `[::1]` (localhost). |
+| **Transport** | TCP (`csv_port`, default 1440), binds to `csv_listen_address` (default `[::1]`, localhost). |
 | **Protocol** | HTTP/1.1. |
 | **Content-Type** | `text/csv; charset=utf-8`. |
 | **Endpoints** | `GET /csv/sessions`, `GET /csv/session`, `GET /csv/queries`, `GET /csv/query`, `GET /csv/total_sessions_stat`. |
@@ -159,7 +159,8 @@ The table below lists all network listeners that Command Center opens, their def
 | **gRPC (UDS)** | gRPC over Unix socket | `/tmp/cloudberry-command-center.sock` | `socket_file` | Unix socket path | coordinator, segment | Same gRPC services as TCP, but over a local Unix Domain Socket. Used by gp_stats_collector on the same host. |
 | **UDS reader** | Custom protobuf over Unix socket | `/tmp/gpsc_agent.sock` | `uds_file` | Unix socket path | coordinator, segment | Alternative low-level UDS interface for receiving telemetry from gp_stats_collector, including the plan node samples of `gpsc.pg_query_state`. |
 | **Ping (HTTP)** | HTTP/1.1 | `1435` | `ping_port` | `[::1]:<port>` | coordinator | Health-check endpoint: `GET /ping`. Returns status based on background storage health. |
-| **CSV (HTTP)** | HTTP/1.1 | `1440` | `csv_port` | `[::1]:<port>` | coordinator | CSV export of GetGPInfo data: `GET /csv/sessions`, `/csv/session`, `/csv/queries`, `/csv/query`, `/csv/total_sessions_stat`. See [CSV HTTP API](API.md#csv-http-api). |
+| **CSV (HTTP)** | HTTP/1.1 | `1440` | `csv_port` | `[::1]:<port>`, set by `csv_listen_address` | coordinator | CSV export of GetGPInfo data: `GET /csv/sessions`, `/csv/session`, `/csv/queries`, `/csv/query`, `/csv/total_sessions_stat`. See [CSV HTTP API](API.md#csv-http-api). |
+| **Web UI (HTTP)** | HTTP/1.1 | disabled | `ui_port` | `[::1]:<port>`, set by `ui_listen_address` | coordinator | Web UI and JSON API. |
 | **Instrumentation (HTTP)** | HTTP/1.1 | `:1433` | `app.instrumentation.addr` | all interfaces, no login | coordinator, segment | Prometheus `/metrics` and `/debug/pprof/`. See [access to the metrics port](observability.md#access-to-the-metrics-port). |
 | **Debug (HTTP)** | HTTP/1.1 (pprof) | none | `debug_port` | `[::1]:<port>` | coordinator, segment | Go pprof debug server. Activated on-demand via `SIGUSR2`; runs for `debug_minutes` then shuts down. |
 

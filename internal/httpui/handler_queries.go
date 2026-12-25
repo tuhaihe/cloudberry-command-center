@@ -47,6 +47,7 @@ func parseQueriesRequest(r *http.Request) (*pbm.GetGPQueriesReq, error) {
 		PageToken:   q.Get("page_token"),
 		RunningOnly: true,
 		Owner:       requestOwner(r),
+		HideOwn:     !parseShowOwn(r),
 	}
 	if v, err := strconv.ParseInt(q.Get("page_size"), 10, 64); err == nil && v > 0 {
 		req.PageSize = v
@@ -120,6 +121,7 @@ func queuedSeconds(state *pbc.SessionState) *float64 {
 //   - activity: running, queued or blocked
 //   - min_duration_sec: number
 //   - min_spill_bytes: int
+//   - show_own: bool (default false), include Command Center's own queries
 func (s *Server) handleGetQueries(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -158,6 +160,7 @@ func (s *Server) handleGetQueries(w http.ResponseWriter, r *http.Request) {
 		"queries":       queries,
 		"nextPageToken": resp.GetNextPageToken(),
 		"totalCount":    fmt.Sprintf("%d", len(queries)),
+		"hiddenOwn":     resp.GetHiddenOwnCount(),
 	}
 
 	writeJSON(w, http.StatusOK, response)

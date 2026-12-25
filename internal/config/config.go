@@ -209,6 +209,7 @@ type Config struct {
 	CSVPort                         uint32                `config:"csv_port" yaml:"csv_port"`
 	CSVListenAddress                string                `config:"csv_listen_address" yaml:"csv_listen_address"`
 	UIPort                          uint32                `config:"ui_port" yaml:"ui_port"`
+	UIListenAddress                 string                `config:"ui_listen_address" yaml:"ui_listen_address"`
 	DebugPort                       uint32                `config:"debug_port" yaml:"debug_port"`
 	DebugMinutes                    int                   `config:"debug_minutes" yaml:"debug_minutes"`
 	Lockfile                        string                `config:"lockfile" yaml:"lockfile"`
@@ -365,6 +366,9 @@ func DefaultConfig() (*Config, error) {
 		Addrs: []string{"localhost:5432"},
 		DB:    "postgres",
 		User:  "gpadmin",
+		// Without idle connections, every poll opens a new session. It would
+		// end before pg_stat_activity shows it as Command Center's own.
+		MaxIdleConn: 8,
 	}
 	archiverConfig := DefaultArchiverConfig()
 	config := Config{
@@ -382,6 +386,7 @@ func DefaultConfig() (*Config, error) {
 		Probes:                          DefaultProbesConfig(),
 		LogErrors:                       DefaultLogErrorsConfig(),
 		UIPort:                          0, // disabled by default; set to 1441 to enable web UI
+		UIListenAddress:                 "::1",
 		Lockfile:                        "",
 		Role:                            "segment",
 		ClearDeletedSessions:            true,

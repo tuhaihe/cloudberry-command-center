@@ -50,6 +50,7 @@ import { confirmWithReason } from "../components/confirmWithReason";
 import { blockedByText } from "../components/BlockedBy";
 import ErrorAlert from "../components/ErrorAlert";
 import ExportButton from "../components/ExportButton";
+import OwnSessionsSwitch, { useShowOwn } from "../components/OwnSessionsSwitch";
 import SessionStateBadge from "../components/SessionStateBadge";
 import { useTheme } from "../contexts/ThemeContext";
 import { getColors } from "../theme";
@@ -76,6 +77,7 @@ export default function SessionsPage() {
   const [filterState, setFilterState] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const filterGroup = searchParams.get("rsgname") ?? "";
+  const showOwn = useShowOwn();
   const [page, setPage] = useState(1);
   const [pageTokens, setPageTokens] = useState<Record<number, string>>({ 1: "" });
 
@@ -95,12 +97,12 @@ export default function SessionsPage() {
     if (filterDatabase) filters["filter_database"] = filterDatabase;
     if (filterState) filters["filter_state"] = filterState;
     if (filterGroup) filters["filter_rsgname"] = filterGroup;
-    return { ...params, pageToken: pageTokens[page] ?? "", filters };
-  }, [params, filterUser, filterDatabase, filterState, filterGroup, page, pageTokens]);
+    return { ...params, showOwn, pageToken: pageTokens[page] ?? "", filters };
+  }, [params, showOwn, filterUser, filterDatabase, filterState, filterGroup, page, pageTokens]);
 
   const { data, loading, error, refresh } = useApi(
     () => getSessions(buildParams()),
-    [params, filterUser, filterDatabase, filterState, filterGroup, page, pageTokens],
+    [params, showOwn, filterUser, filterDatabase, filterState, filterGroup, page, pageTokens],
   );
 
   useEffect(() => {
@@ -377,6 +379,13 @@ export default function SessionsPage() {
                 setParams((p) => ({ ...p, showSystem: v }));
                 resetPagination();
               }}
+            />
+          )}
+          {canViewAll && (
+            <OwnSessionsSwitch
+              noun="session"
+              hidden={data?.hiddenOwn ?? 0}
+              onChange={resetPagination}
             />
           )}
           <Button icon={<ReloadOutlined />} onClick={refresh}>

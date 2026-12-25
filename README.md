@@ -262,6 +262,40 @@ ui_port: 1441
 
 The UI is disabled by default (`ui_port: 0`). When enabled, the web UI is available at `http://[::1]:1441/`.
 
+The UI listens on the loopback address only. To reach it from other hosts, set
+`ui_listen_address` to a host name, an IPv4 or IPv6 address (without brackets),
+`0.0.0.0` or `::` (all interfaces, IPv4 and IPv6):
+
+```yaml
+ui_listen_address: 0.0.0.0   # default "::1"; expose only when needed
+```
+
+Enable [authentication](#web-ui-authentication) and `ui_tls` first. Without
+authentication, everyone who can reach the address can use the UI, including its
+actions; Command Center only logs a warning about this at startup. The CSV
+listener logs the same warning.
+
+### Command Center's own queries
+
+Command Center connects to the database with the application name
+`cloudberry-command-center`. The Queries and Sessions pages, the session totals
+on the Dashboard and the CSV API leave out these sessions and show how many they
+left out. Use the **Command Center** switch, or `show_own=true` in the APIs, to
+see them.
+
+- A session is left out only if it has this application name **and** the role in
+  `coordinator_connection.user`. Use a dedicated role for Command Center, so that
+  no other client can match both.
+- SQL editor statements are always shown.
+- A connection opened in the last few seconds can appear until Command Center
+  finds its name in `pg_stat_activity`.
+  Keep `coordinator_connection.max_idle_conn` above 0 (default 8): without idle
+  connections, every monitoring query opens a new one.
+- `/csv/queries` also has finished queries. Those of a service connection that
+  is already closed can appear there for a short time.
+- Host load, "Active queries" on the Dashboard, locks and the query history
+  include Command Center's own queries. The history has no application name.
+
 ### Web UI authentication
 
 Authentication is enabled by default. Users sign in with a Cloudberry database

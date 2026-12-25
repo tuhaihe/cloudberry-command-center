@@ -425,6 +425,7 @@ func NewApp(
 		pb.RegisterAgentControlServer(s, &grpc.AgentControlServer{Logger: baseApp.L(), RQStorage: backgroundStorage.RQStorage})
 
 		getCoordinatorInfo := grpc.NewGetCoordinatorInfoServer(config.ClusterID, baseApp.L(), int(config.MaxOuterMessageSize), backgroundStorage, time.Duration(config.ExtensionsCacheTTL*float64(time.Second)), config.ExtendedProcfsStat)
+		getCoordinatorInfo.SetServiceRole(config.CoordinatorConnection.User)
 		agentApp.getCoordinatorServer = getCoordinatorInfo
 		actionInfo := &grpc.ActionsServer{ClusterID: config.ClusterID, Logger: baseApp.L(), Timeout: 5 * time.Minute, BackgroundStorage: backgroundStorage}
 		agentApp.actionServer = actionInfo
@@ -472,14 +473,50 @@ func (app *AgentApp) RunPingHandler(backgroundStorage *coordinator.BackgroundSto
 	return nil
 }
 
+// httpListenAddr joins a configured listen address and port. An empty address
+// means loopback, not all interfaces.
+func httpListenAddr(host string, port uint32) string {
+	if host == "" {
+		host = "::1"
+	}
+	return net.JoinHostPort(host, fmt.Sprint(port))
+}
+
+// isLoopbackHost reports whether host, an IP address or a name, is reachable
+// from this machine only. A name that does not resolve counts as exposed.
+func isLoopbackHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil {
+		return false
+	}
+	for _, ip := range ips {
+		if !ip.IsLoopback() {
+			return false
+		}
+	}
+	return len(ips) > 0
+}
+
+// warnIfExposed logs a warning when an HTTP listener without authentication is
+// reachable from other hosts. Authentication without TLS has its own warning.
+func (app *AgentApp) warnIfExposed(name, host, tlsKey string) {
+	if app.Config.Auth.Enabled || isLoopbackHost(host) {
+		return
+	}
+	app.L().Warnf("%s listens on %s without authentication; anyone who can reach this address can use it. Set auth.enabled and %s.enabled", name, host, tlsKey)
+}
+
 // RunCSVHandler starts the HTTP server that serves CSV endpoints mirroring the gRPC GetGPInfo service.
 func (app *AgentApp) RunCSVHandler() error {
 	csvHandler := httpcsv.NewHandler(app.L(), app.getCoordinatorServer)
-	csvHost := app.Config.CSVListenAddress
-	if csvHost == "" {
-		csvHost = "::1"
-	}
-	csvAddr := net.JoinHostPort(csvHost, fmt.Sprint(app.Config.CSVPort))
+	csvAddr := httpListenAddr(app.Config.CSVListenAddress, app.Config.CSVPort)
+	app.warnIfExposed("CSV", app.Config.CSVListenAddress, "csv_tls")
 	app.csvHttp = httpcsv.NewCSVServer(csvAddr, csvHandler)
 	if app.Config.Auth.Enabled {
 		app.csvHttp.Handler = httpcsv.WithSessionAuth(app.csvHttp.Handler, app.authManager, app.Config.Auth.CookieName)
@@ -536,7 +573,8 @@ func (app *AgentApp) RunUIHandler() error {
 	hbaService := hba.NewService(app.Config.HBAEditor, app.Config.CoordinatorConnection, app.L())
 	uiServer.SetHBAService(hbaService)
 	go app.recoverHBA(hbaService)
-	uiAddr := fmt.Sprintf("[::1]:%d", app.Config.UIPort)
+	uiAddr := httpListenAddr(app.Config.UIListenAddress, app.Config.UIPort)
+	app.warnIfExposed("UI", app.Config.UIListenAddress, "ui_tls")
 	app.uiHttp = httpui.NewHTTPServer(uiAddr, uiServer)
 	if app.Config.UITLS.Enabled {
 		tlsConfig, err := config.LoadUIServerTLS(app.Config.UITLS)

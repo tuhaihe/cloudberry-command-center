@@ -408,6 +408,7 @@ export interface SessionsResponse {
   sessions: SessionInfo[];
   nextPageToken: string;
   totalCount: string;
+  hiddenOwn: number;
 }
 
 export interface SessionResponse {
@@ -418,6 +419,7 @@ export interface QueriesResponse {
   queries: QueryInfo[];
   nextPageToken: string;
   totalCount: string;
+  hiddenOwn: number;
 }
 
 export interface QueryResponse {
@@ -426,6 +428,7 @@ export interface QueryResponse {
 
 export interface SessionStatsResponse {
   stats: SessionStat[];
+  hiddenOwn: number;
 }
 
 export interface LockQueryKey {

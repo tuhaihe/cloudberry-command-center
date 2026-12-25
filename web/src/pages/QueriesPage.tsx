@@ -37,6 +37,7 @@ import { formatBytes, formatDuration, megabytesToBytes } from "../format";
 import { confirmWithReason } from "../components/confirmWithReason";
 import ErrorAlert from "../components/ErrorAlert";
 import ExportButton from "../components/ExportButton";
+import OwnSessionsSwitch, { useShowOwn, hiddenOwnText } from "../components/OwnSessionsSwitch";
 import QueryStatusBadge from "../components/QueryStatusBadge";
 import PlanCheckerTab from "./PlanCheckerTab";
 import QueryHistoryTab from "./QueryHistoryTab";
@@ -69,6 +70,7 @@ function RunningQueriesPage() {
   const [minDuration, setMinDuration] = useState<number | null>(null);
   const [minSpillMb, setMinSpillMb] = useState<number | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const showOwn = useShowOwn();
   const [page, setPage] = useState(1);
   const [pageTokens, setPageTokens] = useState<Record<number, string>>({ 1: "" });
 
@@ -85,8 +87,8 @@ function RunningQueriesPage() {
     if (activity) filters["activity"] = activity;
     if (minDuration) filters["min_duration_sec"] = String(minDuration);
     if (minSpillMb) filters["min_spill_bytes"] = String(megabytesToBytes(minSpillMb));
-    return { ...params, pageToken: pageTokens[page] ?? "", filters };
-  }, [params, filterUser, filterDatabase, filterRsg, activity, minDuration, minSpillMb, page, pageTokens]);
+    return { ...params, showOwn, pageToken: pageTokens[page] ?? "", filters };
+  }, [params, showOwn, filterUser, filterDatabase, filterRsg, activity, minDuration, minSpillMb, page, pageTokens]);
 
   const filtered = Boolean(filterUser || filterDatabase || filterRsg || activity || minDuration || minSpillMb);
   const canCancel = useCan("cancel");
@@ -94,7 +96,7 @@ function RunningQueriesPage() {
   const canViewAll = useCan("viewAll");
   const { data, loading, error, refresh } = useApi(
     (signal) => getQueries(buildParams(), { signal }),
-    [params, filterUser, filterDatabase, filterRsg, activity, minDuration, minSpillMb, page, pageTokens],
+    [params, showOwn, filterUser, filterDatabase, filterRsg, activity, minDuration, minSpillMb, page, pageTokens],
   );
 
   useEffect(() => {
@@ -340,6 +342,13 @@ function RunningQueriesPage() {
             }}
             style={{ width: 140 }}
           />
+          {canViewAll && (
+            <OwnSessionsSwitch
+              noun="query"
+              hidden={data?.hiddenOwn ?? 0}
+              onChange={resetPagination}
+            />
+          )}
           <Button icon={<ReloadOutlined />} onClick={refresh}>
             Refresh
           </Button>
@@ -389,7 +398,13 @@ function RunningQueriesPage() {
             },
           }}
           scroll={{ x: 2400 }}
-          locale={{ emptyText: filtered ? "No running queries match these filters." : "No queries are currently running." }}
+          locale={{
+            emptyText: filtered
+              ? "No running queries match these filters."
+              : data?.hiddenOwn
+                ? `No other queries are currently running. ${hiddenOwnText(data.hiddenOwn, "query")}.`
+                : "No queries are currently running.",
+          }}
         />
       </Card>
     </div>

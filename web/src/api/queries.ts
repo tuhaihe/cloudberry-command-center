@@ -38,6 +38,7 @@ import type {
 
 export interface GetSessionsParams {
   showSystem?: boolean;
+  showOwn?: boolean;
   showQueryType?: string;
   pageSize?: number;
   pageToken?: string;
@@ -49,6 +50,7 @@ export interface GetSessionsParams {
 function sessionsSearchParams(params: GetSessionsParams): URLSearchParams {
   const q = new URLSearchParams();
   if (params.showSystem) q.set("show_system", "true");
+  if (params.showOwn) q.set("show_own", "true");
   if (params.showQueryType) q.set("show_query_type", params.showQueryType);
   if (params.pageSize) q.set("page_size", String(params.pageSize));
   if (params.pageToken) q.set("page_token", params.pageToken);
@@ -90,6 +92,7 @@ export function getSession(sessId: number, options: RequestOptions = {}) {
 }
 
 export interface GetQueriesParams {
+  showOwn?: boolean;
   pageSize?: number;
   pageToken?: string;
   sort?: string[];
@@ -98,6 +101,7 @@ export interface GetQueriesParams {
 
 function queriesSearchParams(params: GetQueriesParams): URLSearchParams {
   const q = new URLSearchParams();
+  if (params.showOwn) q.set("show_own", "true");
   if (params.pageSize) q.set("page_size", String(params.pageSize));
   if (params.pageToken) q.set("page_token", params.pageToken);
   params.sort?.forEach((s) => q.append("sort", s));

@@ -39,10 +39,6 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/config"
 )
 
-// OwnApplicationNamePrefix marks connections opened by Command Center itself
-// (collector, SQL editor, ...). Workload rules never act on them.
-const OwnApplicationNamePrefix = config.ApplicationName
-
 const (
 	// maxAttempts and retryDelay: a failed action is tried again, for example
 	// when the target resource group had no room.
@@ -463,7 +459,7 @@ func (rule *activeRule) protected(session *RuleSession) bool {
 }
 
 func isOwnSession(applicationName string) bool {
-	return strings.HasPrefix(applicationName, OwnApplicationNamePrefix)
+	return strings.HasPrefix(applicationName, config.OwnApplicationName)
 }
 
 // values returns the value of every condition. ok is false when one of them

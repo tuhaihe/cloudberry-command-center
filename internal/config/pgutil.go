@@ -25,9 +25,11 @@ import (
 	"github.com/jackc/pgx/v4/stdlib"
 )
 
-// ApplicationName is the application name of the connections that Command Center
-// opens. Some have a suffix. Workload rules leave all of them alone.
-const ApplicationName = "cloudberry-command-center"
+// OwnApplicationName is the application_name of every database connection that
+// Command Center opens for itself. Connections of the SQL editor and of metric
+// probes run statements of users and add a suffix, so an exact match never
+// covers them. Workload rules act on none of these connections.
+const OwnApplicationName = "cloudberry-command-center"
 
 func RegisterConfigForConnString(connString string, cfg PGConfig) (string, error) {
 	pgxCfg, err := pgx.ParseConfig(connString)
@@ -168,7 +170,7 @@ func ConnString(addr, dbname, user, password, sslMode, sslRootCert string, state
 		add("statement_timeout", fmt.Sprintf("%d", statementTimeout))
 	}
 
-	add("application_name", ApplicationName)
+	add("application_name", OwnApplicationName)
 
 	return strings.Join(connParams, " ")
 }

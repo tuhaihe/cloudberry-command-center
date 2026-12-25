@@ -52,6 +52,7 @@ interface DashboardFlowProps {
   segments: SegmentInfo[];
   frames: MetricsTrendFrame[];
   sessionStats: SessionStat[];
+  hiddenOwnSessions: number;
   locks?: LocksResponse | null;
   queueWaiters?: number | null;
   loading?: boolean;
@@ -347,6 +348,7 @@ export default function DashboardFlow({
   segments,
   frames,
   sessionStats,
+  hiddenOwnSessions,
   locks,
   queueWaiters,
   loading = false,
@@ -474,7 +476,7 @@ export default function DashboardFlow({
                 <Metric
                   label="Active sessions"
                   value={activeSessions === null ? "—" : activeSessions.toLocaleString()}
-                  hint={`${totalSessions.toLocaleString()} total sessions`}
+                  hint={`${totalSessions.toLocaleString()} total sessions${hiddenOwnSessions > 0 ? `, ${hiddenOwnSessions} of Command Center hidden` : ""}`}
                 />
                 <Metric
                   label="Blocked sessions"

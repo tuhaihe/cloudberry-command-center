@@ -320,3 +320,11 @@ func TestReadFromFile_Lockfile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "/tmp/custom-agent.lock", cfg.Lockfile)
 }
+
+func TestCoordinatorConnectionKeepsIdleConnections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("coordinator_connection:\n  addrs: [\"cdw:5432\"]\n"), 0o600))
+	cfg, err := ReadFromFile(path)
+	require.NoError(t, err)
+	assert.Positive(t, cfg.CoordinatorConnection.MaxIdleConn)
+}
