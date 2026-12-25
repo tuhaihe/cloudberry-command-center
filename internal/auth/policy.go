@@ -102,6 +102,7 @@ var policies = map[string]Policy{
 	"/api/history/queries": ownOrAll,
 	"/api/history/query":   ownOrAll,
 	"/api/history/export":  ownOrAll,
+	"/api/errors":          ownOrAll,
 
 	"/api/action/terminate-query":   cancelOwn,
 	"/api/action/terminate-queries": cancelOwn,
@@ -120,7 +121,6 @@ var policies = map[string]Policy{
 	"/api/databases":                    readAll,
 	"/api/databases/table":              readAll,
 	"/api/databases/tree":               readAll,
-	"/api/errors":                       readAll,
 	"/api/extensions":                   readAll,
 	"/api/extensions/consistency-check": readAll,
 	"/api/hosts/":                       readAll,

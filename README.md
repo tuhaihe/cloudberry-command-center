@@ -853,8 +853,9 @@ log itself. The coordinator collects them from every host over gRPC.
 
 The feature is off by default, because it reads files that only the database
 owner can read and shows server messages to everyone who can log in to the Web
-UI or reach the gRPC port of an agent. Turn it on in the configuration of the
-coordinator **and** of every segment host:
+UI or reach the gRPC port of an agent. Only the `self` role is limited: it sees
+the errors of its own queries, in the query details. Turn the feature on in the
+configuration of the coordinator **and** of every segment host:
 
 ```yaml
 log_errors:

@@ -46,6 +46,10 @@ function hostProblems(host: LogErrorHost): string[] {
   if (host.droppedGroups > 0) {
     problems.push(`${host.droppedGroups} groups were removed because of max_groups`);
   }
+  // A user who sees only own queries gets the state without the reason.
+  if (host.state !== "ok" && problems.length === 0) {
+    problems.push("errors of this host can be missing; ask an administrator");
+  }
   return problems.map((problem) => `${host.host}: ${problem}`);
 }
 

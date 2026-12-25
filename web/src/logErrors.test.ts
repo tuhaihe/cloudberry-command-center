@@ -61,6 +61,12 @@ describe("logErrorProblems", () => {
     expect(logErrorProblems(response([]))).toHaveLength(1);
   });
 
+  it("reports a state without its reason", () => {
+    expect(logErrorProblems(response([{ host: "sdw1", state: "unreachable", droppedGroups: 0, sources: [] }]))).toEqual([
+      "sdw1: errors of this host can be missing; ask an administrator",
+    ]);
+  });
+
   it("reports skipped and late data", () => {
     const late = { ...source, segindex: -1, skippedBytes: 1024, backlogBytes: 2048 };
     const problems = logErrorProblems(response([{ ...host, sources: [late] }]));

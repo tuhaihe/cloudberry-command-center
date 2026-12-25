@@ -249,8 +249,15 @@ func toErrorHost(status logerrors.HostStatus) errorHost {
 	return host
 }
 
+// ownErrorHost is what a user limited to own data may know about a host: only
+// whether errors can be missing. The rest names files or counts errors of others.
+func ownErrorHost(host errorHost) errorHost {
+	return errorHost{Host: host.Host, State: host.State, PulledAt: host.PulledAt, Sources: []errorSource{}}
+}
+
 // handleGetErrors handles GET /api/errors: the errors from the server logs of
-// all hosts, and for every host whether its logs can be read.
+// all hosts, and for every host whether its logs can be read. A user limited to
+// own data gets the errors of the own queries.
 func (s *Server) handleGetErrors(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -274,8 +281,11 @@ func (s *Server) handleGetErrors(w http.ResponseWriter, r *http.Request) {
 		Groups:      []errorGroup{},
 		Hosts:       []errorHost{},
 	}
+	owner := requestOwner(r)
 	if s.logErrors != nil {
-		groups := s.logErrors.Find(match)
+		groups := s.logErrors.Find(func(g logerrors.HostGroup) bool {
+			return (owner == "" || g.OwnedBy(owner)) && match(g)
+		})
 		for _, group := range groups {
 			response.Counts[group.Severity] += group.Count
 		}
@@ -287,9 +297,15 @@ func (s *Server) handleGetErrors(w http.ResponseWriter, r *http.Request) {
 			response.Groups = append(response.Groups, toErrorGroup(group))
 		}
 		hosts, dropped := s.logErrors.Hosts()
-		response.DroppedGroups = dropped
-		for _, host := range hosts {
-			response.Hosts = append(response.Hosts, toErrorHost(host))
+		if owner == "" {
+			response.DroppedGroups = dropped
+		}
+		for _, status := range hosts {
+			host := toErrorHost(status)
+			if owner != "" {
+				host = ownErrorHost(host)
+			}
+			response.Hosts = append(response.Hosts, host)
 		}
 	}
 	writeJSON(w, http.StatusOK, response)

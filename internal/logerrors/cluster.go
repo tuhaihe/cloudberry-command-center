@@ -52,6 +52,13 @@ type HostGroup struct {
 	*pb.LogErrorGroup
 }
 
+// OwnedBy reports whether the group is part of a query of user. A group that
+// does not name its user belongs to nobody.
+func (g HostGroup) OwnedBy(user string) bool {
+	return g.Ssid > 0 && len(g.Samples) > 0 &&
+		!slices.ContainsFunc(g.Samples, func(s *pb.LogErrorSample) bool { return s.User != user })
+}
+
 type clusterKey struct {
 	host string
 	id   uint64

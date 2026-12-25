@@ -808,7 +808,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | Routes | self | basic | operator | admin |
 |--------|------|-------|----------|-------|
 | `/api/auth/*` (no login needed), `/api/events` | yes | yes | yes | yes |
-| `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports | own | yes | yes | yes |
+| `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports, `/api/errors` | own | yes | yes | yes |
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
@@ -822,6 +822,8 @@ When `auth.enabled` is true, every route has a lowest role in one table
   missing object. For other roles a missing object is still 200 with `null` or empty data.
 - `blockedBySessId` is `-1` when another session blocks this one, and `lockedMode` is empty.
 - Replay and running metrics need a session that is still connected.
+- `/api/errors` has only the errors of the user's own queries, no server events. `hosts[]` has
+  only `host`, `state` and `pulledAt`, and `droppedGroups` is 0.
 - HTTP 500 responses have no details; they are in the server log.
 
 `/api/events` sends only the time of each new snapshot.
@@ -953,8 +955,8 @@ not configured or its schema is too old; `502` means that it did not answer.
 ### Errors from the server logs
 
 `GET /api/errors` returns the groups of log records that the agents collected
-(`log_errors` in the configuration). Every signed-in user can read it, as for
-queries.
+(`log_errors` in the configuration). The `self` role gets the errors of its own
+queries only: groups with a query in which every sample names exactly this user.
 
 Query parameters, all optional: `host`, `segment` (-1 is the coordinator),
 `severity` (`WARNING`, `ERROR`, `FATAL`, `PANIC`), `sqlstate` (a code or its
