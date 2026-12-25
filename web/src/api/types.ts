@@ -1191,6 +1191,8 @@ export interface DatabaseExtensionsInfo {
 export interface ExtensionsResponse {
   databases: DatabaseExtensionsInfo[];
   available: PgAvailableExtensionInfo[];
+  /** When the server read the lists from the databases. */
+  readAt: string;
   availableError?: string;
 }
 

@@ -96,3 +96,50 @@ func TestExtensionsMetadata(t *testing.T) {
 		require.Equal(t, "key-value pairs", body.Available[0].Comment)
 	}
 }
+
+func TestExtensionsRefreshSkipsTheCache(t *testing.T) {
+	keys := []string{gp.ExtensionsConfig, gp.AvailableExtensionsConfig}
+	for _, key := range keys {
+		old, had := gp.GetCachedItem(key)
+		t.Cleanup(func() {
+			gp.DeleteCachedItem(key)
+			if had {
+				gp.SetCachedItem(key, old)
+			}
+		})
+	}
+	gp.SetCachedItem(gp.ExtensionsConfig, &gp.CacheItem{
+		Status: gp.CacheOk, RefreshDate: time.Now(), ItemValue: gp.AllDatabaseExtensions{},
+	})
+	gp.SetCachedItem(gp.AvailableExtensionsConfig, &gp.CacheItem{
+		Status: gp.CacheOk, RefreshDate: time.Now(), ItemValue: []gp.PgAvailableExtension{},
+	})
+	server, mux := newTestMux()
+	server.grpcServer = ygrpc.NewGetCoordinatorInfoServer("test", zap.NewNop().Sugar(), 0, nil, time.Minute, false)
+	get := func(path string) int {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w.Code
+	}
+	require.Equal(t, http.StatusOK, get("/api/extensions"))
+	// There is no database here, so a request that skips the cache fails.
+	require.Equal(t, http.StatusInternalServerError, get("/api/extensions?refresh=true"))
+	for _, key := range keys {
+		_, cached := gp.GetCachedItem(key)
+		require.False(t, cached, key)
+	}
+}
+
+func TestExtensionConsistencyResponse(t *testing.T) {
+	got := extensionConsistencyResponse(&gp.ExtensionConsistency{Extensions: []gp.ExtensionCheck{
+		{Name: "a"},
+		{Name: "b", Problems: []gp.ExtensionProblem{{Host: "sdw1", Message: "extension files are missing"}}},
+	}})
+	require.True(t, got.Checked)
+	require.Equal(t, "consistent", got.Results[0].CheckStatus)
+	require.NotNil(t, got.Results[0].Problems)
+	require.Equal(t, "inconsistent", got.Results[1].CheckStatus)
+	require.False(t, got.Results[1].IsConsistent)
+	require.Equal(t, 1, got.Summary.ConsistentCount)
+	require.Equal(t, 1, got.Summary.InconsistentCount)
+}

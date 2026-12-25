@@ -33,9 +33,9 @@ export function getTableDetail(params: { database: string; schema: string; table
   return get<TableDetailResponse>(`/api/databases/table?${q.toString()}`, options);
 }
 
-export function getExtensions(databaseName?: string, options: RequestOptions = {}) {
-  const q = databaseName ? `?database_name=${encodeURIComponent(databaseName)}` : "";
-  return get<ExtensionsResponse>(`/api/extensions${q}`, options);
+/** The server caches the lists; `refresh` reads them from the databases again. */
+export function getExtensions(refresh = false, options: RequestOptions = {}) {
+  return get<ExtensionsResponse>(`/api/extensions${refresh ? "?refresh=true" : ""}`, options);
 }
 
 export function getDatabases(options: RequestOptions = {}) {
@@ -49,23 +49,23 @@ export function getDatabases(options: RequestOptions = {}) {
 export interface ExtensionConsistencyCheckResult {
   extensionName: string;
   isConsistent: boolean;
-  checkStatus: "not_checked" | "consistent" | "inconsistent";
+  checkStatus: "consistent" | "inconsistent";
+  /** Default version in the extension files of each host; empty if they are missing. */
   versionsByHost: { [host: string]: string };
-  inconsistentHosts: string[];
+  problems: { host: string; message: string }[];
   databases: string[];
-  requiresRestart: boolean;
-  inPreloadLibs: boolean;
 }
 
 export interface ExtensionConsistencyResponse {
   checked: boolean;
+  checkedAt: string;
+  hosts: string[];
   results: ExtensionConsistencyCheckResult[];
+  databaseErrors: { database: string; error: string }[];
   summary: {
     totalExtensions: number;
-    checkedCount: number;
     consistentCount: number;
     inconsistentCount: number;
-    missingOnSomeHosts: number;
   };
 }
 
