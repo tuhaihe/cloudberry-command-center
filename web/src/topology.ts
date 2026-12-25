@@ -289,3 +289,27 @@ export function matchNodes(nodes: TopologyNode[], text: string): Set<string> {
   }
   return result;
 }
+
+export interface SegmentHostProblem {
+  hostname: string;
+  down: boolean;
+  /** For example "P0, M3 down; P1 not in sync". */
+  text: string;
+}
+
+/** Segment hosts with a segment that needs attention, hosts with failed segments first. */
+export function segmentHostProblems(segments: SegmentInfo[]): SegmentHostProblem[] {
+  const hosts = new Map<string, Map<string, string[]>>();
+  for (const segment of [...segments].sort((a, b) => a.content - b.content)) {
+    const problem = segment.content >= 0 ? segmentProblem(segment) : null;
+    if (!problem) continue;
+    const byProblem = hosts.get(segment.hostname) ?? new Map<string, string[]>();
+    hosts.set(segment.hostname, byProblem);
+    byProblem.set(problem, [...(byProblem.get(problem) ?? []), `${segment.role === "p" ? "P" : "M"}${segment.content}`]);
+  }
+  return Array.from(hosts, ([hostname, byProblem]) => ({
+    hostname,
+    down: byProblem.has("down"),
+    text: Array.from(byProblem, ([problem, names]) => `${names.join(", ")} ${problem}`).join("; "),
+  })).sort((a, b) => Number(b.down) - Number(a.down) || a.hostname.localeCompare(b.hostname));
+}
