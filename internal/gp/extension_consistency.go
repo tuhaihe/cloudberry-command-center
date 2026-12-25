@@ -110,11 +110,11 @@ func CheckExtensionConsistency(ctx context.Context) (*ExtensionConsistency, erro
 	catalogs := make(map[string][]extensionVersionRow)
 	failures, err := forEachDatabase(ctx, func(ctx context.Context, database string, conn *Connection) error {
 		rows := make([]extensionVersionRow, 0)
-		if err := queryOnDB(ctx, conn, extensionCatalogQ, &rows); err != nil {
-			return err
+		queryErr := queryOnDB(ctx, conn, extensionCatalogQ, &rows)
+		if queryErr == nil {
+			catalogs[database] = rows
 		}
-		catalogs[database] = rows
-		return nil
+		return queryErr
 	}, skipFailedDatabases)
 	if err != nil {
 		return nil, fmt.Errorf("query extension catalogs: %w", err)
