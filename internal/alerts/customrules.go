@@ -53,6 +53,7 @@ const (
 	maxRuleNameRunes = 80
 	maxRuleSeconds   = 30 * 24 * 60 * 60
 	maxRuleBytes     = 1 << 60
+	maxRuleRecords   = 1e9
 	// MaxMuteMinutes is 30 days. Whoever wants silence for longer should
 	// disable the rule, which everyone can see.
 	MaxMuteMinutes = 30 * 24 * 60
@@ -183,6 +184,8 @@ func (rule *Rule) normalize() error {
 		limit = maxRuleSeconds
 	case "bytes":
 		limit = maxRuleBytes
+	case "records":
+		limit = maxRuleRecords
 	}
 	if condition.Unit != "" && (rule.Threshold <= 0 || rule.Threshold > limit) {
 		return RuleError(fmt.Sprintf("threshold must be above 0 and at most %.0f %s", limit, condition.Unit))

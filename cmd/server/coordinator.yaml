@@ -89,6 +89,10 @@ app:
 # settings name environment variables; never put the secrets in this file.
 # alerts:
 #   state_file: /var/lib/cloudberry-command-center/alerts_state.json
+#   log_panic:             # both rules need log_errors.enabled
+#     enabled: true
+#   log_error_burst:
+#     threshold: 100       # error records of one host in 10 minutes
 #   notifications:
 #     ui_base_url: "https://cc.example.com"
 #     group_wait: 30s

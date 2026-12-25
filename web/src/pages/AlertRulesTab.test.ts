@@ -34,5 +34,6 @@ describe("formatRuleValue", () => {
     expect(formatRuleValue(42.13, "percent")).toBe("42.1%");
     expect(formatRuleValue(90, "seconds")).toBe("1m 30s");
     expect(formatRuleValue(1024 ** 3, "bytes")).toBe("1.00 GB");
+    expect(formatRuleValue(1500, "records")).toBe("1,500 records");
   });
 });

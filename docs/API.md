@@ -1030,7 +1030,7 @@ key file paths.
     "alertsEnabled": true,
     "alertEvaluationSeconds": 15,
     "alertHistoryLimit": 500,
-    "alertRuleCount": 18,
+    "alertRuleCount": 20,
     "enabledAlertRuleCount": 18,
     "probesEnabled": true,
     "probeIntervalSeconds": 60,

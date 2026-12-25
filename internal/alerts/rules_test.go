@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/apache/cloudberry-command-center/internal/config"
 )
@@ -295,4 +296,64 @@ func TestProbeRules(t *testing.T) {
 
 	snapshot.UnavailableRules = []string{"probe_failed", "probe_slow"}
 	assert.Empty(t, EvaluateSnapshot(snapshot, cfg))
+}
+
+func TestLogErrorRules(t *testing.T) {
+	cfg := config.DefaultAlertsConfig()
+	snapshot := Snapshot{LogErrors: []LogErrorSample{
+		{Hostname: "cdw", Reporting: true, Errors: 99, Panics: []PanicSample{{Segindex: -1, SQLState: "XX000", Message: "corrupted page"}}},
+		{Hostname: "sdw1", Reporting: true, Errors: 100, Panics: []PanicSample{{Segindex: 0}, {Segindex: 1}}},
+	}}
+	findings := EvaluateSnapshot(snapshot, cfg)
+	var fingerprints []string
+	for _, finding := range findings {
+		fingerprints = append(fingerprints, finding.Fingerprint)
+	}
+	assert.Equal(t, []string{
+		"log_panic:host=cdw,segment=-1", "log_panic:host=sdw1,segment=0", "log_panic:host=sdw1,segment=1", "log_error_burst:host=sdw1",
+	}, fingerprints)
+	assert.Equal(t, "critical", findings[0].Severity)
+	assert.Equal(t, "sqlstate=XX000: corrupted page", findings[0].Detail)
+	assert.Contains(t, findings[0].Title, "coordinator")
+	assert.Equal(t, 100.0, findings[3].Value)
+
+	snapshot.UnavailableRules = []string{"log_panic", "log_error_burst"}
+	assert.Empty(t, EvaluateSnapshot(snapshot, cfg))
+}
+
+func TestLogErrorAlertsArePausedWithoutData(t *testing.T) {
+	noisy := func(host string) LogErrorSample {
+		return LogErrorSample{Hostname: host, Reporting: true, Errors: 500, Panics: []PanicSample{{Segindex: 0}}}
+	}
+	for _, test := range []struct {
+		name   string
+		next   Snapshot
+		active int
+	}{
+		{"the host reports no more errors", Snapshot{LogErrors: []LogErrorSample{{Hostname: "sdw1", Reporting: true}}}, 0},
+		{"the host does not report", Snapshot{LogErrors: []LogErrorSample{{Hostname: "sdw1"}}}, 2},
+		{"another host does not report", Snapshot{LogErrors: []LogErrorSample{{Hostname: "sdw1", Reporting: true}, {Hostname: "sdw10"}}}, 0},
+		{"log_errors is off", Snapshot{UnavailableRules: []string{"log_panic", "log_error_burst"}}, 2},
+		{"the host left the cluster", Snapshot{LogErrors: []LogErrorSample{{Hostname: "sdw2", Reporting: true}}}, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := config.DefaultAlertsConfig()
+			cfg.ResolveFor = 0
+			service := NewService(cfg, zap.NewNop().Sugar())
+			at := time.Unix(1700000000, 0)
+			require.NoError(t, service.Evaluate(Snapshot{Time: at, LogErrors: []LogErrorSample{noisy("sdw1")}}))
+			require.Len(t, service.Snapshot().Active, 2)
+			test.next.Time = at.Add(time.Hour)
+			require.NoError(t, service.Evaluate(test.next))
+			assert.Len(t, service.Snapshot().Active, test.active)
+		})
+	}
+}
+
+func TestLogErrorBurstDoesNotStartWithOldNumbers(t *testing.T) {
+	cfg := config.AlertsConfig{LogErrorBurst: config.AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 100}}
+	host := LogErrorSample{Hostname: "sdw1", Errors: 500}
+	assert.Empty(t, EvaluateSnapshot(Snapshot{LogErrors: []LogErrorSample{host}}, cfg))
+	host.Reporting = true
+	assert.Len(t, EvaluateSnapshot(Snapshot{LogErrors: []LogErrorSample{host}}, cfg), 1)
 }
