@@ -197,7 +197,7 @@ function DatabaseConfigAdvisorPanel() {
         showIcon
         style={{ marginBottom: 16 }}
         message="Database-level configuration checks"
-        description="This first version covers database GUCs and segment consistency. Host OS checks (sysctl, limits, THP, firewall, and related settings) are not included yet. Suggestions are read-only and never applied automatically."
+        description="Checks the server parameters and their consistency across segments. The Host OS checks tab covers sysctl, limits and other host settings. Suggestions are read-only and never applied automatically."
       />
       {data?.missingMemoryHosts && data.missingMemoryHosts.length > 0 && (
         <Alert

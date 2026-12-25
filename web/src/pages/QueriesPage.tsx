@@ -247,7 +247,7 @@ function RunningQueriesPage() {
       title: "Actions",
       key: "actions",
       fixed: "right" as const,
-      width: 80,
+      width: 100,
       render: (_: unknown, r: QueryInfo) =>
         isRunningQuery(r.status) && canCancelQueryOf(r.user) ? (
           <Tooltip title={r.queryKey ? undefined : "Query key not reported yet"}>
@@ -294,7 +294,7 @@ function RunningQueriesPage() {
               setFilterDatabase(v);
               resetPagination();
             }}
-            style={{ width: 180 }}
+            style={{ width: 200 }}
           />
           {usesResourceGroups && (
             <Search

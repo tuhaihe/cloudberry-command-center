@@ -79,14 +79,12 @@ function formatLatest(value: number | null, mode: ScaleMode): string {
   return mode === "rate" ? `${formatBytes(value)}/s` : formatBytes(value);
 }
 
+// The date goes on its own line, so that three labels fit under a narrow chart.
 function axisTime(time: number, axis: TimeWindow): string {
-  const withDate = axis.to - axis.from >= 24 * 60 * 60 * 1000;
-  return new Date(time).toLocaleString([], {
-    ...(withDate ? { month: "short", day: "numeric" } : {}),
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+  const date = new Date(time);
+  const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (axis.to - axis.from < 24 * 60 * 60 * 1000) return clock;
+  return `${date.toLocaleDateString([], { month: "short", day: "numeric" })}\n${clock}`;
 }
 
 function stepLabel(seconds: number): string {
@@ -155,7 +153,7 @@ export function MetricLineChart({
 
   return (
     <Card size="small" style={{ height: "100%" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 8, marginBottom: 4 }}>
         <Tooltip title={hint}>
           <Text strong style={{ whiteSpace: "nowrap" }}>{title}</Text>
         </Tooltip>
@@ -226,10 +224,10 @@ export function MetricLineChart({
           </svg>
         </div>
       )}
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 2, paddingLeft: 60, whiteSpace: "nowrap" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 2, paddingLeft: 60, whiteSpace: "pre", lineHeight: 1.3 }}>
         <Text type="secondary" style={{ fontSize: 11 }}>{axisTime(axis.from, axis)}</Text>
-        <Text type="secondary" style={{ fontSize: 11 }}>{axisTime((axis.from + axis.to) / 2, axis)}</Text>
-        <Text type="secondary" style={{ fontSize: 11 }}>{axisTime(axis.to, axis)}</Text>
+        <Text type="secondary" style={{ fontSize: 11, textAlign: "center" }}>{axisTime((axis.from + axis.to) / 2, axis)}</Text>
+        <Text type="secondary" style={{ fontSize: 11, textAlign: "right" }}>{axisTime(axis.to, axis)}</Text>
       </div>
     </Card>
   );

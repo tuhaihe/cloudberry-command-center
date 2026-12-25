@@ -308,6 +308,15 @@ export default function QueryDetailPage() {
     }
   };
 
+  const errorsCard = (
+    <QueryLogErrorsCard
+      ssid={Number(ssid)}
+      ccnt={Number(ccnt)}
+      start={query?.queryStart}
+      end={query?.completed ? query.endTime : undefined}
+    />
+  );
+
   return (
     <div>
       <ResourceManagerNotice mode={resourceManager.data?.resourceManager} error={resourceManager.error} />
@@ -321,29 +330,12 @@ export default function QueryDetailPage() {
         Query {ssid}/{ccnt}
       </Title>
       <ErrorAlert error={error} />
-      {/* Also for a query that has left the memory of Command Center. */}
-      {!loading && (
-        <QueryLogErrorsCard
-          ssid={Number(ssid)}
-          ccnt={Number(ccnt)}
-          start={query?.queryStart}
-          end={query?.completed ? query.endTime : undefined}
-        />
-      )}
+      {/* The logs can still have errors of a query that Command Center no longer knows. */}
+      {!loading && !query && errorsCard}
 
       <Spin spinning={loading}>
         {query && (
           <>
-            <RuntimeMetricsMatrix key={`${ssid}/${ccnt}`} ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
-            <PlanProgressPanel key={`progress-${ssid}/${ccnt}`} ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
-            <QueryDiagnosisPanel
-              source={diagnosisSourceFromQuery(query)}
-              ssid={Number(ssid)}
-              ccnt={Number(ccnt)}
-              completed={query.completed}
-            />
-            <PlanReplayPanel ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
-
             <Card
               title="Query Info"
               extra={
@@ -445,6 +437,26 @@ export default function QueryDetailPage() {
               </Descriptions>
             </Card>
 
+            <Card title="Query Text" style={{ marginBottom: 16 }}>
+              <Paragraph>
+                <pre style={cbStyle}>
+                  {query.queryText || "(empty)"}
+                </pre>
+              </Paragraph>
+            </Card>
+
+            {errorsCard}
+
+            <RuntimeMetricsMatrix key={`${ssid}/${ccnt}`} ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
+            <PlanProgressPanel key={`progress-${ssid}/${ccnt}`} ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
+            <QueryDiagnosisPanel
+              source={diagnosisSourceFromQuery(query)}
+              ssid={Number(ssid)}
+              ccnt={Number(ccnt)}
+              completed={query.completed}
+            />
+            <PlanReplayPanel ssid={Number(ssid)} ccnt={Number(ccnt)} completed={query.completed} />
+
             {/* Detailed Query Info */}
             {query.queryInfo && (
               <Card title="Query Details" style={{ marginBottom: 16 }}>
@@ -479,14 +491,6 @@ export default function QueryDetailPage() {
                 </Descriptions>
               </Card>
             )}
-
-            <Card title="Query Text" style={{ marginBottom: 16 }}>
-              <Paragraph>
-                <pre style={cbStyle}>
-                  {query.queryText || "(empty)"}
-                </pre>
-              </Paragraph>
-            </Card>
 
             {query.queryInfo?.planText && (
               <Card title="Plan Text" style={{ marginBottom: 16 }}>

@@ -109,6 +109,7 @@ export default function App() {
           <Route path="/components" element={<Navigate to="/extensions" replace />} />
           <Route path="/extensions" element={<ExtensionsPage />} />
           <Route path="/pxf" element={<PXFPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
         </Route>
       </Routes>

@@ -298,7 +298,7 @@ export default function SessionsPage() {
       title: "Actions",
       key: "actions",
       fixed: "right" as const,
-      width: 80,
+      width: 100,
       render: (_: unknown, record: SessionInfo) => (
         <Button
           danger
@@ -338,7 +338,7 @@ export default function SessionsPage() {
               setFilterDatabase(v);
               resetPagination();
             }}
-            style={{ width: 180 }}
+            style={{ width: 200 }}
           />
           {usesResourceGroups && (
             <Search
