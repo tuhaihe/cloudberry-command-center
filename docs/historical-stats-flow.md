@@ -124,8 +124,7 @@ An enabled `clickhouse` target requires a non-empty `addrs`; the password is rea
 #### Schema versions
 
 The embedded migrations carry a schema version. It is stored in `cloudberry_command_center._schema_meta`
-and checked by `--verify-schema`. The current expected version is **7**. A number that is not in
-the table is not used.
+and checked by `--verify-schema`. The current expected version is **7**.
 
 | Version | Migration | Change |
 |---------|-----------|--------|
@@ -134,6 +133,7 @@ the table is not used.
 | 3 | `0003_metrics` | Metric history: `host_metrics_part`, `cluster_metrics_part`, `host_filesystem_part`, `resgroup_metrics_part` (plus the `Distributed` wrappers in the replicated variant). |
 | 6 | `0006_probes` | Results of the probe queries: `probe_results_part` (plus the `Distributed` wrapper in the replicated variant). |
 | 4 | `0004_table_sizes` | `table_sizes_part` with the table sizes of each maintenance scan (plus the `Distributed` wrapper in the replicated variant), and the `analyze_text` column in `statements_part`. |
+| 5 | `0005_log_errors` | Errors from the server logs: `log_errors_part` (plus the `Distributed` wrapper in the replicated variant). |
 | 7 | `0007_usage_reports` | `agg_key`, `application_name` and the `usage_*` columns in `statements_part`; `agg_key` is added to the sorting key. |
 
 Schema v7 has the numbers of the Usage page. The older `total_*` columns cannot be added up:
@@ -197,6 +197,24 @@ partitioned table is one row. The default TTL is 400 days and follows
 `analyze_text` has the text of `EXPLAIN ANALYZE` when the extension sends it. The maintenance scan
 compares the estimated with the real rows in it.
 
+#### Errors from the server logs (schema v5)
+
+`log_errors_part` has the groups of log records that the agents count (`log_errors`), with all
+fields and samples. `detail`, `context` and `statement` of a sample are empty unless
+`capture_statement` is on. The coordinator writes the groups that changed every 10 seconds. A failed
+batch is tried again; when more than 50,000 groups wait, new ones are dropped and counted in
+`writer_dropped_messages_total{stream="log_errors"}`. After a restart the coordinator gets and
+writes again what the agents still hold.
+
+The table is a `ReplacingMergeTree(seq)` with the key `cluster_id`, `hostname`, `epoch`, `group_id`:
+
+- Read it with `FINAL`, or older states of a group count as well.
+- An agent gets a new `epoch` with every start and sends its groups again. To count a group once, add
+  `LIMIT 1 BY hostname, data_dir, ssid, ccnt, severity, sqlstate, first_time`, with the highest
+  `records` first.
+- `collect_time` is the time of the last record. The default TTL is 30 days and follows
+  `clickhouse.metrics_retention_days`.
+
 #### Retention and replicated schemas
 
 The TTLs follow `clickhouse.metrics_retention_days` and `clickhouse.filesystem_retention_days`, see
@@ -204,7 +222,7 @@ The TTLs follow `clickhouse.metrics_retention_days` and `clickhouse.filesystem_r
 schema, print the statements and run them yourself:
 
 ```sh
-cloudberry-command-center --dump-migration --from 2 --to 6 --replicated
+cloudberry-command-center --dump-migration --from 2 --to 7 --replicated
 ```
 
 #### Databases created under the old name

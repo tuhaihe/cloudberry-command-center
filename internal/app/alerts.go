@@ -36,6 +36,7 @@ func (app *AgentApp) RunAlerts(ctx context.Context) {
 	}
 	gatherer := &alertGatherer{server: app.getCoordinatorServer, maxHostDataAge: max(3*app.Config.ProcfsRefreshInterval, time.Minute)}
 	gatherer.probes = app.probeSamples
+	gatherer.logErrors = app.logErrorSamples
 	gatherer.probe = func(ctx context.Context) error {
 		// Rules can change at run time.
 		if _, used := app.alertService.ConditionUse("coordinator_unreachable"); !used {
@@ -114,6 +115,8 @@ type alertGatherer struct {
 	probe func(context.Context) error
 	// probes returns the last results of the probe queries; nil without them.
 	probes func() []alerts.ProbeSample
+	// logErrors returns the recent errors in the server logs; nil without them.
+	logErrors func() []alerts.LogErrorSample
 	// maxHostDataAge is the age after which host data says nothing about now.
 	maxHostDataAge time.Duration
 }
@@ -132,6 +135,13 @@ func (g *alertGatherer) gather(ctx context.Context) (alerts.Snapshot, error) {
 	}
 	if g.probes != nil {
 		snapshot.Probes = g.probes()
+	}
+	if g.logErrors != nil {
+		snapshot.LogErrors = g.logErrors()
+	}
+	if len(snapshot.LogErrors) == 0 {
+		// Not collected, or no host was asked yet.
+		snapshot.UnavailableRules = append(snapshot.UnavailableRules, "log_panic", "log_error_burst")
 	}
 	g.gatherHosts(&snapshot)
 	return snapshot, nil

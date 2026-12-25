@@ -18,6 +18,7 @@ package httpui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -39,7 +40,27 @@ func (s *Server) SetLogErrors(cluster *logerrors.Cluster) {
 const (
 	defaultErrorPageSize = 20
 	maxErrorPageSize     = 200
+
+	errorSourceMemory  = "memory"
+	errorSourceArchive = "archive"
+
+	// errorMemorySlack is for the time between choosing a range and the request.
+	errorMemorySlack = 5 * time.Minute
+
+	errorArchiveUnavailable = "Older errors need the archive in ClickHouse. Add a type: clickhouse target to writers.targets, run --migrate-only and restart the coordinator."
 )
+
+// logErrorArchive reads errors that are not in memory any more.
+type logErrorArchive interface {
+	GetLogErrors(ctx context.Context, filter logerrors.Filter, page logerrors.Page) (*logerrors.Result, error)
+}
+
+// errorLongRange tells the UI which ranges it can offer.
+type errorLongRange struct {
+	Available     bool    `json:"available"`
+	Reason        string  `json:"reason,omitempty"`
+	MemorySeconds float64 `json:"memorySeconds"`
+}
 
 type errorSample struct {
 	Time       time.Time `json:"time"`
@@ -93,6 +114,9 @@ type errorHost struct {
 type errorsResponse struct {
 	GeneratedAt time.Time `json:"generatedAt"`
 	Enabled     bool      `json:"enabled"`
+	// Source is memory or archive. The hosts are always from memory.
+	Source    string         `json:"source"`
+	LongRange errorLongRange `json:"longRange"`
 	// Counts holds the log records per severity. It ignores the severity
 	// filter, so that the choice shows what else there is.
 	Counts        map[string]int64 `json:"counts"`
@@ -102,15 +126,9 @@ type errorsResponse struct {
 	Hosts         []errorHost      `json:"hosts"`
 }
 
-// errorPage selects a part of the groups.
-type errorPage struct {
-	number, size int
-	byCount      bool
-}
-
-func parseErrorPage(params url.Values) (errorPage, error) {
-	page := errorPage{number: 1, size: defaultErrorPageSize}
-	for name, value := range map[string]*int{"page": &page.number, "page_size": &page.size} {
+func parseErrorPage(params url.Values) (logerrors.Page, error) {
+	page := logerrors.Page{Number: 1, Size: defaultErrorPageSize, Severity: strings.ToUpper(params.Get("severity"))}
+	for name, value := range map[string]*int{"page": &page.Number, "page_size": &page.Size} {
 		if raw := params.Get(name); raw != "" {
 			n, err := strconv.Atoi(raw)
 			if err != nil || n < 1 {
@@ -119,76 +137,84 @@ func parseErrorPage(params url.Values) (errorPage, error) {
 			*value = n
 		}
 	}
-	page.size = min(page.size, maxErrorPageSize)
+	page.Size = min(page.Size, maxErrorPageSize)
 	switch params.Get("sort") {
 	case "", "time":
 	case "count":
-		page.byCount = true
+		page.ByCount = true
 	default:
 		return page, fmt.Errorf("invalid sort: use time or count")
 	}
 	return page, nil
 }
 
-// of returns the page of the groups, which are sorted by time. After the last
-// page comes the last page: the list can shrink while somebody looks at it.
-func (p errorPage) of(groups []logerrors.HostGroup) []logerrors.HostGroup {
-	if p.byCount {
-		slices.SortStableFunc(groups, func(a, b logerrors.HostGroup) int { return cmp.Compare(b.Count, a.Count) })
+func parseErrorFilter(params url.Values) (logerrors.Filter, error) {
+	filter := logerrors.Filter{
+		Host: params.Get("host"), SQLState: strings.ToUpper(params.Get("sqlstate")), Scope: params.Get("scope"),
 	}
-	last := max(len(groups)-1, 0) / p.size
-	start := min(p.number-1, last) * p.size
-	return groups[start:min(start+p.size, len(groups))]
-}
-
-// errorFilter builds the filter of GET /api/errors from its parameters, but for
-// the severity.
-func errorFilter(params url.Values) (func(logerrors.HostGroup) bool, error) {
-	numbers := make(map[string]int32)
-	for _, name := range []string{"segment", "ssid", "ccnt"} {
+	for name, value := range map[string]**int32{"segment": &filter.Segment, "ssid": &filter.SSID, "ccnt": &filter.CCNT} {
 		if raw := params.Get(name); raw != "" {
 			n, err := strconv.ParseInt(raw, 10, 32)
 			if err != nil {
-				return nil, fmt.Errorf("invalid %s", name)
+				return filter, fmt.Errorf("invalid %s", name)
 			}
-			numbers[name] = int32(n)
+			number := int32(n)
+			*value = &number
 		}
 	}
-	times := make(map[string]time.Time)
-	for _, name := range []string{"from", "to"} {
+	for name, value := range map[string]*time.Time{"from": &filter.From, "to": &filter.To} {
 		if raw := params.Get(name); raw != "" {
 			t, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				return nil, fmt.Errorf("invalid %s: use RFC 3339", name)
+				return filter, fmt.Errorf("invalid %s: use RFC 3339", name)
 			}
-			times[name] = t
+			*value = t
 		}
 	}
-	scope := params.Get("scope")
-	if scope != "" && scope != "query" && scope != "server" {
-		return nil, fmt.Errorf("invalid scope: use query or server")
+	if filter.Scope != "" && filter.Scope != logerrors.ScopeQuery && filter.Scope != logerrors.ScopeServer {
+		return filter, fmt.Errorf("invalid scope: use query or server")
 	}
-	host := params.Get("host")
-	sqlState := strings.ToUpper(params.Get("sqlstate"))
-	differs := func(name string, value int32) bool {
-		want, ok := numbers[name]
-		return ok && want != value
+	return filter, nil
+}
+
+// logErrorsInMemory answers from what the coordinator collected.
+func logErrorsInMemory(cluster *logerrors.Cluster, filter logerrors.Filter, page logerrors.Page) *logerrors.Result {
+	groups := cluster.Find(filter.Match)
+	result := &logerrors.Result{Counts: map[string]int64{}}
+	for _, group := range groups {
+		result.Counts[group.Severity] += group.Count
 	}
-	return func(g logerrors.HostGroup) bool {
-		if host != "" && g.Host != host ||
-			!strings.HasPrefix(g.Sqlstate, sqlState) ||
-			scope != "" && (scope == "query") != (g.Ssid > 0) ||
-			differs("segment", g.Segindex) || differs("ssid", g.Ssid) || differs("ccnt", g.Ccnt) {
-			return false
-		}
-		from, to := times["from"], times["to"]
-		return (from.IsZero() || !g.LastTime.AsTime().Before(from)) && (to.IsZero() || !g.FirstTime.AsTime().After(to))
-	}, nil
+	if page.Severity != "" {
+		groups = slices.DeleteFunc(groups, func(g logerrors.HostGroup) bool { return g.Severity != page.Severity })
+	}
+	if page.ByCount {
+		// The groups are sorted by time.
+		slices.SortStableFunc(groups, func(a, b logerrors.HostGroup) int { return cmp.Compare(b.Count, a.Count) })
+	}
+	result.Total = len(groups)
+	start := page.Offset(len(groups))
+	result.Groups = groups[start:min(start+page.Size, len(groups))]
+	return result
+}
+
+// needsErrorArchive reports whether memory cannot answer. found says that it has
+// a matching group, complete that no limit or host kept errors out of it.
+func needsErrorArchive(filter logerrors.Filter, holdsSince time.Time, found, complete bool) bool {
+	oldest := holdsSince.Add(-errorMemorySlack)
+	if !filter.From.IsZero() && filter.From.Before(oldest) || !filter.To.IsZero() && filter.To.Before(holdsSince) {
+		return true
+	}
+	// The time of a query that has left the memory of Command Center is not known.
+	return filter.SSID != nil && !found && (filter.From.IsZero() || !complete)
 }
 
 func toErrorGroup(g logerrors.HostGroup) errorGroup {
+	id := fmt.Sprintf("%s/%d", g.Host, g.Id)
+	if g.Epoch != "" {
+		id = fmt.Sprintf("%s/%s/%d", g.Host, g.Epoch, g.Id)
+	}
 	group := errorGroup{
-		ID:        fmt.Sprintf("%s/%d", g.Host, g.Id),
+		ID:        id,
 		Host:      g.Host,
 		Segindex:  g.Segindex,
 		DBID:      g.Dbid,
@@ -249,48 +275,83 @@ func toErrorHost(status logerrors.HostStatus) errorHost {
 	return host
 }
 
+// ownErrorHost is what a user limited to own data may know about a host: only
+// whether errors can be missing. The rest names files or counts errors of others.
+func ownErrorHost(host errorHost, droppedInCluster uint64) errorHost {
+	lost := droppedInCluster > 0 || host.DroppedGroups > 0 ||
+		slices.ContainsFunc(host.Sources, func(s errorSource) bool { return s.SkippedBytes > 0 || s.MalformedRecords > 0 })
+	if host.State == logerrors.HostOK && lost {
+		host.State = logerrors.HostProblem
+	}
+	return errorHost{Host: host.Host, State: host.State, PulledAt: host.PulledAt, Sources: []errorSource{}}
+}
+
 // handleGetErrors handles GET /api/errors: the errors from the server logs of
-// all hosts, and for every host whether its logs can be read.
+// all hosts, and for every host whether its logs can be read. Errors that are
+// not in memory any more come from the archive in ClickHouse, if there is one. A
+// user limited to own data gets the errors of the own queries.
 func (s *Server) handleGetErrors(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	match, err := errorFilter(r.URL.Query())
+	filter, err := parseErrorFilter(r.URL.Query())
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	filter.Owner = requestOwner(r)
 	page, err := parseErrorPage(r.URL.Query())
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	severity := strings.ToUpper(r.URL.Query().Get("severity"))
+	now := time.Now().UTC()
 	response := errorsResponse{
-		GeneratedAt: time.Now().UTC(),
+		GeneratedAt: now,
 		Enabled:     s.logErrors != nil,
+		Source:      errorSourceMemory,
 		Counts:      map[string]int64{},
 		Groups:      []errorGroup{},
 		Hosts:       []errorHost{},
 	}
-	if s.logErrors != nil {
-		groups := s.logErrors.Find(match)
-		for _, group := range groups {
-			response.Counts[group.Severity] += group.Count
-		}
-		if severity != "" {
-			groups = slices.DeleteFunc(groups, func(g logerrors.HostGroup) bool { return g.Severity != severity })
-		}
-		response.TotalGroups = len(groups)
-		for _, group := range page.of(groups) {
-			response.Groups = append(response.Groups, toErrorGroup(group))
-		}
-		hosts, dropped := s.logErrors.Hosts()
+	if s.logErrors == nil {
+		writeJSON(w, http.StatusOK, response)
+		return
+	}
+
+	hosts, dropped := s.logErrors.Hosts()
+	complete := dropped == 0
+	if filter.Owner == "" {
 		response.DroppedGroups = dropped
-		for _, host := range hosts {
-			response.Hosts = append(response.Hosts, toErrorHost(host))
+	}
+	for _, status := range hosts {
+		complete = complete && status.State == logerrors.HostOK && status.DroppedGroups == 0
+		host := toErrorHost(status)
+		if filter.Owner != "" {
+			host = ownErrorHost(host, dropped)
 		}
+		response.Hosts = append(response.Hosts, host)
+	}
+
+	holdsSince := s.logErrors.HoldsSince(now)
+	response.LongRange = errorLongRange{Available: s.logErrorArchive != nil, MemorySeconds: now.Sub(holdsSince).Seconds()}
+	if s.logErrorArchive == nil {
+		response.LongRange.Reason = errorArchiveUnavailable
+	}
+	result := logErrorsInMemory(s.logErrors, filter, page)
+	if s.logErrorArchive != nil && needsErrorArchive(filter, holdsSince, len(result.Counts) > 0, complete) {
+		response.Source = errorSourceArchive
+		if result, err = s.logErrorArchive.GetLogErrors(r.Context(), filter, page); err != nil {
+			s.logger.Errorf("UI log errors archive error: %v", err)
+			writeJSONError(w, http.StatusBadGateway, "cannot read the archived errors from ClickHouse; see the service log")
+			return
+		}
+	}
+	response.Counts = result.Counts
+	response.TotalGroups = result.Total
+	for _, group := range result.Groups {
+		response.Groups = append(response.Groups, toErrorGroup(group))
 	}
 	writeJSON(w, http.StatusOK, response)
 }

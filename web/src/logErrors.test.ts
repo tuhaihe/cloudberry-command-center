@@ -32,7 +32,8 @@ const source = {
 const host: LogErrorHost = { host: "sdw1", state: "ok", droppedGroups: 0, sources: [source] };
 
 function response(hosts: LogErrorHost[], extra: Partial<LogErrorsResponse> = {}): LogErrorsResponse {
-  return { generatedAt: "", enabled: true, counts: {}, totalGroups: 0, groups: [], droppedGroups: 0, hosts, ...extra };
+  const longRange = { available: false, memorySeconds: 86400 };
+  return { generatedAt: "", enabled: true, source: "memory", longRange, counts: {}, totalGroups: 0, groups: [], droppedGroups: 0, hosts, ...extra };
 }
 
 describe("logErrorProblems", () => {
@@ -59,6 +60,12 @@ describe("logErrorProblems", () => {
       "sdw2: upgrade it",
     ]);
     expect(logErrorProblems(response([]))).toHaveLength(1);
+  });
+
+  it("reports a state without its reason", () => {
+    expect(logErrorProblems(response([{ host: "sdw1", state: "unreachable", droppedGroups: 0, sources: [] }]))).toEqual([
+      "sdw1: errors of this host can be missing; ask an administrator",
+    ]);
   });
 
   it("reports skipped and late data", () => {

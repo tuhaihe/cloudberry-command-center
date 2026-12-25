@@ -146,10 +146,20 @@ export function resolveTimeRange(selection: TimeRangeSelection, now = Date.now()
   };
 }
 
-/** Whether a selection needs more than the in-memory history. */
-export function needsLongHistory(selection: TimeRangeSelection, now = Date.now()): boolean {
+/** Whether a selection needs more than the in-memory history, which holds memoryMs. */
+export function needsLongHistory(
+  selection: TimeRangeSelection,
+  now = Date.now(),
+  memoryMs = LIVE_RANGE_MS,
+): boolean {
   // The minute covers the time between picking a range and using it.
-  return now - Date.parse(resolveTimeRange(selection, now).from) > LIVE_RANGE_MS + 60_000;
+  return now - Date.parse(resolveTimeRange(selection, now).from) > memoryMs + 60_000;
+}
+
+/** The longest preset that the in-memory history covers. */
+export function longestLivePreset(memoryMs = LIVE_RANGE_MS): Exclude<TimeRangePreset, "custom"> {
+  const presets = Object.keys(durationMs) as Exclude<TimeRangePreset, "custom">[];
+  return presets.filter((preset) => durationMs[preset] <= memoryMs).pop() ?? "30m";
 }
 
 export function formatTimeRangeWindow(from: string, to: string): string {

@@ -87,7 +87,7 @@ var routeAccess = map[string]string{
 	"/api/databases/table":              "nyyy",
 	"/api/databases/tree":               "nyyy",
 	"/api/events":                       "yyyy",
-	"/api/errors":                       "nyyy",
+	"/api/errors":                       "oyyy",
 	"/api/extensions":                   "nyyy",
 	"/api/extensions/consistency-check": "nyyy",
 	"/api/history/export":               "oyyy",

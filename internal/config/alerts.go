@@ -68,6 +68,11 @@ type AlertsConfig struct {
 	// can have its own limit, which replaces the threshold of ProbeSlow.
 	ProbeFailed AlertRuleConfig `config:"probe_failed" yaml:"probe_failed" json:"probeFailed"`
 	ProbeSlow   AlertRuleConfig `config:"probe_slow" yaml:"probe_slow" json:"probeSlow"`
+	// LogPanic and LogErrorBurst watch the last 10 minutes of the server logs.
+	// They need log_errors.enabled. The threshold of LogErrorBurst counts the
+	// ERROR, FATAL and PANIC records of one host.
+	LogPanic      AlertRuleConfig `config:"log_panic" yaml:"log_panic" json:"logPanic"`
+	LogErrorBurst AlertRuleConfig `config:"log_error_burst" yaml:"log_error_burst" json:"logErrorBurst"`
 	// Notifications delivers alert events by webhook and email.
 	Notifications NotificationsConfig `config:"notifications" yaml:"notifications" json:"notifications"`
 }
@@ -96,6 +101,8 @@ func DefaultAlertsConfig() AlertsConfig {
 		CoordinatorUnreachable: AlertRuleConfig{Enabled: true, Severity: "critical", For: 30 * time.Second},
 		ProbeFailed:            AlertRuleConfig{Enabled: true, Severity: "warning", For: 90 * time.Second},
 		ProbeSlow:              AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 5, For: 90 * time.Second},
+		LogPanic:               AlertRuleConfig{Enabled: true, Severity: "critical"},
+		LogErrorBurst:          AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 100},
 		Notifications:          DefaultNotificationsConfig(),
 	}
 }
@@ -121,6 +128,8 @@ func (cfg AlertsConfig) RulesByID() map[string]AlertRuleConfig {
 		"coordinator_unreachable": cfg.CoordinatorUnreachable,
 		"probe_failed":            cfg.ProbeFailed,
 		"probe_slow":              cfg.ProbeSlow,
+		"log_panic":               cfg.LogPanic,
+		"log_error_burst":         cfg.LogErrorBurst,
 	}
 }
 

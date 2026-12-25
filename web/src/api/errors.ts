@@ -68,9 +68,19 @@ export interface LogErrorHost {
   sources: LogErrorSource[];
 }
 
+export interface LogErrorsLongRange {
+  /** Whether errors that have left the memory can be read. */
+  available: boolean;
+  reason?: string;
+  memorySeconds: number;
+}
+
 export interface LogErrorsResponse {
   generatedAt: string;
   enabled: boolean;
+  /** Where the groups come from. The hosts are always the current ones. */
+  source: "memory" | "archive";
+  longRange: LogErrorsLongRange;
   counts: Record<string, number>;
   totalGroups: number;
   groups: LogErrorGroup[];

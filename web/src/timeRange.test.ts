@@ -21,6 +21,7 @@ import {
   formatTimeRangeWindow,
   hasTimeRangeParams,
   isTimeRangePreset,
+  longestLivePreset,
   needsLongHistory,
   parseTimeRangeParams,
   resolveTimeRange,
@@ -132,5 +133,16 @@ describe("helpers", () => {
   it("formats a window and handles invalid dates", () => {
     expect(formatTimeRangeWindow("bad", "2026-01-01T00:00:00Z")).toBe("—");
     expect(formatTimeRangeWindow("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")).toContain("→");
+  });
+});
+
+describe("a history in memory of another length", () => {
+  it("limits the presets", () => {
+    const day = 24 * 60 * 60 * 1000;
+    expect(longestLivePreset()).toBe("30m");
+    expect(longestLivePreset(day)).toBe("24h");
+    expect(longestLivePreset(60_000)).toBe("30m");
+    expect(needsLongHistory({ preset: "24h" }, Date.now(), day)).toBe(false);
+    expect(needsLongHistory({ preset: "3d" }, Date.now(), day)).toBe(true);
   });
 });

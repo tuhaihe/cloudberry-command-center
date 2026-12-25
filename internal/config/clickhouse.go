@@ -59,7 +59,7 @@ type ClickhouseConfig struct {
 	// data, so only an explicit value changes a table.
 	RetentionDays int `config:"retention_days" yaml:"retention_days"`
 	// MetricsRetentionDays is the TTL of the host, cluster and resource group
-	// metric tables; FilesystemRetentionDays is the TTL of the filesystem
+	// metric tables, probe results and log errors; FilesystemRetentionDays is the TTL of the filesystem
 	// usage table. 0 keeps the existing TTL.
 	MetricsRetentionDays    int `config:"metrics_retention_days" yaml:"metrics_retention_days"`
 	FilesystemRetentionDays int `config:"filesystem_retention_days" yaml:"filesystem_retention_days"`

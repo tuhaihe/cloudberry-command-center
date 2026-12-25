@@ -808,7 +808,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | Routes | self | basic | operator | admin |
 |--------|------|-------|----------|-------|
 | `/api/auth/*` (no login needed), `/api/events` | yes | yes | yes | yes |
-| `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports | own | yes | yes | yes |
+| `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports, `/api/errors` | own | yes | yes | yes |
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
@@ -822,6 +822,8 @@ When `auth.enabled` is true, every route has a lowest role in one table
   missing object. For other roles a missing object is still 200 with `null` or empty data.
 - `blockedBySessId` is `-1` when another session blocks this one, and `lockedMode` is empty.
 - Replay and running metrics need a session that is still connected.
+- `/api/errors` has only the errors of the user's own queries, no server events. `hosts[]` has
+  only `host`, `state` and `pulledAt`, and `droppedGroups` is 0.
 - HTTP 500 responses have no details; they are in the server log.
 
 `/api/events` sends only the time of each new snapshot.
@@ -953,8 +955,8 @@ not configured or its schema is too old; `502` means that it did not answer.
 ### Errors from the server logs
 
 `GET /api/errors` returns the groups of log records that the agents collected
-(`log_errors` in the configuration). Every signed-in user can read it, as for
-queries.
+(`log_errors` in the configuration). The `self` role gets the errors of its own
+queries only: groups with a query in which every sample names exactly this user.
 
 Query parameters, all optional: `host`, `segment` (-1 is the coordinator),
 `severity` (`WARNING`, `ERROR`, `FATAL`, `PANIC`), `sqlstate` (a code or its
@@ -966,11 +968,19 @@ first characters, for example `22`), `scope` (`query` or `server`), `ssid`,
 | Field | Description |
 |-------|-------------|
 | `enabled` | False when `log_errors.enabled` is false on the coordinator. The lists are empty then. |
+| `source` | `memory` or `archive`: where `counts`, `totalGroups` and `groups[]` come from. |
+| `longRange` | `available` is true when there is an archive, otherwise `reason` says what is missing. `memorySeconds` is how far back the memory goes (`log_errors.retention`). |
 | `counts` | Log records per severity. The `severity` filter does not apply here, the others do. |
 | `totalGroups`, `groups[]` | Number of matching groups, and one page of them. A group has `host`, `segindex`, `dbid`, `ssid` and `ccnt` (0 for a server event), `severity`, `sqlstate`, `count`, `firstTime`, `lastTime` and `samples[]`. |
 | `samples[]` | Distinct messages with `time`, `message`, `hint`, `user`, `database`, `remoteHost`, `pid` and `sliceId`. `detail`, `context` and `statement` are present only with `capture_statement`. |
 | `hosts[]` | Reading state of every host: `state` is `ok`, `problem`, `disabled`, `unsupported` (older agent) or `unreachable`. `sources[]` has one entry per instance with `logFile`, `error`, `backlogBytes`, `skippedBytes` and `malformedRecords`. |
 | `droppedGroups` | Groups removed because of `max_cluster_groups`; per host because of `max_groups`. |
+
+The archive in ClickHouse is read when the range starts before what memory holds, and for a
+`ssid` without errors in memory when `from` is missing or memory can be incomplete. It can be
+about 10 seconds behind. A query with some errors in memory is answered from memory, even when
+`max_cluster_groups` removed others. `hosts[]` and `droppedGroups` are always from memory. HTTP 502 means
+that ClickHouse did not answer or has no `log_errors_part` table.
 
 ### Settings Endpoint
 
@@ -1028,7 +1038,7 @@ key file paths.
     "alertsEnabled": true,
     "alertEvaluationSeconds": 15,
     "alertHistoryLimit": 500,
-    "alertRuleCount": 18,
+    "alertRuleCount": 20,
     "enabledAlertRuleCount": 18,
     "probesEnabled": true,
     "probeIntervalSeconds": 60,

@@ -34,6 +34,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/config"
 	"github.com/apache/cloudberry-command-center/internal/gp"
 	"github.com/apache/cloudberry-command-center/internal/gp/workfile_usage"
+	"github.com/apache/cloudberry-command-center/internal/logerrors"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
 	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/sink/clickhouse"
@@ -62,6 +63,8 @@ type (
 		resourceGroups atomic.Pointer[MetricsSample]
 		// ProbeResults is archived with the metrics. Set it before InitBG.
 		ProbeResults <-chan probes.Result
+		// LogErrors is archived when it is not nil. Set it before InitBG.
+		LogErrors *logerrors.Cluster
 
 		l                  *zap.SugaredLogger
 		SessionStorage     *gp.SessionsStorage
@@ -334,6 +337,7 @@ func (bs *BackgroundStorage) launchArchiveWriters(ctx context.Context,
 		bs.startBatchProcessors(ctx, batchConfig, w, queryTargets[i], sessTargets[i], segTargets[i])
 	}
 	bs.launchMetricsArchivers(ctx, writers, writerConfig.WriteTimeout)
+	bs.launchLogErrorsArchivers(ctx, writers, writerConfig.WriteTimeout)
 	go fanOut(ctx, sessChan, sessTargets, "sessions", names, stampSessionTmID)
 	go fanOut(ctx, queryChan, queryTargets, "queries", names, stampQueryTmID)
 	go fanOut(ctx, segChan, segTargets, "segments", names, stampSegmentTmID)

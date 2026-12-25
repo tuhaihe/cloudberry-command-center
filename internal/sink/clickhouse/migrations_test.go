@@ -405,6 +405,27 @@ func TestRenderEmbeddedUpMigration(t *testing.T) {
 	}
 }
 
+func TestRenderEmbeddedLogErrorsMigration(t *testing.T) {
+	up := renderMigration(t, 5, "up", false)
+	if !strings.Contains(up, "ENGINE = ReplacingMergeTree(seq)") || strings.Contains(up, "ON CLUSTER") || strings.Contains(up, "Distributed") {
+		t.Errorf("unexpected standalone 0005 up:\n%s", up)
+	}
+	for _, name := range LogErrorColumns {
+		if !strings.Contains(up, "    `"+name+"` ") {
+			t.Errorf("0005 has no column %s", name)
+		}
+	}
+	replicated := renderMigration(t, 5, "up", true)
+	for _, want := range []string{"/log_errors_cdc1', '{replica}', seq)", "Distributed('{cluster}', cloudberry_command_center, log_errors_part,"} {
+		if !strings.Contains(replicated, want) {
+			t.Errorf("replicated 0005 up missing %q", want)
+		}
+	}
+	if n := strings.Count(renderMigration(t, 5, "down", true), "DROP TABLE"); n != 2 {
+		t.Errorf("replicated 0005 down drops %d tables, want 2", n)
+	}
+}
+
 func TestRenderEmbeddedProbesMigration(t *testing.T) {
 	up := renderMigration(t, 6, "up", false)
 	if !strings.Contains(up, "probe_results_part\n") || strings.Contains(up, "ON CLUSTER") || strings.Contains(up, "Distributed") {

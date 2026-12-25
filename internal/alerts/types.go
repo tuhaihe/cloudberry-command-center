@@ -38,7 +38,9 @@ type Snapshot struct {
 	// Disks holds the filesystems of the hosts that reported recently.
 	Disks []DiskSample
 	// Probes holds the last result of each probe query.
-	Probes     []ProbeSample
+	Probes []ProbeSample
+	// LogErrors holds the recent errors in the server logs of each host.
+	LogErrors  []LogErrorSample
 	DataErrors []DataError
 	// CoordinatorError says why the coordinator did not answer the probe. It is
 	// empty when it answered or was not probed.
@@ -71,6 +73,24 @@ type ProbeSample struct {
 	Seconds  float64
 	// SlowSeconds replaces the threshold of probe_slow when it is not 0.
 	SlowSeconds float64
+}
+
+// LogErrorSample is what the server logs of a host had in the last 10 minutes.
+type LogErrorSample struct {
+	Hostname string
+	// Reporting is false when the logs of the host could not be asked for. The
+	// sample then has only what was known before.
+	Reporting bool
+	// Errors counts the records of severity ERROR, FATAL and PANIC.
+	Errors int64
+	Panics []PanicSample
+}
+
+// PanicSample is the latest PANIC of one segment.
+type PanicSample struct {
+	Segindex int32
+	SQLState string
+	Message  string
 }
 
 type SegmentSample struct {

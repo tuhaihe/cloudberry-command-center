@@ -22,7 +22,7 @@ import { Link } from "react-router-dom";
 import { getLogErrors, type LogErrorGroup, type LogErrorSample, type LogErrorsQuery, type LogErrorsResponse } from "../api/errors";
 import { useApi } from "../hooks/useApi";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
-import { LOG_ERRORS_PAGE_SIZE, logErrorProblems, segmentName } from "../logErrors";
+import { LOG_ERRORS_PAGE_SIZE, logErrorProblems, logErrorsSourceLabel, segmentName } from "../logErrors";
 import ErrorAlert from "./ErrorAlert";
 
 const { Text } = Typography;
@@ -251,7 +251,13 @@ export function QueryLogErrorsCard({
   );
   useLiveRefresh(refresh);
   return (
-    <Card size="small" title="Errors in the server logs" loading={loading} style={{ marginBottom: 16 }}>
+    <Card
+      size="small"
+      title="Errors in the server logs"
+      loading={loading}
+      style={{ marginBottom: 16 }}
+      extra={data?.enabled && <Text type="secondary">{logErrorsSourceLabel(data.source)}</Text>}
+    >
       <ErrorAlert error={error} />
       {data && !data.enabled && (
         <Text type="secondary">Not collected. An administrator can turn on log_errors in the agent configuration.</Text>

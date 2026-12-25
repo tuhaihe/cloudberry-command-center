@@ -858,6 +858,7 @@ func Run(ctx context.Context, configFile string) error {
 		agentApp.RunAlerts(ctxC)
 		agentApp.RunWorkloadRules(ctxC)
 		backgroundStorage.ProbeResults = agentApp.probeService.Results()
+		backgroundStorage.LogErrors = agentApp.clusterLogErrors
 		agentApp.RunProbes(ctxC)
 		if agentApp.maintenanceScan != nil {
 			go agentApp.maintenanceScan.Run(ctxC)

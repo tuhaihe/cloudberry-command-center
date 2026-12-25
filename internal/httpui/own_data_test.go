@@ -29,13 +29,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	segpb "github.com/apache/cloudberry-command-center/api/proto/agent_segment"
 	pbc "github.com/apache/cloudberry-command-center/api/proto/common"
 	"github.com/apache/cloudberry-command-center/internal/audit"
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
 	"github.com/apache/cloudberry-command-center/internal/coordinator"
 	"github.com/apache/cloudberry-command-center/internal/gp"
 	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
+	"github.com/apache/cloudberry-command-center/internal/logerrors"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 )
@@ -344,4 +347,74 @@ func TestSelfHistoryIsLimitedToTheUser(t *testing.T) {
 		})
 		serveAs(t, server, server.authMiddleware(probe), http.MethodGet, path+"?user=alice&owner=alice", authn.RoleSelf)
 	}
+}
+
+// logErrorGroup is a group with one sample per user.
+func logErrorGroup(id uint64, ssid int32, users ...string) *segpb.LogErrorGroup {
+	stamp := timestamppb.Now()
+	group := &segpb.LogErrorGroup{Id: id, Ssid: ssid, Ccnt: ssid, Severity: "ERROR", Sqlstate: "22012", Count: 5, FirstTime: stamp, LastTime: stamp}
+	for _, user := range users {
+		message := "division by zero"
+		if user != "bob" {
+			message = "secret"
+		}
+		group.Samples = append(group.Samples, &segpb.LogErrorSample{Time: stamp, Message: message, User: user})
+	}
+	return group
+}
+
+func TestSelfSeesOnlyOwnErrors(t *testing.T) {
+	server, mux := ownDataServer(t)
+	server.logErrors = logerrors.NewCluster(100, time.Hour)
+	server.logErrors.Apply("sdw1", &segpb.GetLogErrorsResponse{
+		Enabled: true, DroppedGroups: 7,
+		Sources: []*segpb.LogErrorSource{{DataDir: "/secret/gpseg0", LogFile: "/secret/gpseg0/log/a.csv", Error: "secret: permission denied"}},
+		Groups: []*segpb.LogErrorGroup{
+			logErrorGroup(1, 4, "bob"),
+			logErrorGroup(2, 1, "alice"),
+			logErrorGroup(3, 6, "bob", "alice"),
+			logErrorGroup(4, 7, "Bob"),
+			logErrorGroup(5, 3, "bobby"),
+			logErrorGroup(6, 0, "bob"), // a failed login
+			logErrorGroup(7, 8),
+			logErrorGroup(8, 9, ""),
+		},
+	}, nil, time.Now())
+	server.logErrors.SetFailed("sdw2", logerrors.HostUnreachable, "secret-address: refused")
+	get := func(query string, role authn.Role) (response errorsResponse, body string) {
+		w := serveAs(t, server, server.authMiddleware(mux), http.MethodGet, "/api/errors?"+query, role)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+		return response, w.Body.String()
+	}
+
+	response, body := get("", authn.RoleSelf)
+	assert.NotContains(t, body, "secret")
+	assert.Equal(t, 1, response.TotalGroups)
+	assert.Equal(t, map[string]int64{"ERROR": 5}, response.Counts)
+	require.Len(t, response.Groups, 1)
+	assert.Equal(t, "sdw1/1", response.Groups[0].ID)
+	require.Len(t, response.Hosts, 2)
+	assert.Equal(t, logerrors.HostProblem, response.Hosts[0].State, "errors can be missing")
+	assert.Zero(t, response.Hosts[0].DroppedGroups)
+	assert.Equal(t, logerrors.HostUnreachable, response.Hosts[1].State)
+
+	for _, query := range []string{"ssid=1&ccnt=1", "ssid=99&ccnt=1", "scope=server", "user=alice&ssid=1"} {
+		response, _ = get(query, authn.RoleSelf)
+		assert.Zero(t, response.TotalGroups, query)
+		assert.Empty(t, response.Counts, query)
+	}
+	response, body = get("", authn.RoleBasic)
+	assert.Equal(t, 8, response.TotalGroups)
+	assert.Contains(t, body, "/secret/gpseg0", "the other roles still see everything")
+
+	// The archive gets the owner, whatever the request says.
+	archive := &fakeErrorArchive{}
+	server.logErrorArchive = archive
+	response, _ = get("ssid=1&ccnt=1&owner=alice&user=alice", authn.RoleSelf)
+	assert.Equal(t, "archive", response.Source)
+	assert.Equal(t, "bob", archive.filter.Owner)
+	assert.Zero(t, response.Hosts[0].DroppedGroups)
+	get("ssid=99&ccnt=1", authn.RoleBasic)
+	assert.Empty(t, archive.filter.Owner)
 }
