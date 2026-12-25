@@ -90,18 +90,18 @@ func CheckExtensionConsistency(ctx context.Context) (*ExtensionConsistency, erro
 		return nil, err
 	}
 	segments := make([]configAdvisorSegmentRow, 0)
-	if err := currentDB.ExecQuery(ctx, configAdvisorSegmentsQ, &segments); err != nil {
+	if err = currentDB.ExecQuery(ctx, configAdvisorSegmentsQ, &segments); err != nil {
 		return nil, fmt.Errorf("query segments: %w", err)
 	}
 	hosts := primaryHosts(segments)
 
 	files := make([]extensionVersionRow, 0)
-	if err := currentDB.ExecQuery(ctx, coordinatorExtensionFilesQ, &files); err != nil {
+	if err = currentDB.ExecQuery(ctx, coordinatorExtensionFilesQ, &files); err != nil {
 		return nil, fmt.Errorf("query extension files on the coordinator: %w", err)
 	}
 	if contents := oneSegmentPerHost(hosts); len(contents) > 0 {
 		rows := make([]extensionVersionRow, 0)
-		if err := currentDB.ExecQuery(ctx, fmt.Sprintf(segmentExtensionFilesQ, strings.Join(contents, ", ")), &rows); err != nil {
+		if err = currentDB.ExecQuery(ctx, fmt.Sprintf(segmentExtensionFilesQ, strings.Join(contents, ", ")), &rows); err != nil {
 			return nil, fmt.Errorf("query extension files on the segment hosts: %w", err)
 		}
 		files = append(files, rows...)
