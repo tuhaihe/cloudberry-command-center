@@ -1331,11 +1331,12 @@ The binary exposes schema-management subcommands (they exit after running, and a
 
 Exit codes: `0` on success, `2` on failure. The `--migrate-only`/`--verify-schema` commands always render the standalone (non-clustered) DDL; the clustered variant is bootstrapped out of band.
 
-The current schema version is **4**. Version 2 added the `plan_json` / `analyze_json` columns to
+The current schema version is **7**. Version 2 added the `plan_json` / `analyze_json` columns to
 `statements_part` and `segments_part` (empty string when the extension sends no payload,
 `NULL` only for rows written before the upgrade). Version 3 adds the metric history of hosts,
 the cluster, file systems and resource groups, which the trend charts use for ranges over 30 minutes.
-Version 4 adds the table sizes over time and the `analyze_text` column in `statements_part`.
+Version 4 adds the table sizes over time and the `analyze_text` column in `statements_part`,
+version 5 the errors from the server logs, version 6 the probe results and version 7 the usage reports.
 Without ClickHouse the charts show the last 30 minutes, kept in memory.
 
 Upgrade the agents on the segment hosts too: older agents do not send the CPU, network, disk and

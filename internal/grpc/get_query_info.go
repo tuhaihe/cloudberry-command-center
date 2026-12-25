@@ -44,6 +44,10 @@ type GetQueryInfoServer struct {
 	RQStorage      *storage.RunningQueriesStorage
 	NodeSamples    *nodeprogress.Store
 	LogErrors      *logerrors.Collector // nil when log_errors is disabled
+	// Coordinator is set when RQStorage holds the queries of the whole cluster.
+	// Segments on the coordinator host report into it directly, so there is
+	// nothing to hand over, and ClearSent would remove running queries.
+	Coordinator bool
 
 	cpuMu   sync.Mutex
 	prevCPU *procfs.CPUStat
@@ -199,6 +203,9 @@ func (s *GetQueryInfoServer) GetPidProcStat(ctx context.Context, in *pb.GetPidPr
 
 func (s *GetQueryInfoServer) GetMetricQueries(ctx context.Context, in *pb.GetQueriesInfoReq) (*pb.GetQueriesInfoResponse, error) {
 	s.Logger.Debugf("got get data request %v", in)
+	if s.Coordinator {
+		return &pb.GetQueriesInfoResponse{}, nil
+	}
 	start := time.Now()
 
 	filterQueryKey := storage.QueryKey{}
