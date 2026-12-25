@@ -120,6 +120,7 @@ var policies = map[string]Policy{
 	"/api/databases":                    readAll,
 	"/api/databases/table":              readAll,
 	"/api/databases/tree":               readAll,
+	"/api/errors":                       readAll,
 	"/api/extensions":                   readAll,
 	"/api/extensions/consistency-check": readAll,
 	"/api/hosts/":                       readAll,

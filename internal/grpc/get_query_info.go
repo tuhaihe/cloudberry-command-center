@@ -29,6 +29,7 @@ import (
 	pb "github.com/apache/cloudberry-command-center/api/proto/agent_segment"
 	pbc "github.com/apache/cloudberry-command-center/api/proto/common"
 	"github.com/apache/cloudberry-command-center/internal/gp"
+	"github.com/apache/cloudberry-command-center/internal/logerrors"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
 	"github.com/apache/cloudberry-command-center/internal/nodeprogress"
 	"github.com/apache/cloudberry-command-center/internal/storage"
@@ -42,6 +43,7 @@ type GetQueryInfoServer struct {
 	Logger         *zap.SugaredLogger
 	RQStorage      *storage.RunningQueriesStorage
 	NodeSamples    *nodeprogress.Store
+	LogErrors      *logerrors.Collector // nil when log_errors is disabled
 
 	cpuMu   sync.Mutex
 	prevCPU *procfs.CPUStat
@@ -99,6 +101,11 @@ func (s *GetQueryInfoServer) currentCPUUsage(cur procfs.CPUStat) float64 {
 		return cpuUsage(cur)
 	}
 	return cpuUsageBetween(*prev, cur)
+}
+
+// GetLogErrors returns the errors that this agent read from the server logs.
+func (s *GetQueryInfoServer) GetLogErrors(_ context.Context, in *pb.GetLogErrorsReq) (*pb.GetLogErrorsResponse, error) {
+	return s.LogErrors.Fetch(in), nil
 }
 
 func (s *GetQueryInfoServer) GetHostStat(ctx context.Context, in *pb.GetHostStatReq) (*pb.GetHostStatResponse, error) {

@@ -38,6 +38,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/config"
 	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
 	"github.com/apache/cloudberry-command-center/internal/hba"
+	"github.com/apache/cloudberry-command-center/internal/logerrors"
 	"github.com/apache/cloudberry-command-center/internal/metricshistory"
 	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
@@ -79,6 +80,7 @@ type Server struct {
 	assignmentEditEnabled bool
 	settings              *settingsSnapshot
 	hba                   *hba.Service
+	logErrors             *logerrors.Cluster
 	loginLimiter          *loginLimiter
 	oidcProviders         []*authn.OIDCProvider
 	// oidcLimiter only caps the logins in flight. It is separate, so that a slow
@@ -215,6 +217,7 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/config-advisor/os", s.handleGetHostConfigAdvisor)
 	handle("/api/pxf", s.handleGetPXF)
 	handle("/api/backups", s.handleGetBackups)
+	handle("/api/errors", s.handleGetErrors)
 
 	// Authentication and audit (login, me, logout and oidc are public).
 	handle("/api/auth/me", s.handleAuthMe)

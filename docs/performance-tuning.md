@@ -367,6 +367,7 @@ Look for goroutines stuck in channel operations or network I/O. A growing gorout
 | Segment pull workers | `segment_pull_threads` | 15 | Concurrent goroutines pulling from segments |
 | Segment pull cycle | `segment_pull_rate_sec` | 2 | Seconds between segment pull cycles |
 | Session snapshot rate | `session_send_metric_interval` | 60s | How often session snapshots are archived |
+| Log errors read limit | `log_errors.max_read_bytes` | 32 MiB | Server log bytes read per host every `log_errors.interval` |
 | Pprof port | `debug_port` | 0 (disabled) | Port for on-demand pprof server |
 | Pprof duration | `debug_minutes` | 0 | Minutes pprof stays active after SIGUSR2 |
 

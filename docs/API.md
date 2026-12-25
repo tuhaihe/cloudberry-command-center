@@ -840,6 +840,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/hosts/running-queries` | Get aggregated host-level statistics for all hosts with running queries. Returns `hosts[]` with `hostName`, `segindex[]`, `activeQueries`, `activeSlices`, `cpuUsage`, `memoryUsage`, `diskUsage`, `spillBytes`, `skew`, `dataQuality`, `avg5`, `diskReads`, `diskWrites`, `totalSessions`. |
 | `GET` | `/api/hosts/{host_name}/running-queries` | Get paginated per-host process/query details. Query params: `page_size` (default 50), `page_token`. Idle session processes are grouped by session ID and returned with `isIdle=true`, parsed `queryKey.ccnt` when available, `dbName`/`queryText` from coordinator query metadata when available, and runtime metrics. |
 | `GET` | `/api/procfs/pid-proc-info` | Get paginated procfs process rows for a query/session. Query params: `ssid` (required), `hostname` or `segindex` (at least one required), optional `ccnt`, optional `slice_id`, `page_size` (default 50), `page_token`. Returns `pidProcData[]` and `nextPageToken`. Default sort is CPU descending. Rows are compact by default; full detailed procfs fields require `extended_procfs_stat: true`. |
+| `GET` | `/api/errors` | Errors from the server logs, see [Errors](#errors-from-the-server-logs). |
 | `GET` | `/api/stats/sessions` | Get session state statistics (counts by state) |
 | `GET` | `/api/extensions` | List installed extensions (optional `database_name` param) plus the `available[]` installable extension catalog. Each `databases[]` entry may include `error`; if the available catalog fails the response still returns installed data with top-level `availableError`. |
 | `GET` | `/api/extensions/consistency-check` | Coordinator-only extension inventory. `checked` is false and every result has `checkStatus: "not_checked"` until cross-host comparison is implemented; `isConsistent` is not a positive result. |
@@ -946,6 +947,28 @@ All three are read-only and need the basic role. Bad parameters return `400`.
 
 `growth` and `history` read ClickHouse. `history.available` is `false`, with a `reason`, when it is
 not configured or its schema is too old; `502` means that it did not answer.
+
+### Errors from the server logs
+
+`GET /api/errors` returns the groups of log records that the agents collected
+(`log_errors` in the configuration). Every signed-in user can read it, as for
+queries.
+
+Query parameters, all optional: `host`, `segment` (-1 is the coordinator),
+`severity` (`WARNING`, `ERROR`, `FATAL`, `PANIC`), `sqlstate` (a code or its
+first characters, for example `22`), `scope` (`query` or `server`), `ssid`,
+`ccnt`, `from` / `to` (RFC 3339; a group matches when it overlaps the range),
+`sort` (`time`, newest first, or `count`), `page` (from 1) and `page_size`
+(default 20, at most 200).
+
+| Field | Description |
+|-------|-------------|
+| `enabled` | False when `log_errors.enabled` is false on the coordinator. The lists are empty then. |
+| `counts` | Log records per severity. The `severity` filter does not apply here, the others do. |
+| `totalGroups`, `groups[]` | Number of matching groups, and one page of them. A group has `host`, `segindex`, `dbid`, `ssid` and `ccnt` (0 for a server event), `severity`, `sqlstate`, `count`, `firstTime`, `lastTime` and `samples[]`. |
+| `samples[]` | Distinct messages with `time`, `message`, `hint`, `user`, `database`, `remoteHost`, `pid` and `sliceId`. `detail`, `context` and `statement` are present only with `capture_statement`. |
+| `hosts[]` | Reading state of every host: `state` is `ok`, `problem`, `disabled`, `unsupported` (older agent) or `unreachable`. `sources[]` has one entry per instance with `logFile`, `error`, `backlogBytes`, `skippedBytes` and `malformedRecords`. |
+| `droppedGroups` | Groups removed because of `max_cluster_groups`; per host because of `max_groups`. |
 
 ### Settings Endpoint
 

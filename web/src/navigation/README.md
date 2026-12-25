@@ -34,6 +34,7 @@ Monitoring
   ├ Sessions (with detail pages: /session/:sessId)
   ├ Locks
   ├ Hosts (with detail pages: /host/:hostId)
+  ├ Errors
   └ Alerts
 
 Data
@@ -124,7 +125,7 @@ The navigation system is designed to support future features outlined in Issue #
 - **Global Time Range** (#59) — implemented UI slice in the top bar. Presets are
   Live (15 min), 1h, 6h, 24h, 3d, 7d, and a custom range. The selection is stored
   in `timeRange` (custom ranges also use `from`/`to`) and restored from the URL.
-  It is shown only where it applies: Dashboard, Hosts trends, and Queries →
+  It is shown only where it applies: Dashboard, Hosts trends, Errors, and Queries →
   History (where it drives the `from`/`to` query parameters).
 - **Cluster Switcher** (#84) — not yet implemented
 - **Alerts Bell** (#60) — not yet implemented

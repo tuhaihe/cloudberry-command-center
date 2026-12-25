@@ -53,6 +53,7 @@ import BlockedBy from "../components/BlockedBy";
 import ErrorAlert from "../components/ErrorAlert";
 import QueryStatusBadge from "../components/QueryStatusBadge";
 import { GPMetricsCard, AggregatedMetricsCard } from "../components/MetricsDisplay";
+import { QueryLogErrorsCard } from "../components/LogErrors";
 import PlanText from "../components/PlanText";
 import PlanProgressPanel from "../components/PlanProgressPanel";
 import PlanReplayPanel from "../components/PlanReplayPanel";
@@ -320,6 +321,15 @@ export default function QueryDetailPage() {
         Query {ssid}/{ccnt}
       </Title>
       <ErrorAlert error={error} />
+      {/* Also for a query that has left the memory of Command Center. */}
+      {!loading && (
+        <QueryLogErrorsCard
+          ssid={Number(ssid)}
+          ccnt={Number(ccnt)}
+          start={query?.queryStart}
+          end={query?.completed ? query.endTime : undefined}
+        />
+      )}
 
       <Spin spinning={loading}>
         {query && (

@@ -39,6 +39,7 @@ const (
 	GetQueryInfo_GetPidProcStat_FullMethodName   = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetPidProcStat"
 	GetQueryInfo_GetHostStat_FullMethodName      = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetHostStat"
 	GetQueryInfo_GetNodeSamples_FullMethodName   = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetNodeSamples"
+	GetQueryInfo_GetLogErrors_FullMethodName     = "/apache.cloudberry.commandcenter.v1.GetQueryInfo/GetLogErrors"
 )
 
 // GetQueryInfoClient is the client API for GetQueryInfo service.
@@ -51,6 +52,7 @@ type GetQueryInfoClient interface {
 	// GetNodeSamples waits for the samples that the given processes send for one
 	// collection, and returns what arrived in time.
 	GetNodeSamples(ctx context.Context, in *GetNodeSamplesReq, opts ...grpc.CallOption) (*GetNodeSamplesResponse, error)
+	GetLogErrors(ctx context.Context, in *GetLogErrorsReq, opts ...grpc.CallOption) (*GetLogErrorsResponse, error)
 }
 
 type getQueryInfoClient struct {
@@ -101,6 +103,16 @@ func (c *getQueryInfoClient) GetNodeSamples(ctx context.Context, in *GetNodeSamp
 	return out, nil
 }
 
+func (c *getQueryInfoClient) GetLogErrors(ctx context.Context, in *GetLogErrorsReq, opts ...grpc.CallOption) (*GetLogErrorsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetLogErrorsResponse)
+	err := c.cc.Invoke(ctx, GetQueryInfo_GetLogErrors_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GetQueryInfoServer is the server API for GetQueryInfo service.
 // All implementations must embed UnimplementedGetQueryInfoServer
 // for forward compatibility.
@@ -111,6 +123,7 @@ type GetQueryInfoServer interface {
 	// GetNodeSamples waits for the samples that the given processes send for one
 	// collection, and returns what arrived in time.
 	GetNodeSamples(context.Context, *GetNodeSamplesReq) (*GetNodeSamplesResponse, error)
+	GetLogErrors(context.Context, *GetLogErrorsReq) (*GetLogErrorsResponse, error)
 	mustEmbedUnimplementedGetQueryInfoServer()
 }
 
@@ -132,6 +145,9 @@ func (UnimplementedGetQueryInfoServer) GetHostStat(context.Context, *GetHostStat
 }
 func (UnimplementedGetQueryInfoServer) GetNodeSamples(context.Context, *GetNodeSamplesReq) (*GetNodeSamplesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetNodeSamples not implemented")
+}
+func (UnimplementedGetQueryInfoServer) GetLogErrors(context.Context, *GetLogErrorsReq) (*GetLogErrorsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetLogErrors not implemented")
 }
 func (UnimplementedGetQueryInfoServer) mustEmbedUnimplementedGetQueryInfoServer() {}
 func (UnimplementedGetQueryInfoServer) testEmbeddedByValue()                      {}
@@ -226,6 +242,24 @@ func _GetQueryInfo_GetNodeSamples_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GetQueryInfo_GetLogErrors_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetLogErrorsReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GetQueryInfoServer).GetLogErrors(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GetQueryInfo_GetLogErrors_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GetQueryInfoServer).GetLogErrors(ctx, req.(*GetLogErrorsReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // GetQueryInfo_ServiceDesc is the grpc.ServiceDesc for GetQueryInfo service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -248,6 +282,10 @@ var GetQueryInfo_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetNodeSamples",
 			Handler:    _GetQueryInfo_GetNodeSamples_Handler,
+		},
+		{
+			MethodName: "GetLogErrors",
+			Handler:    _GetQueryInfo_GetLogErrors_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -73,6 +73,7 @@ export default function Layout() {
     location.pathname === "/hosts" ||
     (location.pathname === "/usage" &&
       new URLSearchParams(location.search).get("tab") !== "reports") ||
+    location.pathname === "/errors" ||
     (location.pathname === "/queries" &&
       new URLSearchParams(location.search).get("tab") === "history");
 

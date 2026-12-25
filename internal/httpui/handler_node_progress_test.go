@@ -24,8 +24,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"go.uber.org/zap"
 
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
+	"github.com/apache/cloudberry-command-center/internal/config"
+	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
 	"github.com/apache/cloudberry-command-center/internal/nodeprogress"
 )
 
@@ -40,7 +43,8 @@ func TestHandleGetNodeProgress(t *testing.T) {
 		server.guard("/api/query/", server.handleGetQuery)(recorder, request)
 		return recorder
 	}
-	server := authTestServer(t, "auto")
+	server := NewServer(zap.NewNop().Sugar(), &ygrpc.GetCoordinatorInfoServer{}, nil, "")
+	server.ConfigureAuth(config.AuthConfig{Enabled: true}, config.PGConfig{})
 	assert.Contains(t, get(server, authn.RoleBasic).Body.String(), `"status":"disabled"`)
 
 	var owner string

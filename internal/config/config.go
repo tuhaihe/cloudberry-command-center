@@ -258,6 +258,7 @@ type Config struct {
 	Workload                        WorkloadConfig        `config:"workload" yaml:"workload"`
 	Probes                          ProbesConfig          `config:"probes" yaml:"probes"`
 	UsageReports                    UsageReportsConfig    `config:"usage_reports" yaml:"usage_reports"`
+	LogErrors                       LogErrorsConfig       `config:"log_errors" yaml:"log_errors"`
 }
 
 var _ AppConfig = &Config{}
@@ -379,6 +380,7 @@ func DefaultConfig() (*Config, error) {
 		SQLEditor:                       DefaultSQLEditorConfig(),
 		WorkloadRules:                   DefaultWorkloadRulesConfig(),
 		Probes:                          DefaultProbesConfig(),
+		LogErrors:                       DefaultLogErrorsConfig(),
 		UIPort:                          0, // disabled by default; set to 1441 to enable web UI
 		Lockfile:                        "",
 		Role:                            "segment",
@@ -469,6 +471,9 @@ func (cfg *Config) Validate() error {
 		return err
 	}
 	if err := cfg.Probes.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.LogErrors.Validate(); err != nil {
 		return err
 	}
 	if cfg.UITLS.Enabled && (cfg.UITLS.CertFile == "" || cfg.UITLS.KeyFile == "") {

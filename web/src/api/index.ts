@@ -31,6 +31,7 @@ export * from "./exports";
 export * from "./actions";
 export * from "./hba";
 export * from "./hosts";
+export * from "./errors";
 export * from "./cluster";
 export * from "./storage";
 export * from "./tables";

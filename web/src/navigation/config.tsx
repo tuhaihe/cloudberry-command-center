@@ -37,6 +37,7 @@ import {
   UserOutlined,
   CodeOutlined,
   UnlockOutlined,
+  BugOutlined,
   AlertOutlined,
   DatabaseOutlined,
   SettingOutlined,
@@ -107,6 +108,12 @@ export const navigationConfig: NavigationConfig = {
           label: "Hosts",
           icon: <DesktopOutlined />,
           path: "/hosts",
+        },
+        {
+          key: "errors",
+          label: "Errors",
+          icon: <BugOutlined />,
+          path: "/errors",
         },
         {
           key: "alerts",

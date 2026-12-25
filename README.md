@@ -8,6 +8,7 @@
 - Aggregates it across Coordinator and Segment hosts.
 - Exposes it over gRPC for real-time and historical use.
 - Provides an HTTP CSV export API mirroring the gRPC GetGPInfo service for easy scripting and spreadsheet integration.
+- Optionally collects errors from the server logs of all hosts and links them to the queries that raised them.
 - Optionally archives telemetry (sessions, statements, segments) to **ClickHouse** via native batch inserts, running as a fan-out target alongside the file archive writer.
 - **Web UI** — a browser-based Command Center for monitoring sessions, queries, cluster health, and managing resources (terminate sessions/queries, move queries between resource groups).
 - **Usage reports** — CPU time, queries, queue time, spill and disk use per role, role group, database, resource group or application, also sent by e-mail on a schedule. Needs the ClickHouse archive.
@@ -807,6 +808,52 @@ for a longer outage.
 The latest 500 results of each probe are in memory. With
 [ClickHouse archiving](#clickhouse-archiving) all results are kept for
 `metrics_retention_days`.
+
+### Errors from the server logs
+
+Command Center can read the CSV logs of the database instances (`gpdb-*.csv`)
+and show the errors in the **Errors** page and, per query, on all segments in
+the query details. Each agent finds the instances that run on its host, follows
+their logs over rotation, and keeps counts plus a few sample messages, not the
+log itself. The coordinator collects them from every host over gRPC.
+
+The feature is off by default, because it reads files that only the database
+owner can read and shows server messages to everyone who can log in to the Web
+UI or reach the gRPC port of an agent. Turn it on in the configuration of the
+coordinator **and** of every segment host:
+
+```yaml
+log_errors:
+  enabled: true
+  min_level: warning        # warning, error, fatal or panic
+  capture_statement: false  # see below
+  interval: 5s              # time between two reads, and between two pulls
+  max_read_bytes: 33554432  # log bytes read per host and interval
+  retention: 24h            # how long errors are kept in memory
+  max_groups: 5000          # per host
+  max_cluster_groups: 50000 # all hosts, on the coordinator
+  max_samples: 3            # distinct messages per group, at most 100
+  state_file: /var/lib/cloudberry-command-center/log_errors_state.json
+```
+
+- Errors of a query are grouped by session, command, segment, severity and
+  SQLSTATE. Records without a query (failed logins, crashes) are server
+  events, grouped by minute.
+- **User data**: statement, detail and context of a record can hold SQL text and
+  row values, so they are left out unless `capture_statement` is true. The
+  message is always kept, and it can quote a single value, for example
+  `invalid input syntax for type integer: "abc"`.
+- **Permissions**: run the agent as the operating system user of the database
+  (`gpadmin`). When a log cannot be read, the page names the host, the instance
+  and the reason.
+- **Restart**: read positions and counts are saved in `state_file` (mode 0600),
+  so a restart neither loses nor repeats errors. The path is relative to the
+  working directory; every agent on a host needs its own. A new agent starts
+  with the newest part of the log.
+- **Limits**: an instance that is more than four times `max_read_bytes` behind
+  skips the oldest part of its log. Skipped bytes are counted and shown. When a
+  group limit is reached, the least severe and oldest groups go first.
+- An agent of an older version is shown as such; everything else keeps working.
 
 ### SQL Editor
 

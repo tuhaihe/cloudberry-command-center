@@ -49,6 +49,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/hba"
 	"github.com/apache/cloudberry-command-center/internal/httpcsv"
 	"github.com/apache/cloudberry-command-center/internal/httpui"
+	"github.com/apache/cloudberry-command-center/internal/logerrors"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
 	"github.com/apache/cloudberry-command-center/internal/metricshistory"
 	"github.com/apache/cloudberry-command-center/internal/nodeprogress"
@@ -85,6 +86,8 @@ type AgentApp struct {
 	workloadRuleService  *workload.RuleService
 	backgroundStorage    *coordinator.BackgroundStorage
 	nodeSamples          *nodeprogress.Store
+	logErrors            *logerrors.Collector // logs of this host
+	clusterLogErrors     *logerrors.Cluster   // all hosts, on the coordinator
 	metricsHistory       *metricshistory.Service
 	maintenanceScan      *recommendations.Service
 	usageService         *usage.Service
@@ -403,16 +406,22 @@ func NewApp(
 	if config.Role == "coordinator" {
 		agentApp.configureUsage()
 	}
+	if config.LogErrors.Enabled {
+		agentApp.logErrors = logerrors.NewCollector(config.LogErrors, baseApp.L())
+		if config.Role == "coordinator" {
+			agentApp.clusterLogErrors = logerrors.NewCluster(config.LogErrors.MaxClusterGroups, config.LogErrors.Retention)
+		}
+	}
 	if config.Role == "segment" {
 		agentApp.SetQIServer = &grpc.SetQueryInfoServer{Logger: baseApp.L(), LogWorkAmount: config.SegmentLogWorkAmount, RQStorage: backgroundStorage.RQStorage, SessionsStorage: backgroundStorage.SessionStorage}
 		pb.RegisterSetQueryInfoServer(s, agentApp.SetQIServer)
-		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxMessageSize), RQStorage: backgroundStorage.RQStorage, NodeSamples: agentApp.nodeSamples})
+		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxMessageSize), RQStorage: backgroundStorage.RQStorage, NodeSamples: agentApp.nodeSamples, LogErrors: agentApp.logErrors})
 		pb.RegisterAgentControlServer(s, &grpc.AgentControlServer{Logger: baseApp.L(), RQStorage: backgroundStorage.RQStorage})
 	}
 	if config.Role == "coordinator" {
 		agentApp.SetQIServer = &grpc.SetQueryInfoServer{Logger: baseApp.L(), UpdateSessionMetrics: true, RQStorage: backgroundStorage.RQStorage, SessionsStorage: backgroundStorage.SessionStorage}
 		pb.RegisterSetQueryInfoServer(s, agentApp.SetQIServer)
-		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxOuterMessageSize), RQStorage: backgroundStorage.RQStorage, NodeSamples: agentApp.nodeSamples})
+		pb.RegisterGetQueryInfoServer(s, &grpc.GetQueryInfoServer{Logger: baseApp.L(), MaxMessageSize: int(config.MaxOuterMessageSize), RQStorage: backgroundStorage.RQStorage, NodeSamples: agentApp.nodeSamples, LogErrors: agentApp.logErrors})
 		pb.RegisterAgentControlServer(s, &grpc.AgentControlServer{Logger: baseApp.L(), RQStorage: backgroundStorage.RQStorage})
 
 		getCoordinatorInfo := grpc.NewGetCoordinatorInfoServer(config.ClusterID, baseApp.L(), int(config.MaxOuterMessageSize), backgroundStorage, time.Duration(config.ExtensionsCacheTTL*float64(time.Second)), config.ExtendedProcfsStat)
@@ -522,6 +531,7 @@ func (app *AgentApp) RunUIHandler() error {
 	if app.Config.PlanNodeProgressEnabled {
 		uiServer.SetNodeProgress(nodeprogress.NewSampler(app.L(), app.nodeSamples, coordinator.NodeSampleFetcher(app.Config)).Sample)
 	}
+	uiServer.SetLogErrors(app.clusterLogErrors)
 	uiServer.SetSettingsConfig(app.Config)
 	hbaService := hba.NewService(app.Config.HBAEditor, app.Config.CoordinatorConnection, app.L())
 	uiServer.SetHBAService(hbaService)
@@ -663,6 +673,9 @@ func Run(ctx context.Context, configFile string) error {
 		return err
 	}
 
+	if agentApp.logErrors != nil {
+		go agentApp.logErrors.Run(ctx)
+	}
 	if agentApp.Config.PingPort > 0 {
 		err = agentApp.RunPingHandler(backgroundStorage)
 		if err != nil {
@@ -813,6 +826,9 @@ func Run(ctx context.Context, configFile string) error {
 		}
 		if agentApp.usageScheduler != nil {
 			go agentApp.usageScheduler.Run(ctxC)
+		}
+		if agentApp.clusterLogErrors != nil {
+			go coordinator.PullLogErrors(ctxC, logger, cfg, agentApp.clusterLogErrors)
 		}
 		if err = coordinator.InitBG(ctxC, logger, coordinatorSentinel, cfg, backgroundStorage); err != nil {
 			agentApp.awaitOutageNotice(ctxC, agentApp.probeCoordinator)

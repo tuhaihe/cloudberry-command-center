@@ -1189,6 +1189,544 @@ func (x *GetPidProcInfoReq) GetRuntimeMetricsOnly() bool {
 	return false
 }
 
+type GetLogErrorsReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// epoch and after_seq of the last response. The agent returns all groups
+	// when the epoch is not its own.
+	Epoch         string `protobuf:"bytes,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	AfterSeq      uint64 `protobuf:"varint,2,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLogErrorsReq) Reset() {
+	*x = GetLogErrorsReq{}
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLogErrorsReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLogErrorsReq) ProtoMessage() {}
+
+func (x *GetLogErrorsReq) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLogErrorsReq.ProtoReflect.Descriptor instead.
+func (*GetLogErrorsReq) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_segment_get_service_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetLogErrorsReq) GetEpoch() string {
+	if x != nil {
+		return x.Epoch
+	}
+	return ""
+}
+
+func (x *GetLogErrorsReq) GetAfterSeq() uint64 {
+	if x != nil {
+		return x.AfterSeq
+	}
+	return 0
+}
+
+type GetLogErrorsResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// epoch changes when the agent restarts. Groups of an older epoch are void.
+	Epoch string `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// groups that changed after after_seq, in the order of seq
+	Groups  []*LogErrorGroup `protobuf:"bytes,3,rep,name=groups,proto3" json:"groups,omitempty"`
+	LastSeq uint64           `protobuf:"varint,4,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
+	// more groups are waiting: ask again with last_seq
+	More    bool              `protobuf:"varint,5,opt,name=more,proto3" json:"more,omitempty"`
+	Sources []*LogErrorSource `protobuf:"bytes,6,rep,name=sources,proto3" json:"sources,omitempty"`
+	// problem of the whole host, for example no database instance found
+	Error string `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
+	// groups removed because of the size limit
+	DroppedGroups uint64 `protobuf:"varint,8,opt,name=dropped_groups,json=droppedGroups,proto3" json:"dropped_groups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLogErrorsResponse) Reset() {
+	*x = GetLogErrorsResponse{}
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLogErrorsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLogErrorsResponse) ProtoMessage() {}
+
+func (x *GetLogErrorsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLogErrorsResponse.ProtoReflect.Descriptor instead.
+func (*GetLogErrorsResponse) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_segment_get_service_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *GetLogErrorsResponse) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *GetLogErrorsResponse) GetEpoch() string {
+	if x != nil {
+		return x.Epoch
+	}
+	return ""
+}
+
+func (x *GetLogErrorsResponse) GetGroups() []*LogErrorGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *GetLogErrorsResponse) GetLastSeq() uint64 {
+	if x != nil {
+		return x.LastSeq
+	}
+	return 0
+}
+
+func (x *GetLogErrorsResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+func (x *GetLogErrorsResponse) GetSources() []*LogErrorSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *GetLogErrorsResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *GetLogErrorsResponse) GetDroppedGroups() uint64 {
+	if x != nil {
+		return x.DroppedGroups
+	}
+	return 0
+}
+
+// LogErrorGroup counts the log records of one query, segment, severity and
+// SQLSTATE. Records without a query (ssid or ccnt 0) are grouped by minute.
+type LogErrorGroup struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`   // unique within an epoch
+	Seq       uint64                 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"` // grows with every change
+	DataDir   string                 `protobuf:"bytes,3,opt,name=data_dir,json=dataDir,proto3" json:"data_dir,omitempty"`
+	Dbid      int32                  `protobuf:"varint,4,opt,name=dbid,proto3" json:"dbid,omitempty"`
+	Segindex  int32                  `protobuf:"varint,5,opt,name=segindex,proto3" json:"segindex,omitempty"`
+	Ssid      int32                  `protobuf:"varint,6,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	Ccnt      int32                  `protobuf:"varint,7,opt,name=ccnt,proto3" json:"ccnt,omitempty"`
+	Severity  string                 `protobuf:"bytes,8,opt,name=severity,proto3" json:"severity,omitempty"`
+	Sqlstate  string                 `protobuf:"bytes,9,opt,name=sqlstate,proto3" json:"sqlstate,omitempty"`
+	Count     int64                  `protobuf:"varint,10,opt,name=count,proto3" json:"count,omitempty"`
+	FirstTime *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=first_time,json=firstTime,proto3" json:"first_time,omitempty"`
+	LastTime  *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_time,json=lastTime,proto3" json:"last_time,omitempty"`
+	Samples   []*LogErrorSample      `protobuf:"bytes,13,rep,name=samples,proto3" json:"samples,omitempty"` // distinct messages, up to a limit
+	// start of the postmaster in Unix seconds: ssid starts again with it.
+	// 0 when the record is older than the running postmaster.
+	PostmasterStart int64 `protobuf:"varint,14,opt,name=postmaster_start,json=postmasterStart,proto3" json:"postmaster_start,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *LogErrorGroup) Reset() {
+	*x = LogErrorGroup{}
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogErrorGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogErrorGroup) ProtoMessage() {}
+
+func (x *LogErrorGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogErrorGroup.ProtoReflect.Descriptor instead.
+func (*LogErrorGroup) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_segment_get_service_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *LogErrorGroup) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *LogErrorGroup) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *LogErrorGroup) GetDataDir() string {
+	if x != nil {
+		return x.DataDir
+	}
+	return ""
+}
+
+func (x *LogErrorGroup) GetDbid() int32 {
+	if x != nil {
+		return x.Dbid
+	}
+	return 0
+}
+
+func (x *LogErrorGroup) GetSegindex() int32 {
+	if x != nil {
+		return x.Segindex
+	}
+	return 0
+}
+
+func (x *LogErrorGroup) GetSsid() int32 {
+	if x != nil {
+		return x.Ssid
+	}
+	return 0
+}
+
+func (x *LogErrorGroup) GetCcnt() int32 {
+	if x != nil {
+		return x.Ccnt
+	}
+	return 0
+}
+
+func (x *LogErrorGroup) GetSeverity() string {
+	if x != nil {
+		return x.Severity
+	}
+	return ""
+}
+
+func (x *LogErrorGroup) GetSqlstate() string {
+	if x != nil {
+		return x.Sqlstate
+	}
+	return ""
+}
+
+func (x *LogErrorGroup) GetCount() int64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *LogErrorGroup) GetFirstTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstTime
+	}
+	return nil
+}
+
+func (x *LogErrorGroup) GetLastTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastTime
+	}
+	return nil
+}
+
+func (x *LogErrorGroup) GetSamples() []*LogErrorSample {
+	if x != nil {
+		return x.Samples
+	}
+	return nil
+}
+
+func (x *LogErrorGroup) GetPostmasterStart() int64 {
+	if x != nil {
+		return x.PostmasterStart
+	}
+	return 0
+}
+
+type LogErrorSample struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Time       *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
+	Message    string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Hint       string                 `protobuf:"bytes,3,opt,name=hint,proto3" json:"hint,omitempty"`
+	User       string                 `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
+	Database   string                 `protobuf:"bytes,5,opt,name=database,proto3" json:"database,omitempty"`
+	RemoteHost string                 `protobuf:"bytes,6,opt,name=remote_host,json=remoteHost,proto3" json:"remote_host,omitempty"`
+	Pid        int64                  `protobuf:"varint,7,opt,name=pid,proto3" json:"pid,omitempty"`
+	SliceId    int32                  `protobuf:"varint,8,opt,name=slice_id,json=sliceId,proto3" json:"slice_id,omitempty"`
+	// These can hold SQL text and are empty unless the agent is told to
+	// capture statements.
+	Detail        string `protobuf:"bytes,9,opt,name=detail,proto3" json:"detail,omitempty"`
+	Context       string `protobuf:"bytes,10,opt,name=context,proto3" json:"context,omitempty"`
+	Statement     string `protobuf:"bytes,11,opt,name=statement,proto3" json:"statement,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogErrorSample) Reset() {
+	*x = LogErrorSample{}
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogErrorSample) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogErrorSample) ProtoMessage() {}
+
+func (x *LogErrorSample) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogErrorSample.ProtoReflect.Descriptor instead.
+func (*LogErrorSample) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_segment_get_service_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *LogErrorSample) GetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Time
+	}
+	return nil
+}
+
+func (x *LogErrorSample) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *LogErrorSample) GetHint() string {
+	if x != nil {
+		return x.Hint
+	}
+	return ""
+}
+
+func (x *LogErrorSample) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *LogErrorSample) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *LogErrorSample) GetRemoteHost() string {
+	if x != nil {
+		return x.RemoteHost
+	}
+	return ""
+}
+
+func (x *LogErrorSample) GetPid() int64 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *LogErrorSample) GetSliceId() int32 {
+	if x != nil {
+		return x.SliceId
+	}
+	return 0
+}
+
+func (x *LogErrorSample) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *LogErrorSample) GetContext() string {
+	if x != nil {
+		return x.Context
+	}
+	return ""
+}
+
+func (x *LogErrorSample) GetStatement() string {
+	if x != nil {
+		return x.Statement
+	}
+	return ""
+}
+
+// LogErrorSource is the reading state of the log of one database instance.
+type LogErrorSource struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	DataDir          string                 `protobuf:"bytes,1,opt,name=data_dir,json=dataDir,proto3" json:"data_dir,omitempty"`
+	Dbid             int32                  `protobuf:"varint,2,opt,name=dbid,proto3" json:"dbid,omitempty"`
+	Segindex         int32                  `protobuf:"varint,3,opt,name=segindex,proto3" json:"segindex,omitempty"`
+	LogFile          string                 `protobuf:"bytes,4,opt,name=log_file,json=logFile,proto3" json:"log_file,omitempty"`
+	Error            string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`                                    // why the log cannot be read
+	BacklogBytes     int64                  `protobuf:"varint,6,opt,name=backlog_bytes,json=backlogBytes,proto3" json:"backlog_bytes,omitempty"` // written by the server, not read yet
+	SkippedBytes     int64                  `protobuf:"varint,7,opt,name=skipped_bytes,json=skippedBytes,proto3" json:"skipped_bytes,omitempty"` // never read, because the agent was too far behind
+	MalformedRecords int64                  `protobuf:"varint,8,opt,name=malformed_records,json=malformedRecords,proto3" json:"malformed_records,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *LogErrorSource) Reset() {
+	*x = LogErrorSource{}
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogErrorSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogErrorSource) ProtoMessage() {}
+
+func (x *LogErrorSource) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_segment_get_service_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogErrorSource.ProtoReflect.Descriptor instead.
+func (*LogErrorSource) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_segment_get_service_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *LogErrorSource) GetDataDir() string {
+	if x != nil {
+		return x.DataDir
+	}
+	return ""
+}
+
+func (x *LogErrorSource) GetDbid() int32 {
+	if x != nil {
+		return x.Dbid
+	}
+	return 0
+}
+
+func (x *LogErrorSource) GetSegindex() int32 {
+	if x != nil {
+		return x.Segindex
+	}
+	return 0
+}
+
+func (x *LogErrorSource) GetLogFile() string {
+	if x != nil {
+		return x.LogFile
+	}
+	return ""
+}
+
+func (x *LogErrorSource) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *LogErrorSource) GetBacklogBytes() int64 {
+	if x != nil {
+		return x.BacklogBytes
+	}
+	return 0
+}
+
+func (x *LogErrorSource) GetSkippedBytes() int64 {
+	if x != nil {
+		return x.SkippedBytes
+	}
+	return 0
+}
+
+func (x *LogErrorSource) GetMalformedRecords() int64 {
+	if x != nil {
+		return x.MalformedRecords
+	}
+	return 0
+}
+
 var File_api_proto_agent_segment_get_service_proto protoreflect.FileDescriptor
 
 const file_api_proto_agent_segment_get_service_proto_rawDesc = "" +
@@ -1297,12 +1835,65 @@ const file_api_proto_agent_segment_get_service_proto_rawDesc = "" +
 	"\x03pid\x18\x03 \x01(\x03R\x03pid\"\xa2\x01\n" +
 	"\x11GetPidProcInfoReq\x12[\n" +
 	"\x0fsegment_process\x18\x01 \x03(\v22.apache.cloudberry.commandcenter.v1.SegmentProcessR\x0esegmentProcess\x120\n" +
-	"\x14runtime_metrics_only\x18\x02 \x01(\bR\x12runtimeMetricsOnly2\xa6\x04\n" +
+	"\x14runtime_metrics_only\x18\x02 \x01(\bR\x12runtimeMetricsOnly\"D\n" +
+	"\x0fGetLogErrorsReq\x12\x14\n" +
+	"\x05epoch\x18\x01 \x01(\tR\x05epoch\x12\x1b\n" +
+	"\tafter_seq\x18\x02 \x01(\x04R\bafterSeq\"\xcb\x02\n" +
+	"\x14GetLogErrorsResponse\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x14\n" +
+	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12I\n" +
+	"\x06groups\x18\x03 \x03(\v21.apache.cloudberry.commandcenter.v1.LogErrorGroupR\x06groups\x12\x19\n" +
+	"\blast_seq\x18\x04 \x01(\x04R\alastSeq\x12\x12\n" +
+	"\x04more\x18\x05 \x01(\bR\x04more\x12L\n" +
+	"\asources\x18\x06 \x03(\v22.apache.cloudberry.commandcenter.v1.LogErrorSourceR\asources\x12\x14\n" +
+	"\x05error\x18\a \x01(\tR\x05error\x12%\n" +
+	"\x0edropped_groups\x18\b \x01(\x04R\rdroppedGroups\"\xdf\x03\n" +
+	"\rLogErrorGroup\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12\x19\n" +
+	"\bdata_dir\x18\x03 \x01(\tR\adataDir\x12\x12\n" +
+	"\x04dbid\x18\x04 \x01(\x05R\x04dbid\x12\x1a\n" +
+	"\bsegindex\x18\x05 \x01(\x05R\bsegindex\x12\x12\n" +
+	"\x04ssid\x18\x06 \x01(\x05R\x04ssid\x12\x12\n" +
+	"\x04ccnt\x18\a \x01(\x05R\x04ccnt\x12\x1a\n" +
+	"\bseverity\x18\b \x01(\tR\bseverity\x12\x1a\n" +
+	"\bsqlstate\x18\t \x01(\tR\bsqlstate\x12\x14\n" +
+	"\x05count\x18\n" +
+	" \x01(\x03R\x05count\x129\n" +
+	"\n" +
+	"first_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tfirstTime\x127\n" +
+	"\tlast_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\blastTime\x12L\n" +
+	"\asamples\x18\r \x03(\v22.apache.cloudberry.commandcenter.v1.LogErrorSampleR\asamples\x12)\n" +
+	"\x10postmaster_start\x18\x0e \x01(\x03R\x0fpostmasterStart\"\xbc\x02\n" +
+	"\x0eLogErrorSample\x12.\n" +
+	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x12\n" +
+	"\x04hint\x18\x03 \x01(\tR\x04hint\x12\x12\n" +
+	"\x04user\x18\x04 \x01(\tR\x04user\x12\x1a\n" +
+	"\bdatabase\x18\x05 \x01(\tR\bdatabase\x12\x1f\n" +
+	"\vremote_host\x18\x06 \x01(\tR\n" +
+	"remoteHost\x12\x10\n" +
+	"\x03pid\x18\a \x01(\x03R\x03pid\x12\x19\n" +
+	"\bslice_id\x18\b \x01(\x05R\asliceId\x12\x16\n" +
+	"\x06detail\x18\t \x01(\tR\x06detail\x12\x18\n" +
+	"\acontext\x18\n" +
+	" \x01(\tR\acontext\x12\x1c\n" +
+	"\tstatement\x18\v \x01(\tR\tstatement\"\x83\x02\n" +
+	"\x0eLogErrorSource\x12\x19\n" +
+	"\bdata_dir\x18\x01 \x01(\tR\adataDir\x12\x12\n" +
+	"\x04dbid\x18\x02 \x01(\x05R\x04dbid\x12\x1a\n" +
+	"\bsegindex\x18\x03 \x01(\x05R\bsegindex\x12\x19\n" +
+	"\blog_file\x18\x04 \x01(\tR\alogFile\x12\x14\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\x12#\n" +
+	"\rbacklog_bytes\x18\x06 \x01(\x03R\fbacklogBytes\x12#\n" +
+	"\rskipped_bytes\x18\a \x01(\x03R\fskippedBytes\x12+\n" +
+	"\x11malformed_records\x18\b \x01(\x03R\x10malformedRecords2\xa7\x05\n" +
 	"\fGetQueryInfo\x12\x87\x01\n" +
 	"\x10GetMetricQueries\x125.apache.cloudberry.commandcenter.v1.GetQueriesInfoReq\x1a:.apache.cloudberry.commandcenter.v1.GetQueriesInfoResponse\"\x00\x12\x85\x01\n" +
 	"\x0eGetPidProcStat\x125.apache.cloudberry.commandcenter.v1.GetPidProcInfoReq\x1a:.apache.cloudberry.commandcenter.v1.GetPidProcInfoResponse\"\x00\x12|\n" +
 	"\vGetHostStat\x122.apache.cloudberry.commandcenter.v1.GetHostStatReq\x1a7.apache.cloudberry.commandcenter.v1.GetHostStatResponse\"\x00\x12\x85\x01\n" +
-	"\x0eGetNodeSamples\x125.apache.cloudberry.commandcenter.v1.GetNodeSamplesReq\x1a:.apache.cloudberry.commandcenter.v1.GetNodeSamplesResponse\"\x00BjB\x16SegmentGetServiceProtoZPgithub.com/apache/cloudberry-command-center/api/proto/agent_segment;agentsegmentb\x06proto3"
+	"\x0eGetNodeSamples\x125.apache.cloudberry.commandcenter.v1.GetNodeSamplesReq\x1a:.apache.cloudberry.commandcenter.v1.GetNodeSamplesResponse\"\x00\x12\x7f\n" +
+	"\fGetLogErrors\x123.apache.cloudberry.commandcenter.v1.GetLogErrorsReq\x1a8.apache.cloudberry.commandcenter.v1.GetLogErrorsResponse\"\x00BjB\x16SegmentGetServiceProtoZPgithub.com/apache/cloudberry-command-center/api/proto/agent_segment;agentsegmentb\x06proto3"
 
 var (
 	file_api_proto_agent_segment_get_service_proto_rawDescOnce sync.Once
@@ -1316,7 +1907,7 @@ func file_api_proto_agent_segment_get_service_proto_rawDescGZIP() []byte {
 	return file_api_proto_agent_segment_get_service_proto_rawDescData
 }
 
-var file_api_proto_agent_segment_get_service_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_api_proto_agent_segment_get_service_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_api_proto_agent_segment_get_service_proto_goTypes = []any{
 	(*GetNodeSamplesReq)(nil),          // 0: apache.cloudberry.commandcenter.v1.GetNodeSamplesReq
 	(*GetNodeSamplesResponse)(nil),     // 1: apache.cloudberry.commandcenter.v1.GetNodeSamplesResponse
@@ -1334,53 +1925,66 @@ var file_api_proto_agent_segment_get_service_proto_goTypes = []any{
 	(*GetPidProcInfoResponse)(nil),     // 13: apache.cloudberry.commandcenter.v1.GetPidProcInfoResponse
 	(*SegmentProcess)(nil),             // 14: apache.cloudberry.commandcenter.v1.SegmentProcess
 	(*GetPidProcInfoReq)(nil),          // 15: apache.cloudberry.commandcenter.v1.GetPidProcInfoReq
-	nil,                                // 16: apache.cloudberry.commandcenter.v1.HostOSConfig.ValuesEntry
-	(*NodeSampleBatch)(nil),            // 17: apache.cloudberry.commandcenter.v1.NodeSampleBatch
-	(common.QueryStatus)(0),            // 18: apache.cloudberry.commandcenter.v1.QueryStatus
-	(*timestamppb.Timestamp)(nil),      // 19: google.protobuf.Timestamp
-	(*common.QueryKey)(nil),            // 20: apache.cloudberry.commandcenter.v1.QueryKey
-	(*common.SegmentKey)(nil),          // 21: apache.cloudberry.commandcenter.v1.SegmentKey
-	(*common.QueryInfo)(nil),           // 22: apache.cloudberry.commandcenter.v1.QueryInfo
-	(*common.GPMetrics)(nil),           // 23: apache.cloudberry.commandcenter.v1.GPMetrics
-	(*common.AdditionalQueryStat)(nil), // 24: apache.cloudberry.commandcenter.v1.AdditionalQueryStat
-	(*common.GpPidProcInfo)(nil),       // 25: apache.cloudberry.commandcenter.v1.GpPidProcInfo
+	(*GetLogErrorsReq)(nil),            // 16: apache.cloudberry.commandcenter.v1.GetLogErrorsReq
+	(*GetLogErrorsResponse)(nil),       // 17: apache.cloudberry.commandcenter.v1.GetLogErrorsResponse
+	(*LogErrorGroup)(nil),              // 18: apache.cloudberry.commandcenter.v1.LogErrorGroup
+	(*LogErrorSample)(nil),             // 19: apache.cloudberry.commandcenter.v1.LogErrorSample
+	(*LogErrorSource)(nil),             // 20: apache.cloudberry.commandcenter.v1.LogErrorSource
+	nil,                                // 21: apache.cloudberry.commandcenter.v1.HostOSConfig.ValuesEntry
+	(*NodeSampleBatch)(nil),            // 22: apache.cloudberry.commandcenter.v1.NodeSampleBatch
+	(common.QueryStatus)(0),            // 23: apache.cloudberry.commandcenter.v1.QueryStatus
+	(*timestamppb.Timestamp)(nil),      // 24: google.protobuf.Timestamp
+	(*common.QueryKey)(nil),            // 25: apache.cloudberry.commandcenter.v1.QueryKey
+	(*common.SegmentKey)(nil),          // 26: apache.cloudberry.commandcenter.v1.SegmentKey
+	(*common.QueryInfo)(nil),           // 27: apache.cloudberry.commandcenter.v1.QueryInfo
+	(*common.GPMetrics)(nil),           // 28: apache.cloudberry.commandcenter.v1.GPMetrics
+	(*common.AdditionalQueryStat)(nil), // 29: apache.cloudberry.commandcenter.v1.AdditionalQueryStat
+	(*common.GpPidProcInfo)(nil),       // 30: apache.cloudberry.commandcenter.v1.GpPidProcInfo
 }
 var file_api_proto_agent_segment_get_service_proto_depIdxs = []int32{
-	17, // 0: apache.cloudberry.commandcenter.v1.GetNodeSamplesResponse.batches:type_name -> apache.cloudberry.commandcenter.v1.NodeSampleBatch
-	16, // 1: apache.cloudberry.commandcenter.v1.HostOSConfig.values:type_name -> apache.cloudberry.commandcenter.v1.HostOSConfig.ValuesEntry
+	22, // 0: apache.cloudberry.commandcenter.v1.GetNodeSamplesResponse.batches:type_name -> apache.cloudberry.commandcenter.v1.NodeSampleBatch
+	21, // 1: apache.cloudberry.commandcenter.v1.HostOSConfig.values:type_name -> apache.cloudberry.commandcenter.v1.HostOSConfig.ValuesEntry
 	3,  // 2: apache.cloudberry.commandcenter.v1.GetHostStatResponse.load_avg:type_name -> apache.cloudberry.commandcenter.v1.LoadAvg
 	4,  // 3: apache.cloudberry.commandcenter.v1.GetHostStatResponse.cpu_usage:type_name -> apache.cloudberry.commandcenter.v1.CpuUsage
 	5,  // 4: apache.cloudberry.commandcenter.v1.GetHostStatResponse.filesystems:type_name -> apache.cloudberry.commandcenter.v1.FilesystemUsage
 	6,  // 5: apache.cloudberry.commandcenter.v1.GetHostStatResponse.pxf:type_name -> apache.cloudberry.commandcenter.v1.PxfServiceStatus
 	7,  // 6: apache.cloudberry.commandcenter.v1.GetHostStatResponse.os:type_name -> apache.cloudberry.commandcenter.v1.HostOSConfig
 	8,  // 7: apache.cloudberry.commandcenter.v1.GetHostStatResponse.counters:type_name -> apache.cloudberry.commandcenter.v1.HostCounters
-	18, // 8: apache.cloudberry.commandcenter.v1.QueryData.query_status:type_name -> apache.cloudberry.commandcenter.v1.QueryStatus
-	19, // 9: apache.cloudberry.commandcenter.v1.QueryData.query_start:type_name -> google.protobuf.Timestamp
-	19, // 10: apache.cloudberry.commandcenter.v1.QueryData.query_end:type_name -> google.protobuf.Timestamp
-	20, // 11: apache.cloudberry.commandcenter.v1.QueryData.query_key:type_name -> apache.cloudberry.commandcenter.v1.QueryKey
-	21, // 12: apache.cloudberry.commandcenter.v1.QueryData.segment_key:type_name -> apache.cloudberry.commandcenter.v1.SegmentKey
-	22, // 13: apache.cloudberry.commandcenter.v1.QueryData.query_info:type_name -> apache.cloudberry.commandcenter.v1.QueryInfo
-	23, // 14: apache.cloudberry.commandcenter.v1.QueryData.query_metrics:type_name -> apache.cloudberry.commandcenter.v1.GPMetrics
-	24, // 15: apache.cloudberry.commandcenter.v1.QueryData.additional_stat:type_name -> apache.cloudberry.commandcenter.v1.AdditionalQueryStat
+	23, // 8: apache.cloudberry.commandcenter.v1.QueryData.query_status:type_name -> apache.cloudberry.commandcenter.v1.QueryStatus
+	24, // 9: apache.cloudberry.commandcenter.v1.QueryData.query_start:type_name -> google.protobuf.Timestamp
+	24, // 10: apache.cloudberry.commandcenter.v1.QueryData.query_end:type_name -> google.protobuf.Timestamp
+	25, // 11: apache.cloudberry.commandcenter.v1.QueryData.query_key:type_name -> apache.cloudberry.commandcenter.v1.QueryKey
+	26, // 12: apache.cloudberry.commandcenter.v1.QueryData.segment_key:type_name -> apache.cloudberry.commandcenter.v1.SegmentKey
+	27, // 13: apache.cloudberry.commandcenter.v1.QueryData.query_info:type_name -> apache.cloudberry.commandcenter.v1.QueryInfo
+	28, // 14: apache.cloudberry.commandcenter.v1.QueryData.query_metrics:type_name -> apache.cloudberry.commandcenter.v1.GPMetrics
+	29, // 15: apache.cloudberry.commandcenter.v1.QueryData.additional_stat:type_name -> apache.cloudberry.commandcenter.v1.AdditionalQueryStat
 	10, // 16: apache.cloudberry.commandcenter.v1.GetQueriesInfoResponse.queries_data:type_name -> apache.cloudberry.commandcenter.v1.QueryData
-	20, // 17: apache.cloudberry.commandcenter.v1.GetQueriesInfoReq.filter_queries:type_name -> apache.cloudberry.commandcenter.v1.QueryKey
-	19, // 18: apache.cloudberry.commandcenter.v1.GetQueriesInfoReq.from_time:type_name -> google.protobuf.Timestamp
-	19, // 19: apache.cloudberry.commandcenter.v1.GetQueriesInfoReq.to_time:type_name -> google.protobuf.Timestamp
-	25, // 20: apache.cloudberry.commandcenter.v1.GetPidProcInfoResponse.pid_proc_data:type_name -> apache.cloudberry.commandcenter.v1.GpPidProcInfo
+	25, // 17: apache.cloudberry.commandcenter.v1.GetQueriesInfoReq.filter_queries:type_name -> apache.cloudberry.commandcenter.v1.QueryKey
+	24, // 18: apache.cloudberry.commandcenter.v1.GetQueriesInfoReq.from_time:type_name -> google.protobuf.Timestamp
+	24, // 19: apache.cloudberry.commandcenter.v1.GetQueriesInfoReq.to_time:type_name -> google.protobuf.Timestamp
+	30, // 20: apache.cloudberry.commandcenter.v1.GetPidProcInfoResponse.pid_proc_data:type_name -> apache.cloudberry.commandcenter.v1.GpPidProcInfo
 	14, // 21: apache.cloudberry.commandcenter.v1.GetPidProcInfoReq.segment_process:type_name -> apache.cloudberry.commandcenter.v1.SegmentProcess
-	12, // 22: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetMetricQueries:input_type -> apache.cloudberry.commandcenter.v1.GetQueriesInfoReq
-	15, // 23: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetPidProcStat:input_type -> apache.cloudberry.commandcenter.v1.GetPidProcInfoReq
-	2,  // 24: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetHostStat:input_type -> apache.cloudberry.commandcenter.v1.GetHostStatReq
-	0,  // 25: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetNodeSamples:input_type -> apache.cloudberry.commandcenter.v1.GetNodeSamplesReq
-	11, // 26: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetMetricQueries:output_type -> apache.cloudberry.commandcenter.v1.GetQueriesInfoResponse
-	13, // 27: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetPidProcStat:output_type -> apache.cloudberry.commandcenter.v1.GetPidProcInfoResponse
-	9,  // 28: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetHostStat:output_type -> apache.cloudberry.commandcenter.v1.GetHostStatResponse
-	1,  // 29: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetNodeSamples:output_type -> apache.cloudberry.commandcenter.v1.GetNodeSamplesResponse
-	26, // [26:30] is the sub-list for method output_type
-	22, // [22:26] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	18, // 22: apache.cloudberry.commandcenter.v1.GetLogErrorsResponse.groups:type_name -> apache.cloudberry.commandcenter.v1.LogErrorGroup
+	20, // 23: apache.cloudberry.commandcenter.v1.GetLogErrorsResponse.sources:type_name -> apache.cloudberry.commandcenter.v1.LogErrorSource
+	24, // 24: apache.cloudberry.commandcenter.v1.LogErrorGroup.first_time:type_name -> google.protobuf.Timestamp
+	24, // 25: apache.cloudberry.commandcenter.v1.LogErrorGroup.last_time:type_name -> google.protobuf.Timestamp
+	19, // 26: apache.cloudberry.commandcenter.v1.LogErrorGroup.samples:type_name -> apache.cloudberry.commandcenter.v1.LogErrorSample
+	24, // 27: apache.cloudberry.commandcenter.v1.LogErrorSample.time:type_name -> google.protobuf.Timestamp
+	12, // 28: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetMetricQueries:input_type -> apache.cloudberry.commandcenter.v1.GetQueriesInfoReq
+	15, // 29: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetPidProcStat:input_type -> apache.cloudberry.commandcenter.v1.GetPidProcInfoReq
+	2,  // 30: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetHostStat:input_type -> apache.cloudberry.commandcenter.v1.GetHostStatReq
+	0,  // 31: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetNodeSamples:input_type -> apache.cloudberry.commandcenter.v1.GetNodeSamplesReq
+	16, // 32: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetLogErrors:input_type -> apache.cloudberry.commandcenter.v1.GetLogErrorsReq
+	11, // 33: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetMetricQueries:output_type -> apache.cloudberry.commandcenter.v1.GetQueriesInfoResponse
+	13, // 34: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetPidProcStat:output_type -> apache.cloudberry.commandcenter.v1.GetPidProcInfoResponse
+	9,  // 35: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetHostStat:output_type -> apache.cloudberry.commandcenter.v1.GetHostStatResponse
+	1,  // 36: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetNodeSamples:output_type -> apache.cloudberry.commandcenter.v1.GetNodeSamplesResponse
+	17, // 37: apache.cloudberry.commandcenter.v1.GetQueryInfo.GetLogErrors:output_type -> apache.cloudberry.commandcenter.v1.GetLogErrorsResponse
+	33, // [33:38] is the sub-list for method output_type
+	28, // [28:33] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_agent_segment_get_service_proto_init() }
@@ -1395,7 +1999,7 @@ func file_api_proto_agent_segment_get_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_agent_segment_get_service_proto_rawDesc), len(file_api_proto_agent_segment_get_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
