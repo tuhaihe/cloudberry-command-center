@@ -41,24 +41,13 @@ const PROBLEM_HOST_LIMIT = 5;
 interface DashboardFlowProps {
   segments: SegmentInfo[];
   frames: MetricsTrendFrame[];
-  sessionStats: SessionStat[];
+  /** null until the sessions are known. */
+  sessionStats: SessionStat[] | null;
   hiddenOwnSessions: number;
   locks?: LocksResponse | null;
   queueWaiters?: number | null;
   loading?: boolean;
   error?: Error | null;
-}
-
-function normalizeState(state: string): string {
-  return state
-    .toLowerCase()
-    .replace(/session_status_/i, "")
-    .replace(/_/g, " ");
-}
-
-function prettyState(state: string): string {
-  if (!state) return "Unknown";
-  return state.charAt(0).toUpperCase() + state.slice(1);
 }
 
 function LayerHeader({
@@ -94,7 +83,7 @@ function Metric({
 }: {
   label: string;
   value: string;
-  hint?: string;
+  hint?: ReactNode;
   tone?: string;
 }) {
   return (
@@ -102,63 +91,6 @@ function Metric({
       <div className="dashboard-kpi-label">{label}</div>
       <div className="dashboard-kpi-value" style={{ color: tone }}>{value}</div>
       {hint && <div className="dashboard-kpi-hint">{hint}</div>}
-    </div>
-  );
-}
-
-function SessionStateMix({ stats }: { stats: SessionStat[] }) {
-  const { mode } = useTheme();
-  const colors = getColors(mode);
-  const merged = new Map<string, number>();
-  for (const stat of stats) {
-    const state = normalizeState(stat.state ?? "");
-    merged.set(state, (merged.get(state) ?? 0) + (stat.count ?? 0));
-  }
-  const order = ["active", "blocked", "idle in transaction", "idle in transaction (aborted)", "idle", "background"];
-  const states = Array.from(merged.entries())
-    .map(([state, count]) => ({ state, count }))
-    .sort((left, right) => {
-      const leftIndex = order.indexOf(left.state);
-      const rightIndex = order.indexOf(right.state);
-      return (leftIndex < 0 ? 99 : leftIndex) - (rightIndex < 0 ? 99 : rightIndex);
-    });
-  const total = states.reduce((sum, item) => sum + item.count, 0);
-  const toneFor = (state: string) => {
-    if (state === "active") return colors.green;
-    if (state === "blocked") return colors.red;
-    if (state.startsWith("idle in transaction")) return colors.yellow;
-    if (state === "idle") return colors.textSecondary;
-    if (state === "background") return colors.mirror;
-    return colors.borderActive;
-  };
-
-  if (total === 0) {
-    return <div className="dashboard-session-empty">No sessions reported in the current snapshot.</div>;
-  }
-
-  return (
-    <div className="dashboard-session-mix">
-      <div className="dashboard-session-head">
-        <span>Session states</span>
-        <span className="dashboard-session-total">{total} sessions</span>
-      </div>
-      <div className="dashboard-session-bar" aria-label="Session state distribution">
-        {states.filter((item) => item.count > 0).map((item) => (
-          <span
-            key={item.state}
-            title={`${prettyState(item.state)}: ${item.count}`}
-            style={{ flexGrow: item.count, background: toneFor(item.state) }}
-          />
-        ))}
-      </div>
-      <div className="dashboard-session-legend">
-        {states.filter((item) => item.count > 0).map((item) => (
-          <span key={item.state} className="dashboard-session-legend-item">
-            <span style={{ width: 6, height: 6, borderRadius: 6, background: toneFor(item.state), display: "inline-block" }} />
-            {prettyState(item.state)} <b>{item.count}</b>
-          </span>
-        ))}
-      </div>
     </div>
   );
 }
@@ -191,8 +123,12 @@ export default function DashboardFlow({
 
   const latestFrame = frames[frames.length - 1];
   const activeQueries = latestFrame?.cluster.activeQueries ?? null;
-  const totalSessions = sessionStats.reduce((sum, stat) => sum + (stat.count ?? 0), 0);
-  const activeSessions = sessionStats.find((stat) => normalizeState(stat.state ?? "") === "active")?.count ?? null;
+  const countSessions = (matches: (state: string) => boolean) =>
+    (sessionStats ?? []).reduce((sum, stat) => sum + (matches(stat.state) ? stat.count : 0), 0);
+  const totalSessions = countSessions(() => true);
+  const activeSessions = sessionStats && countSessions((state) => state === "active");
+  // Such a session keeps its locks and holds back VACUUM.
+  const idleInTransaction = countSessions((state) => state.startsWith("idle in transaction"));
   const blockedSessions = locks?.summary.blockedSessions ?? null;
   const waitingLocks = locks?.summary.waitingLocks ?? null;
   const blockingChains = locks?.summary.blockingChains ?? null;
@@ -249,7 +185,15 @@ export default function DashboardFlow({
                 <Metric
                   label="Active sessions"
                   value={activeSessions === null ? "—" : activeSessions.toLocaleString()}
-                  hint={`${totalSessions.toLocaleString()} total sessions${hiddenOwnSessions > 0 ? `, ${hiddenOwnSessions} of Command Center hidden` : ""}`}
+                  hint={
+                    <>
+                      {totalSessions.toLocaleString()} total sessions
+                      {idleInTransaction > 0 && (
+                        <span style={{ color: colors.yellow }}> · {idleInTransaction.toLocaleString()} idle in transaction</span>
+                      )}
+                      {hiddenOwnSessions > 0 && ` · ${hiddenOwnSessions} of Command Center hidden`}
+                    </>
+                  }
                 />
                 <Metric
                   label="Blocked sessions"
@@ -263,7 +207,6 @@ export default function DashboardFlow({
                   hint="in resource queues or groups"
                 />
               </div>
-              <SessionStateMix stats={sessionStats} />
             </div>
           </section>
 

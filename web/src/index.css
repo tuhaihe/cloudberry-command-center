@@ -528,63 +528,6 @@ a:hover {
   line-height: 16px;
 }
 
-.dashboard-session-mix {
-  margin-top: 10px;
-}
-
-.dashboard-session-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-  color: var(--cc-text-secondary);
-  font-size: 11px;
-}
-
-.dashboard-session-total {
-  color: var(--cc-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.dashboard-session-bar {
-  display: flex;
-  gap: 2px;
-  height: 6px;
-}
-
-.dashboard-session-bar > span {
-  display: block;
-  min-width: 4px;
-  border-radius: 999px;
-}
-
-.dashboard-session-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 6px;
-  color: var(--cc-text-secondary);
-  font-size: 11px;
-}
-
-.dashboard-session-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.dashboard-session-legend-item b {
-  color: var(--cc-text-primary);
-  font-weight: 600;
-}
-
-.dashboard-session-empty {
-  margin-top: 10px;
-  color: var(--cc-text-secondary);
-  font-size: 11px;
-}
-
 .dashboard-problem-hosts {
   display: grid;
   gap: 4px;

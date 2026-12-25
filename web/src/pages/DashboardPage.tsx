@@ -275,7 +275,7 @@ export default function DashboardPage() {
 
   const segments = healthApi.data?.segments ?? [];
   const frames = metricsApi.data?.frames ?? [];
-  const sessionStats = sessionsApi.data?.stats ?? [];
+  const sessionStats = sessionsApi.data?.stats ?? null;
   const locks = locksApi.data;
   const blockedSessions = locks?.summary.blockedSessions ?? null;
   const blockingChains = locks?.summary.blockingChains ?? null;
