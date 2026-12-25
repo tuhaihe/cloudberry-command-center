@@ -61,7 +61,7 @@ func ConnectCoordinator(ctx context.Context, pg config.PGConfig, configure func(
 		if configure != nil {
 			configure(connConfig)
 		}
-		conn, err := pgx.ConnectConfig(ctx, connConfig)
+		conn, err := connectAddr(ctx, connConfig)
 		if err == nil {
 			preferredAddrs.Store(key, addr)
 			return conn, nil
@@ -72,6 +72,38 @@ func ConnectCoordinator(ctx context.Context, pg config.PGConfig, configure func(
 		}
 	}
 	return nil, lastErr
+}
+
+// connectAddr connects to one address. sslmode allow and prefer make a second
+// attempt with or without TLS. pgx also makes it after a wrong SCRAM password,
+// and then reports only the second error, such as "server refused TLS
+// connection". Here a wrong password ends it, and an answer of the server is
+// not hidden by a later error that is none.
+func connectAddr(ctx context.Context, connConfig *pgx.ConnConfig) (*pgx.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultConnectTimeout)
+	defer cancel()
+	fallbacks := connConfig.Fallbacks
+	connConfig.Fallbacks = nil
+	conn, err := pgx.ConnectConfig(ctx, connConfig)
+	for _, fallback := range fallbacks {
+		if err == nil || !shouldTryNextTLS(err) {
+			break
+		}
+		connConfig.Host, connConfig.Port, connConfig.TLSConfig = fallback.Host, fallback.Port, fallback.TLSConfig
+		var next error
+		conn, next = pgx.ConnectConfig(ctx, connConfig)
+		if next == nil || sqlState(next) != "" || sqlState(err) == "" {
+			err = next
+		}
+	}
+	return conn, err
+}
+
+// shouldTryNextTLS reports whether the other TLS setting can help. 28000 also
+// means that pg_hba.conf has no rule for a connection with this setting.
+func shouldTryNextTLS(err error) bool {
+	code := sqlState(err)
+	return code != "28P01" && code != "3D000" && code != "42501"
 }
 
 func orderedAddrs(addrs []string, key string) []string {

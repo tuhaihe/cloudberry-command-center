@@ -202,10 +202,15 @@ func (s *fakePostgres) serve(conn net.Conn, auth fakeAuth) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	b := pgproto3.NewBackend(pgproto3.NewChunkReader(conn), conn)
-	if _, err := b.ReceiveStartupMessage(); err != nil {
+	startup, err := b.ReceiveStartupMessage()
+	if err != nil {
 		return
 	}
-	if err := auth(b); err != nil {
+	if _, ok := startup.(*pgproto3.SSLRequest); ok {
+		_, _ = conn.Write([]byte("N")) // no TLS
+		return
+	}
+	if err = auth(b); err != nil {
 		if errors.Is(err, errFakeWrongPassword) {
 			_ = b.Send(&pgproto3.ErrorResponse{Severity: "FATAL", Code: "28P01", Message: "password authentication failed"})
 		}
@@ -260,10 +265,15 @@ func (s *fakePostgres) serve(conn net.Conn, auth fakeAuth) {
 
 func loginTo(t *testing.T, password string, addrs ...string) (*Identity, error) {
 	t.Helper()
+	return loginWith(t, "disable", password, addrs...)
+}
+
+func loginWith(t *testing.T, sslMode, password string, addrs ...string) (*Identity, error) {
+	t.Helper()
 	t.Cleanup(func() { preferredAddrs.Delete(strings.Join(addrs, ",")) })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	pg := config.PGConfig{Addrs: addrs, User: "service", DB: "postgres", SSLMode: "disable"}
+	pg := config.PGConfig{Addrs: addrs, User: "service", DB: "postgres", SSLMode: sslMode}
 	return AuthenticateDatabase(ctx, pg, config.DefaultAuthConfig(), fakeRole, password)
 }
 
@@ -283,6 +293,21 @@ func TestAuthenticateDatabasePasswordMethods(t *testing.T) {
 			_, err = loginTo(t, "wrong-password", server.addr)
 			assert.ErrorIs(t, err, ErrInvalidCredentials)
 			assert.NotErrorIs(t, err, ErrPasswordNotVerified)
+		})
+	}
+}
+
+func TestWrongPasswordIsNotHiddenByTLSRetry(t *testing.T) {
+	// prefer starts with TLS, which this server refuses.
+	for sslMode, connections := range map[string]int{"allow": 1, "prefer": 2} {
+		t.Run(sslMode, func(t *testing.T) {
+			server := startFakePostgres(t, fakeSCRAM)
+			_, err := loginWith(t, sslMode, "wrong-password", server.addr)
+			assert.ErrorIs(t, err, ErrInvalidCredentials)
+			assert.EqualValues(t, connections, server.connections.Load(), "a wrong password is not tried again")
+
+			_, err = loginWith(t, sslMode, fakePassword, server.addr)
+			assert.NoError(t, err)
 		})
 	}
 }
