@@ -66,8 +66,10 @@ export default function AuditLogPage() {
               title: "Time",
               dataIndex: "time",
               key: "time",
-              width: 190,
-              render: (value: string) => <span className="mono">{new Date(value).toLocaleString()}</span>,
+              width: 220,
+              render: (value: string) => (
+                <span className="mono" style={{ whiteSpace: "nowrap" }}>{new Date(value).toLocaleString()}</span>
+              ),
             },
             { title: "User", dataIndex: "user", key: "user", width: 150 },
             {
