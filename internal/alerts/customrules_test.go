@@ -290,6 +290,19 @@ func TestPreviewRule(t *testing.T) {
 	assert.NotEmpty(t, preview.Unavailable)
 	_, err = h.PreviewRule("nope", 80)
 	assert.Error(t, err)
+
+	// A probe with its own limit fires no matter how high the rule's limit is.
+	h.last.Probes = []ProbeSample{
+		{ID: "own", Status: "ok", Seconds: 5, SlowSeconds: 2},
+		{ID: "high", Status: "ok", Seconds: 5, SlowSeconds: 8},
+		{ID: "default", Status: "ok", Seconds: 6},
+	}
+	preview, err = h.PreviewRule("probe_slow", 10)
+	require.NoError(t, err)
+	require.Len(t, preview.Matches, 1)
+	assert.Equal(t, "probe=own", preview.Matches[0].Target)
+	_, err = h.PreviewRule("nope", 80)
+	assert.Error(t, err)
 }
 
 func TestConditionUse(t *testing.T) {

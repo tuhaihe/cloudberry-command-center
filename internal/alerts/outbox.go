@@ -678,11 +678,11 @@ func (s *Service) TestNotification(ctx context.Context, name string) error {
 	return err
 }
 
-// HasChannels reports whether any notification channel is configured.
-func (s *Service) HasChannels() bool {
+// HasAlertChannels reports whether any notification channel takes alerts.
+func (s *Service) HasAlertChannels() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.channels) > 0
+	return slices.ContainsFunc(s.channels, (*channel).takesAlerts)
 }
 
 // OutageReported reports whether every enabled rule about an unreachable
@@ -719,7 +719,7 @@ func (s *Service) channelStatusesLocked() []ChannelStatus {
 	for _, c := range s.channels {
 		stats := s.notify.Channels[c.cfg.Name]
 		statuses = append(statuses, ChannelStatus{
-			Name: c.cfg.Name, Type: c.cfg.Type, MinSeverity: c.cfg.MinSeverity,
+			Name: c.cfg.Name, Type: c.cfg.Type, MinSeverity: c.cfg.MinSeverity, TakesAlerts: c.takesAlerts(),
 			LastSuccessAt: stats.LastSuccessAt, LastError: stats.LastError, LastErrorAt: stats.LastErrorAt,
 			Pending: len(s.notify.Outbox[c.cfg.Name]), Dropped: stats.Dropped,
 		})

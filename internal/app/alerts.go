@@ -60,7 +60,7 @@ const maxOutageNoticeWait = 2 * time.Minute
 // answers or when there is nobody to notify.
 func (app *AgentApp) awaitOutageNotice(ctx context.Context, probe func(context.Context) error) {
 	cfg := app.Config.Alerts
-	if app.alertService == nil || !cfg.Enabled || !app.alertService.HasChannels() {
+	if app.alertService == nil || !cfg.Enabled || !app.alertService.HasAlertChannels() {
 		return
 	}
 	outageFor, used := app.alertService.ConditionUse("coordinator_unreachable")

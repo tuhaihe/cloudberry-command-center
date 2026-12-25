@@ -488,7 +488,8 @@ func (s *Service) PreviewRule(condition string, threshold float64) (RulePreview,
 		preview.Unavailable = "The coordinator is only checked while an enabled rule uses this condition."
 		return preview, nil
 	}
-	findings := conditionFindings(*last, condition, config.AlertRuleConfig{Threshold: math.SmallestNonzeroFloat64})
+	const lowest = math.SmallestNonzeroFloat64
+	findings := conditionFindings(*last, condition, config.AlertRuleConfig{Threshold: lowest})
 	slices.SortStableFunc(findings, func(a, b Finding) int {
 		switch {
 		case a.Value > b.Value:
@@ -503,8 +504,12 @@ func (s *Service) PreviewRule(condition string, threshold float64) (RulePreview,
 		if preview.Highest == nil && meta.Unit != "" {
 			preview.Highest = &item
 		}
-		if meta.Unit != "" && finding.Value < threshold {
-			break
+		limit := threshold
+		if finding.Threshold > lowest {
+			limit = finding.Threshold // a probe with its own limit
+		}
+		if meta.Unit != "" && finding.Value < limit {
+			continue
 		}
 		preview.Total++
 		if len(preview.Matches) < maxPreviewItems {

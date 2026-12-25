@@ -296,7 +296,9 @@ function QueryHistoryDetailDrawer({
 
             {query.ssid > 0 && (
               <>
-                <QueryLogErrorsCard ssid={query.ssid} ccnt={query.ccnt} start={detail.startTime} end={detail.endTime} />
+                {!detail.otherCluster && (
+                  <QueryLogErrorsCard ssid={query.ssid} ccnt={query.ccnt} start={detail.startTime} end={detail.endTime} />
+                )}
                 <QueryDiagnosisPanel
                   source={diagnosisSourceFromHistory(detail)}
                   ssid={query.ssid}

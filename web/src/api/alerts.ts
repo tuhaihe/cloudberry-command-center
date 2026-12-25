@@ -100,6 +100,8 @@ export interface NotificationChannelStatus {
   name: string;
   type: "webhook" | "email";
   minSeverity: string;
+  /** False for a channel that only gets usage reports. */
+  takesAlerts: boolean;
   lastSuccessAt?: string;
   /** Sanitized by the server: never holds an address or a secret. */
   lastError?: string;

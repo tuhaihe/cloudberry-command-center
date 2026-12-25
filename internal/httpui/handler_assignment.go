@@ -187,11 +187,14 @@ func (s *Server) addSessionTags(ctx context.Context, rows ...map[string]interfac
 		s.logger.Warnf("read query tags: %v", err)
 		return
 	}
+	owner, _ := ctx.Value(ownerContextKey{}).(string)
 	for _, row := range rows {
 		key, _ := row["sessionKey"].(map[string]interface{})
 		id, _ := key["sessId"].(string)
 		sessID, err := strconv.ParseInt(id, 10, 64)
-		if entry, ok := tags[sessID]; ok && err == nil {
+		entry, ok := tags[sessID]
+		// After a database restart the ID can belong to a session of another user.
+		if ok && err == nil && (owner == "" || entry.User == owner) {
 			row["queryTags"] = entry.Tags
 			row["assignmentRule"] = entry.Rule
 		}

@@ -180,6 +180,11 @@ func TestApplicationIsReadFromTheSessionSamples(t *testing.T) {
 	assert.Contains(t, where, "FROM archive.sessions_part WHERE")
 }
 
+func TestOnlyUsageRowsAreReadWithFinal(t *testing.T) {
+	assert.Equal(t, "t", source("t", SearchParams{User: "ann"}))
+	assert.Equal(t, "t FINAL", source("t", SearchParams{Scope: "user_name = ?"}))
+}
+
 func TestValidatePattern(t *testing.T) {
 	for _, pattern := range []string{"", `(?i)^\s*insert\b`, `\pL+_[0-9]{4}`, strings.Repeat("x", 200)} {
 		assert.NoError(t, ValidatePattern(pattern))

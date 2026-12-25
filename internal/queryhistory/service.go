@@ -190,6 +190,9 @@ type QuerySummary struct {
 // QueryDetail extends a summary with its plan payload and more metrics.
 type QueryDetail struct {
 	QuerySummary
+	// OtherCluster is set when another cluster, which shares the archive, ran
+	// the query.
+	OtherCluster           bool    `json:"otherCluster"`
 	PlanText               string  `json:"planText" ch:"plan_text"`
 	PlanJSON               string  `json:"planJson" ch:"plan_json"`
 	AnalyzeJSON            string  `json:"analyzeJson" ch:"analyze_json"`
@@ -532,6 +535,16 @@ func normalizeSearchParams(p SearchParams, now time.Time) SearchParams {
 	return p
 }
 
+// source returns the FROM operand. FINAL counts a row once that was written
+// twice. It is slow, so only the rows behind a usage number, which must agree
+// with that number, use it.
+func source(table string, p SearchParams) string {
+	if p.Scope != "" {
+		return table + " FINAL"
+	}
+	return table
+}
+
 const orderNewestFirst = " ORDER BY ifNull(start_time, collect_time) DESC, collect_time DESC, sess_id DESC, ccnt DESC"
 
 // Search returns a page of archived queries matching p.
@@ -549,7 +562,7 @@ func (s *Service) Search(ctx context.Context, p SearchParams) (*SearchResult, er
 
 	var countRows []countRow
 	if err := conn.Select(ctx, &countRows,
-		fmt.Sprintf("SELECT count() AS total FROM %s %s", table, where), args...); err != nil {
+		fmt.Sprintf("SELECT count() AS total FROM %s %s", source(table, p), where), args...); err != nil {
 		return nil, searchError(ctx, "count statements", err)
 	}
 	total := uint64(0)
@@ -563,7 +576,7 @@ func (s *Service) Search(ctx context.Context, p SearchParams) (*SearchResult, er
 	}
 
 	query := fmt.Sprintf("SELECT %s FROM %s %s%s LIMIT ? OFFSET ?",
-		summarySelectColumns, table, where, orderNewestFirst)
+		summarySelectColumns, source(table, p), where, orderNewestFirst)
 	listArgs := make([]any, 0, len(args)+2)
 	listArgs = append(listArgs, args...)
 	listArgs = append(listArgs, pageSize, (page-1)*pageSize)
@@ -590,6 +603,7 @@ func (s *Service) Detail(ctx context.Context, p DetailParams) (*QueryDetail, err
 	if len(rows) == 0 {
 		return nil, ErrNotFound
 	}
+	rows[0].OtherCluster = rows[0].ClusterID != s.clusterID
 	return &rows[0], nil
 }
 

@@ -77,7 +77,7 @@ func (s *Service) Export(ctx context.Context, p SearchParams, limit int) (*Expor
 	countCtx, cancel := searchContext(ctx, p)
 	defer cancel()
 	if err = conn.Select(countCtx, &countRows,
-		fmt.Sprintf("SELECT count() AS total FROM (SELECT 1 FROM %s %s LIMIT ?)", table, where), args...); err != nil {
+		fmt.Sprintf("SELECT count() AS total FROM (SELECT 1 FROM %s %s LIMIT ?)", source(table, p), where), args...); err != nil {
 		return nil, searchError(countCtx, "count statements", err)
 	}
 	truncated := len(countRows) > 0 && countRows[0].Total > uint64(limit)
@@ -91,7 +91,7 @@ func (s *Service) Export(ctx context.Context, p SearchParams, limit int) (*Expor
 		firstRow = func() { timer.Stop() }
 	}
 	rows, err := conn.Query(ctx, fmt.Sprintf("SELECT %s FROM %s %s%s LIMIT ?",
-		exportSelectColumns, table, where, orderNewestFirst), args...)
+		exportSelectColumns, source(table, p), where, orderNewestFirst), args...)
 	if err != nil {
 		err = searchError(ctx, "select statements", err)
 		stop(nil)

@@ -264,9 +264,11 @@ type View struct {
 // ChannelStatus is the delivery state of one notification channel. It never
 // holds the target address or credentials.
 type ChannelStatus struct {
-	Name          string     `json:"name"`
-	Type          string     `json:"type"`
-	MinSeverity   string     `json:"minSeverity"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	MinSeverity string `json:"minSeverity"`
+	// TakesAlerts is false for a channel that only gets usage reports.
+	TakesAlerts   bool       `json:"takesAlerts"`
 	LastSuccessAt *time.Time `json:"lastSuccessAt,omitempty"`
 	// LastError is a sanitized message; it is cleared by a successful send.
 	LastError   string     `json:"lastError,omitempty"`

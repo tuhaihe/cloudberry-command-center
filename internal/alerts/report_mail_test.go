@@ -112,6 +112,8 @@ func TestChannelOnlyForReportsGetsNoAlerts(t *testing.T) {
 	service := reportService(t, channel)
 	assert.Equal(t, []string{"finance@example.com"}, service.ReportChannels()[0].Recipients)
 	assert.False(t, service.channels[0].matches(&Alert{Severity: "critical"}))
+	assert.False(t, service.HasAlertChannels())
+	assert.False(t, service.channelStatusesLocked()[0].TakesAlerts)
 
 	// The channel had alert recipients before the last restart.
 	service.active["x"] = &Alert{ID: "alert-1"}

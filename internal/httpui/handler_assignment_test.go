@@ -51,7 +51,7 @@ func (f *fakeAssignment) Check(context.Context, string, string, string, string) 
 }
 
 func (f *fakeAssignment) Tags(context.Context) (map[int64]workload.SessionTags, error) {
-	return map[int64]workload.SessionTags{7: {Tags: "app=etl", Rule: "etl"}}, f.err
+	return map[int64]workload.SessionTags{7: {User: "ann", Tags: "app=etl", Rule: "etl"}}, f.err
 }
 
 func newAssignmentMux(fake *fakeAssignment, mode string, edit, auth bool) (*Server, *http.ServeMux) {
@@ -152,6 +152,14 @@ func TestAddSessionTags(t *testing.T) {
 	assert.Equal(t, "app=etl", tagged["queryTags"])
 	assert.Equal(t, "etl", tagged["assignmentRule"])
 	assert.NotContains(t, other, "queryTags")
+
+	// The tags can still be those of a session of another user.
+	for owner, visible := range map[string]bool{"ann": true, "bob": false} {
+		own := row("7")
+		s.addSessionTags(context.WithValue(context.Background(), ownerContextKey{}, owner), own)
+		_, tagged := own["queryTags"]
+		assert.Equal(t, visible, tagged, owner)
+	}
 
 	// The list still works when the tags cannot be read.
 	fake.err = errors.New("no connection")

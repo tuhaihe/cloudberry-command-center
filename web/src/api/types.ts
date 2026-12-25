@@ -517,6 +517,8 @@ export interface HistoryQuery {
 }
 
 export interface QueryHistoryDetail extends HistoryQuery {
+  /** Another cluster, which shares the archive, ran the query. */
+  otherCluster: boolean;
   planText: string;
   planJson: string;
   analyzeJson: string;

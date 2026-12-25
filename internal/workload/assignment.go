@@ -103,6 +103,7 @@ type AssignmentCheck struct {
 
 // SessionTags are the tags and the rule of the last transaction of a session.
 type SessionTags struct {
+	User string // the login role of the session
 	Tags string
 	Rule string
 }
@@ -288,8 +289,9 @@ func (s *AssignmentService) Tags(ctx context.Context) (map[int64]SessionTags, er
 		return nil, nil
 	}
 	rows, err := conn.Query(ctx, `
-SELECT sess_id::bigint, COALESCE(tags, ''), COALESCE(rule, '')
-FROM query_assignment.sessions() WHERE tags IS NOT NULL OR rule IS NOT NULL`)
+SELECT s.sess_id::bigint, COALESCE(a.usename, ''), COALESCE(s.tags, ''), COALESCE(s.rule, '')
+FROM query_assignment.sessions() s JOIN pg_catalog.pg_stat_activity a USING (pid)
+WHERE s.tags IS NOT NULL OR s.rule IS NOT NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("read session tags: %w", err)
 	}
@@ -298,7 +300,7 @@ FROM query_assignment.sessions() WHERE tags IS NOT NULL OR rule IS NOT NULL`)
 	for rows.Next() {
 		var sessID int64
 		var entry SessionTags
-		if err = rows.Scan(&sessID, &entry.Tags, &entry.Rule); err != nil {
+		if err = rows.Scan(&sessID, &entry.User, &entry.Tags, &entry.Rule); err != nil {
 			return nil, fmt.Errorf("read session tags: %w", err)
 		}
 		tags[sessID] = entry

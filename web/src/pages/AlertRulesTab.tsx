@@ -83,6 +83,11 @@ export function formatRuleValue(value: number, unit: string): string {
   return String(value);
 }
 
+/** The channels a rule can use; the others only get usage reports. */
+function alertChannels(data: AlertsResponse) {
+  return data.notifications.filter((channel) => channel.takesAlerts);
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -339,7 +344,7 @@ function RuleDrawer({ editing, data, activeAlerts, onClose, refresh }: {
             mode="multiple"
             allowClear
             placeholder="None"
-            options={data.notifications.map((channel) => ({ value: channel.name, label: `${channel.name} (${channel.type})` }))}
+            options={alertChannels(data).map((channel) => ({ value: channel.name, label: `${channel.name} (${channel.type})` }))}
           />
         </Form.Item>
         {severity === "warning" && criticalOnly.length > 0 && (
@@ -389,7 +394,7 @@ export default function AlertRulesTab({ data, refresh }: { data: AlertsResponse;
   const why = canAdmin ? data.rulesReadOnly : "Admin role required";
   const version = data.rulesVersion;
   const activeOf = (id: string) => data.active.filter((alert) => alert.ruleId === id).length;
-  const known = new Set(data.notifications.map((channel) => channel.name));
+  const known = new Set(alertChannels(data).map((channel) => channel.name));
 
   const change = async (id: string, action: () => Promise<unknown>, done: string) => {
     setBusy(id);
@@ -416,7 +421,7 @@ export default function AlertRulesTab({ data, refresh }: { data: AlertsResponse;
       severity: "warning",
       threshold: base?.threshold ?? 90,
       forSeconds: base?.forSeconds ?? 60,
-      channels: data.notifications.filter((channel) => channel.minSeverity !== "critical").map((channel) => channel.name),
+      channels: alertChannels(data).filter((channel) => channel.minSeverity !== "critical").map((channel) => channel.name),
     });
   };
 
