@@ -49,6 +49,9 @@ type HostStatus struct {
 // HostGroup is a group and the host it comes from.
 type HostGroup struct {
 	Host string
+	// Epoch of the agent that made the group. Find leaves it empty: memory has
+	// only one epoch of a host.
+	Epoch string
 	*pb.LogErrorGroup
 }
 
@@ -83,7 +86,8 @@ type Cluster struct {
 	// expected has the hosts of the cluster, also those not asked yet.
 	expected map[string]Instances
 	// minutes counts the recent errors per host and minute, see countRecords.
-	minutes map[string]map[int64]int64
+	minutes  map[string]map[int64]int64
+	onChange []func([]HostGroup)
 }
 
 func NewCluster(maxGroups int, retention time.Duration) *Cluster {
@@ -95,6 +99,24 @@ func NewCluster(maxGroups int, retention time.Duration) *Cluster {
 		hosts:     make(map[string]*HostStatus),
 		minutes:   make(map[string]map[int64]int64),
 	}
+}
+
+// OnChange calls f with every group that is known now, and then with the groups
+// that a pull changed. f must not wait for anything and must not change them.
+func (c *Cluster) OnChange(f func([]HostGroup)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onChange = append(c.onChange, f)
+	known := make([]HostGroup, 0, len(c.groups))
+	for key, g := range c.groups {
+		known = append(known, HostGroup{key.host, c.cursors[key.host].epoch, g})
+	}
+	f(known)
+}
+
+// HoldsSince returns the time from which on the errors are kept in memory.
+func (c *Cluster) HoldsSince(now time.Time) time.Time {
+	return now.Add(-c.retention)
 }
 
 // NextRequest returns the request for what is new on a host.
@@ -138,12 +160,17 @@ func (c *Cluster) Apply(host string, response *pb.GetLogErrorsResponse, want Ins
 		_, ok := want[dir]
 		return ok || want == nil
 	}
+	changed := make([]HostGroup, 0, len(response.Groups))
 	for _, g := range response.Groups {
 		if ours(g.DataDir) && g.FirstTime != nil && g.LastTime != nil {
 			key := clusterKey{host, g.Id}
 			c.countRecords(host, c.groups[key], g, lastPull, now)
 			c.groups[key] = g
+			changed = append(changed, HostGroup{host, response.Epoch, g})
 		}
+	}
+	for _, f := range c.onChange {
+		f(changed)
 	}
 	for _, source := range response.Sources {
 		if ours(source.DataDir) {
@@ -221,7 +248,7 @@ func (c *Cluster) Find(match func(HostGroup) bool) []HostGroup {
 	defer c.mu.RUnlock()
 	var result []HostGroup
 	for key, g := range c.groups {
-		if group := (HostGroup{key.host, g}); match(group) {
+		if group := (HostGroup{Host: key.host, LogErrorGroup: g}); match(group) {
 			result = append(result, group)
 		}
 	}

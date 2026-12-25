@@ -65,6 +65,10 @@ export function logErrorProblems(data: LogErrorsResponse): string[] {
   return problems;
 }
 
+export function logErrorsSourceLabel(source: LogErrorsResponse["source"]): string {
+  return source === "archive" ? "From the ClickHouse archive" : "From memory";
+}
+
 /** The filters of the Errors page. They are kept in the URL. */
 export const LOG_ERROR_FILTERS = ["host", "segment", "severity", "sqlstate", "scope"] as const;
 

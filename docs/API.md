@@ -968,11 +968,19 @@ first characters, for example `22`), `scope` (`query` or `server`), `ssid`,
 | Field | Description |
 |-------|-------------|
 | `enabled` | False when `log_errors.enabled` is false on the coordinator. The lists are empty then. |
+| `source` | `memory` or `archive`: where `counts`, `totalGroups` and `groups[]` come from. |
+| `longRange` | `available` is true when there is an archive, otherwise `reason` says what is missing. `memorySeconds` is how far back the memory goes (`log_errors.retention`). |
 | `counts` | Log records per severity. The `severity` filter does not apply here, the others do. |
 | `totalGroups`, `groups[]` | Number of matching groups, and one page of them. A group has `host`, `segindex`, `dbid`, `ssid` and `ccnt` (0 for a server event), `severity`, `sqlstate`, `count`, `firstTime`, `lastTime` and `samples[]`. |
 | `samples[]` | Distinct messages with `time`, `message`, `hint`, `user`, `database`, `remoteHost`, `pid` and `sliceId`. `detail`, `context` and `statement` are present only with `capture_statement`. |
 | `hosts[]` | Reading state of every host: `state` is `ok`, `problem`, `disabled`, `unsupported` (older agent) or `unreachable`. `sources[]` has one entry per instance with `logFile`, `error`, `backlogBytes`, `skippedBytes` and `malformedRecords`. |
 | `droppedGroups` | Groups removed because of `max_cluster_groups`; per host because of `max_groups`. |
+
+The archive in ClickHouse is read when the range starts before what memory holds, and for a
+`ssid` without errors in memory when `from` is missing or memory can be incomplete. It can be
+about 10 seconds behind. A query with some errors in memory is answered from memory, even when
+`max_cluster_groups` removed others. `hosts[]` and `droppedGroups` are always from memory. HTTP 502 means
+that ClickHouse did not answer or has no `log_errors_part` table.
 
 ### Settings Endpoint
 

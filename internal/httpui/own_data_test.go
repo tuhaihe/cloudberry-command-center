@@ -407,4 +407,14 @@ func TestSelfSeesOnlyOwnErrors(t *testing.T) {
 	response, body = get("", authn.RoleBasic)
 	assert.Equal(t, 8, response.TotalGroups)
 	assert.Contains(t, body, "/secret/gpseg0", "the other roles still see everything")
+
+	// The archive gets the owner, whatever the request says.
+	archive := &fakeErrorArchive{}
+	server.logErrorArchive = archive
+	response, _ = get("ssid=1&ccnt=1&owner=alice&user=alice", authn.RoleSelf)
+	assert.Equal(t, "archive", response.Source)
+	assert.Equal(t, "bob", archive.filter.Owner)
+	assert.Zero(t, response.Hosts[0].DroppedGroups)
+	get("ssid=99&ccnt=1", authn.RoleBasic)
+	assert.Empty(t, archive.filter.Owner)
 }

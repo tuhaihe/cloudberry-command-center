@@ -25,6 +25,8 @@ import { useApi } from "../hooks/useApi";
 import { getMetricsTrend } from "../api/client";
 import {
   formatTimeRangeWindow,
+  LIVE_RANGE_MS,
+  longestLivePreset,
   needsLongHistory,
   timeRangeOptions,
   type TimeRangePreset,
@@ -37,22 +39,37 @@ function presetLabel(preset: TimeRangePreset): string {
   return timeRangeOptions.find((option) => option.value === preset)?.label ?? "Time range";
 }
 
-export default function TimeRangeSelector() {
+interface TimeRangeSelectorProps {
+  /** For a page whose data has its own history; null while that is not known. */
+  longRange?: { available: boolean; reason?: string; memorySeconds: number } | null;
+}
+
+export default function TimeRangeSelector({ longRange: own }: TimeRangeSelectorProps) {
   const { range, selection, setPreset, setCustomRange, refreshWindow } = useTimeRange();
   const [customOpen, setCustomOpen] = useState(false);
   const [draftRange, setDraftRange] = useState<[Dayjs, Dayjs] | null>(null);
 
   // An empty window: only the answer about longer ranges is needed.
-  const { data } = useApi((signal) => getMetricsTrend({ from: new Date().toISOString() }, { signal }), []);
-  const longRange = data?.longRange;
+  const { data } = useApi(
+    (signal) =>
+      own === undefined ? getMetricsTrend({ from: new Date().toISOString() }, { signal }) : Promise.resolve(null),
+    [own === undefined],
+  );
+  const longRange = own === undefined ? data?.longRange : (own ?? undefined);
   const liveOnly = longRange !== undefined && !longRange.available;
+  const memoryMs = own ? own.memorySeconds * 1000 : LIVE_RANGE_MS;
+  const maxDays = own === undefined ? data?.longRange.maxDays : undefined;
 
   useEffect(() => {
-    if (liveOnly && needsLongHistory(selection)) setPreset("30m");
-  }, [liveOnly, selection, setPreset]);
+    if (!liveOnly || !needsLongHistory(selection, Date.now(), memoryMs)) return;
+    // Memory can hold less than the shortest preset, which then has to do.
+    const fallback = longestLivePreset(memoryMs);
+    if (selection.preset !== fallback) setPreset(fallback);
+  }, [liveOnly, memoryMs, selection, setPreset]);
 
   const options = timeRangeOptions.map((option) => {
     if (!liveOnly || option.value === "30m") return option;
+    if (option.value !== "custom" && !needsLongHistory({ preset: option.value }, Date.now(), memoryMs)) return option;
     return {
       ...option,
       disabled: true,
@@ -61,7 +78,7 @@ export default function TimeRangeSelector() {
     };
   });
   const tooWide =
-    draftRange !== null && longRange !== undefined && draftRange[1].diff(draftRange[0], "day", true) > longRange.maxDays;
+    draftRange !== null && maxDays !== undefined && draftRange[1].diff(draftRange[0], "day", true) > maxDays;
 
   const openCustom = () => {
     setDraftRange([dayjs(range.from), dayjs(range.to)]);
@@ -86,7 +103,7 @@ export default function TimeRangeSelector() {
 
   return (
     <Space wrap size={[8, 8]} align="center">
-      <Tooltip title="Applies to the trend charts, Query History and Usage.">
+      <Tooltip title="Applies to the trend charts, Query History, Errors and Usage.">
         <Text type="secondary">Time range</Text>
       </Tooltip>
       <Select
@@ -134,7 +151,7 @@ export default function TimeRangeSelector() {
           style={{ width: "100%", marginTop: 12 }}
         />
         {tooWide && (
-          <Text type="warning">Trend charts show at most {longRange?.maxDays} days.</Text>
+          <Text type="warning">Trend charts show at most {maxDays} days.</Text>
         )}
       </Modal>
     </Space>

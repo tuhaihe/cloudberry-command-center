@@ -111,7 +111,7 @@ func (c *Cluster) Activity(now time.Time) []HostActivity {
 	result := make([]HostActivity, 0, len(byHost))
 	for host, activity := range byHost {
 		for _, g := range panics[host] {
-			activity.Panics = append(activity.Panics, HostGroup{host, g})
+			activity.Panics = append(activity.Panics, HostGroup{Host: host, LogErrorGroup: g})
 		}
 		slices.SortFunc(activity.Panics, func(a, b HostGroup) int { return cmp.Compare(a.Segindex, b.Segindex) })
 		result = append(result, *activity)

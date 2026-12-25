@@ -81,6 +81,7 @@ type Server struct {
 	settings              *settingsSnapshot
 	hba                   *hba.Service
 	logErrors             *logerrors.Cluster
+	logErrorArchive       logErrorArchive
 	loginLimiter          *loginLimiter
 	oidcProviders         []*authn.OIDCProvider
 	// oidcLimiter only caps the logins in flight. It is separate, so that a slow
@@ -138,6 +139,7 @@ func (s *Server) SetMetricsHistory(service *metricshistory.Service) {
 		s.metricsHistory = service
 		s.probeHistory = service
 		s.tableHistory = service
+		s.logErrorArchive = service
 	}
 }
 

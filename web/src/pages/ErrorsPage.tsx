@@ -22,11 +22,12 @@ import { useSearchParams } from "react-router-dom";
 import { getLogErrors } from "../api/errors";
 import ErrorAlert from "../components/ErrorAlert";
 import { LogErrorsStatus, LogErrorsTable } from "../components/LogErrors";
+import TimeRangeSelector from "../components/TimeRangeSelector";
 import { useTimeRange } from "../contexts/TimeRangeContext";
 import { useApi } from "../hooks/useApi";
-import { changeUrl, LOG_ERROR_FILTERS, logErrorsQueryFromUrl, segmentName } from "../logErrors";
+import { changeUrl, LOG_ERROR_FILTERS, logErrorsQueryFromUrl, logErrorsSourceLabel, segmentName } from "../logErrors";
 
-const { Title } = Typography;
+const { Text, Title } = Typography;
 
 const SEVERITIES = ["PANIC", "FATAL", "ERROR", "WARNING"];
 
@@ -78,6 +79,12 @@ export default function ErrorsPage() {
           </Radio.Group>
         )}
       </Space>
+      {data?.enabled !== false && (
+        <Space wrap style={{ display: "flex", marginBottom: 16 }}>
+          <TimeRangeSelector longRange={data?.longRange ?? null} />
+          {data && <Text type="secondary">{logErrorsSourceLabel(data.source)}</Text>}
+        </Space>
+      )}
       <ErrorAlert error={error} />
       <LogErrorsStatus data={data} />
       {data?.enabled !== false && (

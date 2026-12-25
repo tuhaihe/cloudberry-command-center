@@ -344,7 +344,7 @@ auth:
   query is the user recorded with it. When an administrator runs a query under
   `SET SESSION AUTHORIZATION bob`, the archived query is one of bob's.
   The archive knows only the name: a new role with the name of a dropped one sees its history.
-- `self` sees only archived queries with the configured `cluster_id`. Give each cluster that
+- `self` sees only archived queries and errors with the configured `cluster_id`. Give each cluster that
   writes to the same ClickHouse database its own `cluster_id`. After a change of
   `cluster_id`, `self` no longer sees the older queries; the other roles still do.
 - A new session shows up for `self` after the next read of `pg_stat_activity`.
@@ -901,6 +901,13 @@ log_errors:
   skips the oldest part of its log. Skipped bytes are counted and shown. When a
   group limit is reached, the least severe and oldest groups go first.
 - An agent of an older version is shown as such; everything else keeps working.
+- **Archive**: with a `clickhouse` target in `writers.targets` and schema version 7
+  (run `--migrate-only` first), the coordinator also writes the errors to ClickHouse,
+  with the same fields and under the same `capture_statement` rule. The page then offers
+  ranges longer than `retention`, and the query details find the errors of older queries.
+  The page says whether the errors come from memory or from the archive. While
+  ClickHouse is down, up to 50,000 changed groups wait and are written later. The
+  archive keeps `clickhouse.metrics_retention_days`.
 
 ### SQL Editor
 
@@ -1348,7 +1355,7 @@ tables keep. The default is `0`: leave the TTL the tables already have. New tabl
 60 days for sessions and 180 days for statements and segments.
 
 The metric history has its own options: `metrics_retention_days` (default 30) for hosts, cluster,
-resource groups and probe results, and `filesystem_retention_days` (default 400) for file systems and table sizes. `0` leaves the TTL unchanged.
+resource groups, probe results and log errors, and `filesystem_retention_days` (default 400) for file systems and table sizes. `0` leaves the TTL unchanged.
 Use these options instead of changing the TTL by hand, because `--migrate-only` sets it back.
 
 A value above 0 makes `--migrate-only` run `ALTER TABLE ... MODIFY TTL` on tables with a
