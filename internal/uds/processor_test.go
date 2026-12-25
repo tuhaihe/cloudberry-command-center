@@ -61,7 +61,7 @@ func TestClientProcessor_Process_Positive(t *testing.T) {
 			AnyTimes()
 		connMock.EXPECT().Close().Return(nil)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), uds.WithClock(func() time.Time { return now }))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{}, uds.WithClock(func() time.Time { return now }))
 
 		err := sut.Process(context.Background(), connMock)
 
@@ -89,7 +89,7 @@ func TestClientProcessor_Process_Positive(t *testing.T) {
 			SetMetricQuery(ctx, newProtoMessageMatcher(message)).
 			Return(nil, nil)
 
-		sut := uds.NewProcessor(logger, setQIServerMock)
+		sut := uds.NewProcessor(logger, setQIServerMock, &recordingStore{})
 
 		err := sut.Process(context.Background(), connMock)
 		assert.NoError(t, err)
@@ -121,7 +121,7 @@ func TestClientProcessor_Process_Positive(t *testing.T) {
 			SetMetricQuery(ctx, newProtoMessageMatcher(message)).
 			Return(nil, nil)
 
-		sut := uds.NewProcessor(logger, setQIServerMock, uds.WithBufferSize(bufferSize))
+		sut := uds.NewProcessor(logger, setQIServerMock, &recordingStore{}, uds.WithBufferSize(bufferSize))
 
 		err := sut.Process(ctx, connMock)
 
@@ -155,7 +155,7 @@ func TestClientProcessor_Process_Positive(t *testing.T) {
 			SetMetricQuery(ctx, newProtoMessageMatcher(message)).
 			Return(nil, nil)
 
-		sut := uds.NewProcessor(logger, setQIServerMock, uds.WithBufferSize(bufferSize))
+		sut := uds.NewProcessor(logger, setQIServerMock, &recordingStore{}, uds.WithBufferSize(bufferSize))
 
 		err := sut.Process(ctx, connMock)
 
@@ -172,7 +172,7 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 		connMock.EXPECT().SetReadDeadline(gomock.AssignableToTypeOf(time.Now())).Return(fmt.Errorf("test error"))
 		connMock.EXPECT().Close().Return(nil)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{})
 
 		err := sut.Process(context.Background(), connMock)
 
@@ -186,7 +186,7 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 		connMock.EXPECT().SetReadDeadline(gomock.AssignableToTypeOf(time.Now())).Return(nil)
 		connMock.EXPECT().Close().Return(nil)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{})
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -207,7 +207,7 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 			DoAndReturn(connReadError(10, io.EOF))
 		connMock.EXPECT().Close().Return(nil)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{})
 
 		err := sut.Process(context.Background(), connMock)
 
@@ -225,7 +225,7 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 			DoAndReturn(connReadError(0, fmt.Errorf("test error")))
 		connMock.EXPECT().Close().Return(nil)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{})
 
 		err := sut.Process(context.Background(), connMock)
 
@@ -243,7 +243,7 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 			DoAndReturn(connRead([]byte("Hel")))
 		connMock.EXPECT().Close().Return(nil)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{})
 
 		err := sut.Process(context.Background(), connMock)
 
@@ -261,7 +261,7 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 			DoAndReturn(connRead([]byte{2, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1}))
 		connMock.EXPECT().Close().Return(nil)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{})
 
 		err := sut.Process(context.Background(), connMock)
 
@@ -271,7 +271,7 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 	t.Run("error unmarshalling message", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 
-		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl))
+		sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &recordingStore{})
 
 		connMock := NewMockConnection(ctrl)
 		connMock.EXPECT().SetReadDeadline(gomock.AssignableToTypeOf(time.Now())).Return(nil)
@@ -305,11 +305,60 @@ func TestClientProcessor_Process_Negative(t *testing.T) {
 			SetMetricQuery(ctx, newProtoMessageMatcher(message)).
 			Return(nil, fmt.Errorf("test error"))
 
-		sut := uds.NewProcessor(logger, setQIServerMock)
+		sut := uds.NewProcessor(logger, setQIServerMock, &recordingStore{})
 
 		err := sut.Process(context.Background(), connMock)
 		assert.EqualError(t, err, "error processing message: test error")
 	})
+}
+
+type recordingStore struct {
+	batches []*pb.NodeSampleBatch
+	plans   []*pb.QueryPlanDoc
+}
+
+func (s *recordingStore) AddBatch(batch *pb.NodeSampleBatch) { s.batches = append(s.batches, batch) }
+func (s *recordingStore) SetPlan(doc *pb.QueryPlanDoc)       { s.plans = append(s.plans, doc) }
+
+func TestClientProcessor_Process_ExtendedMessages(t *testing.T) {
+	batch := &pb.NodeSampleBatch{TraceId: []byte("trace"), Nodes: []*pb.NodeSample{{PlanNodeId: 3, Ntuples: 42}}}
+	plan := &pb.QueryPlanDoc{QueryKey: &pbc.QueryKey{Ssid: 5, Ccnt: 7}, PlanDoc: strings.Repeat("x", 5000)}
+	for _, test := range []struct {
+		name        string
+		messageType uint16
+		message     proto.Message
+		want        recordingStore
+	}{
+		{"node samples", 1, batch, recordingStore{batches: []*pb.NodeSampleBatch{batch}}},
+		{"query plan larger than the buffer", 2, plan, recordingStore{plans: []*pb.QueryPlanDoc{plan}}},
+		{"unknown type is ignored", 3, batch, recordingStore{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logger, _ := setupLogsCapture()
+			ctrl := gomock.NewController(t)
+			payload, err := proto.Marshal(test.message)
+			require.NoError(t, err)
+			data := binary.LittleEndian.AppendUint32(nil, uint32(len(payload))|0x80000000)
+			data = binary.LittleEndian.AppendUint16(data, test.messageType)
+			data = append(append(data, 0, 0), payload...)
+			connMock := NewMockConnection(ctrl)
+			connMock.EXPECT().SetReadDeadline(gomock.Any()).Return(nil)
+			connMock.EXPECT().Read(gomock.Any()).DoAndReturn(connRead(data)).AnyTimes()
+			connMock.EXPECT().Close().Return(nil)
+
+			var store recordingStore
+			sut := uds.NewProcessor(logger, NewMockSetQIServer(ctrl), &store, uds.WithBufferSize(1024))
+			require.NoError(t, sut.Process(context.Background(), connMock))
+			require.Len(t, store.batches, len(test.want.batches))
+			require.Len(t, store.plans, len(test.want.plans))
+			for i := range store.batches {
+				assert.True(t, proto.Equal(test.want.batches[i], store.batches[i]))
+			}
+			for i := range store.plans {
+				assert.True(t, proto.Equal(test.want.plans[i], store.plans[i]))
+			}
+		})
+	}
 }
 
 func connRead(data []byte) func([]byte) (int, error) {

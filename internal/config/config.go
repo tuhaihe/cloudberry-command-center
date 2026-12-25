@@ -226,6 +226,7 @@ type Config struct {
 	ProcfsEnabled                   bool                  `config:"procfs_enabled" yaml:"procfs_enabled"`
 	ProcfsRefreshInterval           time.Duration         `config:"procfs_refresh_interval" yaml:"procfs_refresh_interval"`
 	ExtendedProcfsStat              bool                  `config:"extended_procfs_stat" yaml:"extended_procfs_stat"`
+	PlanNodeProgressEnabled         bool                  `config:"plan_node_progress_enabled" yaml:"plan_node_progress_enabled"`
 	SessionSendMetricInterval       time.Duration         `config:"session_send_metric_interval" yaml:"session_send_metric_interval"`
 	MinFreePercent                  uint32                `config:"min_free_percent" yaml:"min_free_percent"`
 	CustomSegmentList               *SegmentList          `config:"custom_segment_list" yaml:"custom_segment_list"`

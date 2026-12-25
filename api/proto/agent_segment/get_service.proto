@@ -18,6 +18,7 @@ syntax = "proto3";
 
 import "google/protobuf/timestamp.proto";
 
+import "api/proto/agent_segment/node_sample.proto";
 import "api/proto/common/metrics.proto";
 
 package apache.cloudberry.commandcenter.v1;
@@ -28,6 +29,18 @@ service GetQueryInfo {
     rpc GetMetricQueries (GetQueriesInfoReq) returns (GetQueriesInfoResponse) {}
     rpc GetPidProcStat (GetPidProcInfoReq) returns (GetPidProcInfoResponse) {}
     rpc GetHostStat (GetHostStatReq) returns (GetHostStatResponse) {}
+    // GetNodeSamples waits for the samples that the given processes send for one
+    // collection, and returns what arrived in time.
+    rpc GetNodeSamples (GetNodeSamplesReq) returns (GetNodeSamplesResponse) {}
+}
+
+message GetNodeSamplesReq {
+    bytes trace_id      = 1;
+    repeated int32 pids = 2;
+}
+
+message GetNodeSamplesResponse {
+    repeated NodeSampleBatch batches = 1;
 }
 
 message GetHostStatReq {

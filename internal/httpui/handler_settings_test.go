@@ -119,6 +119,7 @@ func TestGetSettingsReturnsSafeSnapshot(t *testing.T) {
 	assert.True(t, got.Security.CSVTLSEnabled)
 
 	assert.True(t, got.Monitoring.ProcfsEnabled)
+	assert.False(t, got.Monitoring.PlanNodeProgressEnabled, "off by default")
 	assert.Equal(t, 15*time.Second.Seconds(), got.Monitoring.ProcfsRefreshSeconds)
 	assert.Equal(t, (30 * time.Minute).Seconds(), got.Monitoring.ProcfsRetentionSeconds)
 	assert.True(t, got.Monitoring.AlertsEnabled)

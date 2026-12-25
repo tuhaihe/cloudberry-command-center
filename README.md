@@ -218,6 +218,39 @@ gpconfig -c pg_query_state.enable_buffers -v off
 gpstop -u
 ```
 
+### Plan node progress
+
+The query detail page can show how many rows each plan node of a running query has
+processed, summed over the segments and compared with the planner estimate. This is
+off by default. To switch it on, add this to the **coordinator** config:
+
+```yaml
+plan_node_progress_enabled: true
+```
+
+It needs:
+
+- `gp_stats_collector` 1.2 or newer (Cloudberry 2.2), installed in the database that
+  Command Center connects to: `CREATE EXTENSION gp_stats_collector`, or
+  `ALTER EXTENSION gp_stats_collector UPDATE`.
+- `pg_query_state.enable` set to `on` (the default of the extension).
+- The same Command Center version on all hosts, with a matching
+  [collector socket](#collector-socket).
+
+A query is sampled only while someone has its page open, at most once every 2 seconds.
+Limits:
+
+- There is no time per node.
+- `CREATE TABLE AS` and materialized views report no progress.
+- The page of a cursor or of a function call shows no progress for the statements that
+  run inside it, because the database gives them other numbers.
+- `INSERT`, `UPDATE` and `DELETE` show no estimate for the nodes of the writing slice.
+- A node that ends between two samples keeps the last value seen.
+
+> **Leave this off in production** until your Cloudberry version has the fix from
+> [apache/cloudberry#2038](https://github.com/apache/cloudberry/pull/2038). Without it,
+> asking for progress can disturb the query being watched.
+
 ### Web UI
 
 To enable the web UI, add `ui_port` to the **coordinator** config:

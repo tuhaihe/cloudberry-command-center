@@ -21,6 +21,7 @@ import type { ExportFormat } from "./exports";
 import { writeUsageLink, type UsageFilter } from "./usage";
 import type {
   LocksResponse,
+  NodeProgressResponse,
   PidProcInfoResponse,
   QueriesResponse,
   QueryHistoryDetailResponse,
@@ -119,6 +120,10 @@ export function getQuery(ssid: number, ccnt: number, options: RequestOptions = {
 
 export function getQueryRunningMetrics(ssid: number, ccnt: number, options: RequestOptions = {}) {
   return get<QueryRunningMetricsResponse>(`/api/query/${encodePathSegment(ssid)}/${encodePathSegment(ccnt)}/running-metrics`, options);
+}
+
+export function getQueryNodeProgress(ssid: number, ccnt: number, options: RequestOptions = {}) {
+  return get<NodeProgressResponse>(`/api/query/${encodePathSegment(ssid)}/${encodePathSegment(ccnt)}/node-progress`, options);
 }
 
 /**

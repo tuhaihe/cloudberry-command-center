@@ -30,6 +30,7 @@ import (
 	pbc "github.com/apache/cloudberry-command-center/api/proto/common"
 	"github.com/apache/cloudberry-command-center/internal/gp"
 	"github.com/apache/cloudberry-command-center/internal/metrics"
+	"github.com/apache/cloudberry-command-center/internal/nodeprogress"
 	"github.com/apache/cloudberry-command-center/internal/storage"
 	"github.com/apache/cloudberry-command-center/internal/utils"
 	"go.uber.org/zap"
@@ -40,6 +41,7 @@ type GetQueryInfoServer struct {
 	MaxMessageSize int
 	Logger         *zap.SugaredLogger
 	RQStorage      *storage.RunningQueriesStorage
+	NodeSamples    *nodeprogress.Store
 
 	cpuMu   sync.Mutex
 	prevCPU *procfs.CPUStat
@@ -346,4 +348,8 @@ func (s *GetQueryInfoServer) cachedPXFStatus(ctx context.Context) *pb.PxfService
 		return nil
 	}
 	return proto.Clone(status).(*pb.PxfServiceStatus)
+}
+
+func (s *GetQueryInfoServer) GetNodeSamples(ctx context.Context, in *pb.GetNodeSamplesReq) (*pb.GetNodeSamplesResponse, error) {
+	return &pb.GetNodeSamplesResponse{Batches: s.NodeSamples.Wait(ctx, in.GetTraceId(), in.GetPids())}, nil
 }

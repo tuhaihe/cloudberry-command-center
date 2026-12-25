@@ -64,6 +64,7 @@ type settingsSecurityResponse struct {
 
 type settingsMonitoringResponse struct {
 	ProcfsEnabled                 bool    `json:"procfsEnabled"`
+	PlanNodeProgressEnabled       bool    `json:"planNodeProgressEnabled"`
 	ProcfsRefreshSeconds          float64 `json:"procfsRefreshSeconds"`
 	ProcfsRetentionSeconds        float64 `json:"procfsRetentionSeconds"`
 	SessionRefreshSeconds         float64 `json:"sessionRefreshSeconds"`
@@ -189,6 +190,7 @@ func buildSettingsSnapshot(cfg *config.Config) *settingsSnapshot {
 		},
 		monitoring: settingsMonitoringResponse{
 			ProcfsEnabled:                 cfg.ProcfsEnabled,
+			PlanNodeProgressEnabled:       cfg.PlanNodeProgressEnabled,
 			ProcfsRefreshSeconds:          cfg.ProcfsRefreshInterval.Seconds(),
 			ProcfsRetentionSeconds:        storage.DefaultProcfsRetention.Seconds(),
 			SessionRefreshSeconds:         cfg.SessionRefreshInterval.Seconds(),

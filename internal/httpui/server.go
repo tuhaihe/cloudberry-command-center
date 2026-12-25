@@ -83,7 +83,8 @@ type Server struct {
 	oidcProviders         []*authn.OIDCProvider
 	// oidcLimiter only caps the logins in flight. It is separate, so that a slow
 	// provider does not block the login with a database password.
-	oidcLimiter *loginLimiter
+	oidcLimiter  *loginLimiter
+	nodeProgress nodeProgressFunc // nil when switched off
 	// authenticateLogin checks a login password; tests replace it.
 	authenticateLogin func(ctx context.Context, pg config.PGConfig, authConfig config.AuthConfig, username, password string) (*authn.Identity, error)
 	startedAt         time.Time

@@ -33,3 +33,8 @@ type connection interface {
 type setQIServer interface {
 	SetMetricQuery(ctx context.Context, in *pb.SetQueryReq) (*pb.MetricResponse, error)
 }
+
+type nodeSampleStore interface {
+	AddBatch(batch *pb.NodeSampleBatch)
+	SetPlan(doc *pb.QueryPlanDoc)
+}

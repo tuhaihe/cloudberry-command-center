@@ -173,7 +173,8 @@ func TestMetricsArchiverNeverBlocksCollection(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("enqueue blocked on a stuck writer")
 	}
-	assert.Len(t, archiver.queue, metricsQueueSize)
+	// The writer may take one sample after the last enqueue.
+	assert.GreaterOrEqual(t, len(archiver.queue), metricsQueueSize-1)
 }
 
 func TestMetricsArchiverContinuesAfterTimeout(t *testing.T) {

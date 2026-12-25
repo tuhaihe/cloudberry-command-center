@@ -31,6 +31,16 @@ import (
 	"go.uber.org/zap"
 )
 
+// Messages of pg_query_state set the high bit of the length word. A 2-byte
+// message type and 2 reserved bytes follow before the payload.
+const (
+	extendedHeaderFlag = 0x80000000
+	extendedHeaderSize = 8
+
+	messageNodeSampleBatch = 1
+	messageQueryPlanDoc    = 2
+)
+
 func (p *Processor) Process(ctx context.Context, conn connection) error {
 	defer func() {
 		_ = conn.Close()
@@ -42,6 +52,8 @@ func (p *Processor) Process(ctx context.Context, conn connection) error {
 
 	var buffer []byte
 	var msgSize int
+	headerSize := 4
+	extended := false
 
 	firstRead := true
 	totalBytes := 0
@@ -70,24 +82,31 @@ func (p *Processor) Process(ctx context.Context, conn connection) error {
 				if bytesRead <= 4 {
 					return fmt.Errorf("got empty message of len %d", bytesRead)
 				}
-				buffer = tmpBuffer
-				msgSize = int(binary.LittleEndian.Uint32(buffer))
+				buffer = tmpBuffer[:bytesRead]
+				header := binary.LittleEndian.Uint32(buffer)
+				if extended = header&extendedHeaderFlag != 0; extended {
+					headerSize = extendedHeaderSize
+				}
+				msgSize = int(header &^ extendedHeaderFlag)
 			} else {
 				buffer = append(buffer, tmpBuffer[:bytesRead]...)
 			}
 
 			totalBytes += bytesRead
-			if msgSize+4 > totalBytes {
+			if msgSize+headerSize > totalBytes {
 				// continue reading
 				firstRead = false
 				continue
 			}
 
-			if msgSize+4 < totalBytes {
+			if msgSize+headerSize < totalBytes {
 				return fmt.Errorf("got incomplete message expected size %d got %d", msgSize+8, totalBytes)
 			}
 
-			msgB := buffer[4 : 4+msgSize]
+			msgB := buffer[headerSize : headerSize+msgSize]
+			if extended {
+				return p.processExtended(binary.LittleEndian.Uint16(buffer[4:]), msgB)
+			}
 			req := &pb.SetQueryReq{}
 
 			if err = proto.Unmarshal(msgB, req); err != nil {
@@ -111,13 +130,36 @@ func (p *Processor) Process(ctx context.Context, conn connection) error {
 	}
 }
 
-func NewProcessor(log *zap.SugaredLogger, setQIServer setQIServer, opts ...Option) *Processor {
+func (p *Processor) processExtended(messageType uint16, payload []byte) error {
+	// The extension sends more fields than Command Center uses.
+	options := proto.UnmarshalOptions{DiscardUnknown: true}
+	switch messageType {
+	case messageNodeSampleBatch:
+		batch := &pb.NodeSampleBatch{}
+		if err := options.Unmarshal(payload, batch); err != nil {
+			return fmt.Errorf("error unmarshalling plan node samples: %w", err)
+		}
+		p.nodeSamples.AddBatch(batch)
+	case messageQueryPlanDoc:
+		doc := &pb.QueryPlanDoc{}
+		if err := options.Unmarshal(payload, doc); err != nil {
+			return fmt.Errorf("error unmarshalling query plan: %w", err)
+		}
+		p.nodeSamples.SetPlan(doc)
+	default:
+		p.log.Debugf("ignoring collector message of unknown type %d", messageType)
+	}
+	return nil
+}
+
+func NewProcessor(log *zap.SugaredLogger, setQIServer setQIServer, nodeSamples nodeSampleStore, opts ...Option) *Processor {
 	const defaultBufferSize = 4 * 1024
 
 	p := &Processor{
 		log:         log,
 		bufferSize:  defaultBufferSize,
 		setQIServer: setQIServer,
+		nodeSamples: nodeSamples,
 		clock:       time.Now,
 	}
 
@@ -131,6 +173,7 @@ func NewProcessor(log *zap.SugaredLogger, setQIServer setQIServer, opts ...Optio
 type Processor struct {
 	log         *zap.SugaredLogger
 	setQIServer setQIServer
+	nodeSamples nodeSampleStore
 	bufferSize  uint32
 	clock       func() time.Time
 }
