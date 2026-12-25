@@ -56,10 +56,10 @@ function formatLag(seconds: number | null | undefined): string {
 }
 
 function xidTone(percent: number | null | undefined): string {
-  if (percent === null || percent === undefined) return "#8c8c8c";
-  if (percent >= 50) return "#ff4d4f";
-  if (percent >= 25) return "#faad14";
-  return "#52c41a";
+  if (percent === null || percent === undefined) return "var(--cc-text-secondary)";
+  if (percent >= 50) return "var(--cc-red)";
+  if (percent >= 25) return "var(--cc-yellow)";
+  return "var(--cc-green)";
 }
 
 function SummaryItem({
@@ -73,7 +73,7 @@ function SummaryItem({
 }) {
   return (
     <div>
-      <div style={{ fontSize: 12, color: "#666" }}>{label}</div>
+      <div style={{ fontSize: 12, color: "var(--cc-text-secondary)" }}>{label}</div>
       <div style={{ fontSize: 24, fontWeight: "bold", color }}>{value}</div>
     </div>
   );
@@ -349,17 +349,17 @@ export default function ClusterPage() {
             <SummaryItem
               label="Down Segments"
               value={downSegments}
-              color={downSegments > 0 ? "#ff4d4f" : "#52c41a"}
+              color={downSegments > 0 ? "var(--cc-red)" : "var(--cc-green)"}
             />
             <SummaryItem
               label="Not In Sync"
               value={notInSyncSegments}
-              color={notInSyncSegments > 0 ? "#faad14" : "#52c41a"}
+              color={notInSyncSegments > 0 ? "var(--cc-yellow)" : "var(--cc-green)"}
             />
             <SummaryItem
               label="Unbalanced"
               value={unbalanced}
-              color={unbalanced > 0 ? "#faad14" : "#52c41a"}
+              color={unbalanced > 0 ? "var(--cc-yellow)" : "var(--cc-green)"}
             />
           </div>
           <Button
@@ -400,22 +400,22 @@ export default function ClusterPage() {
             <SummaryItem
               label="Streaming"
               value={replicationSummary?.streaming ?? "—"}
-              color={(replicationSummary?.streaming ?? 0) === (replicationSummary?.streams ?? 0) ? "#52c41a" : "#faad14"}
+              color={(replicationSummary?.streaming ?? 0) === (replicationSummary?.streams ?? 0) ? "var(--cc-green)" : "var(--cc-yellow)"}
             />
             <SummaryItem
               label="Synchronized"
               value={replicationSummary?.synchronized ?? "—"}
-              color={(replicationSummary?.notSynchronized ?? 0) > 0 ? "#faad14" : "#52c41a"}
+              color={(replicationSummary?.notSynchronized ?? 0) > 0 ? "var(--cc-yellow)" : "var(--cc-green)"}
             />
             <SummaryItem
               label="Not Synchronized"
               value={replicationSummary?.notSynchronized ?? "—"}
-              color={(replicationSummary?.notSynchronized ?? 0) > 0 ? "#faad14" : "#52c41a"}
+              color={(replicationSummary?.notSynchronized ?? 0) > 0 ? "var(--cc-yellow)" : "var(--cc-green)"}
             />
             <SummaryItem
               label="Max Replay Lag"
               value={hasReplayLagSample ? formatLag(replicationSummary?.maxReplayLagSeconds) : "—"}
-              color={(replicationSummary?.maxReplayLagSeconds ?? 0) > 60 ? "#faad14" : undefined}
+              color={(replicationSummary?.maxReplayLagSeconds ?? 0) > 60 ? "var(--cc-yellow)" : undefined}
             />
           </div>
           <Text type="secondary">

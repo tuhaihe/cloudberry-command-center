@@ -292,8 +292,8 @@ export default function AlertsPage() {
       )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
-        <Stat label="Critical" value={data?.summary.critical ?? 0} color="#cf6b6b" />
-        <Stat label="Warning" value={data?.summary.warning ?? 0} color="#d4915a" />
+        <Stat label="Critical" value={data?.summary.critical ?? 0} color="var(--cc-red)" />
+        <Stat label="Warning" value={data?.summary.warning ?? 0} color="var(--cc-yellow)" />
         <Stat label="Acknowledged" value={data?.summary.acknowledged ?? 0} />
       </div>
 

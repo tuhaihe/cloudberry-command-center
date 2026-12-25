@@ -55,7 +55,7 @@ function severityColor(severity: string): string {
 function SummaryItem({ label, value, color }: { label: string; value: string | number; color?: string }) {
   return (
     <div>
-      <div style={{ fontSize: 12, color: "#666" }}>{label}</div>
+      <div style={{ fontSize: 12, color: "var(--cc-text-secondary)" }}>{label}</div>
       <div style={{ fontSize: 24, fontWeight: "bold", color }}>{value}</div>
     </div>
   );
@@ -217,7 +217,7 @@ export default function MaintenancePage() {
             <SummaryItem
               label="Tables needing vacuum"
               value={data ? data.backlogTotal : "—"}
-              color={(data?.backlogTotal ?? 0) > 0 ? "#faad14" : "#52c41a"}
+              color={(data?.backlogTotal ?? 0) > 0 ? "var(--cc-yellow)" : "var(--cc-green)"}
             />
           </div>
           <Text type="secondary">

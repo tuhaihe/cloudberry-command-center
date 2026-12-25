@@ -207,7 +207,7 @@ function ParametersTab() {
               Refresh
             </Button>
           </Space>
-          <div style={{ fontSize: 12, color: "#666" }}>
+          <div style={{ fontSize: 12, color: "var(--cc-text-secondary)" }}>
             Showing {filteredSettings.length} of {config.data?.settings?.length || 0} parameters
           </div>
         </Space>

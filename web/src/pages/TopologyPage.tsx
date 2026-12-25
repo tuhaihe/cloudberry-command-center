@@ -612,7 +612,7 @@ export default function TopologyPage() {
 
   return (
     <div>
-      <Title level={4}>Cluster Topology</Title>
+      <Title level={3}>Cluster Topology</Title>
       <ErrorAlert error={healthApi.error} />
       <ErrorAlert error={metricsApi.error} />
       <Card styles={{ body: { padding: 0 } }}>

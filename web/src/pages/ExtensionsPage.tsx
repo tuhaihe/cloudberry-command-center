@@ -298,27 +298,27 @@ export default function ExtensionsPage() {
             <Space direction="vertical" style={{ width: "100%" }}>
               {consistency.data?.checked ? (
                 <div>
-                  <div style={{ fontSize: 12, color: "#666", marginBottom: 8 }}>
+                  <div style={{ fontSize: 12, color: "var(--cc-text-secondary)", marginBottom: 8 }}>
                     Overall Health
                   </div>
                   <div style={{ display: "flex", gap: 32 }}>
                     <div>
-                      <div style={{ fontSize: 24, fontWeight: "bold", color: "#52c41a" }}>
+                      <div style={{ fontSize: 24, fontWeight: "bold", color: "var(--cc-green)" }}>
                         {consistency.data.summary.consistentCount}
                       </div>
-                      <div style={{ fontSize: 12, color: "#666" }}>Consistent</div>
+                      <div style={{ fontSize: 12, color: "var(--cc-text-secondary)" }}>Consistent</div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 24, fontWeight: "bold", color: "#ff4d4f" }}>
+                      <div style={{ fontSize: 24, fontWeight: "bold", color: "var(--cc-red)" }}>
                         {consistency.data.summary.inconsistentCount}
                       </div>
-                      <div style={{ fontSize: 12, color: "#666" }}>Inconsistent</div>
+                      <div style={{ fontSize: 12, color: "var(--cc-text-secondary)" }}>Inconsistent</div>
                     </div>
                     <div>
                       <div style={{ fontSize: 24, fontWeight: "bold" }}>
                         {consistency.data.summary.totalExtensions}
                       </div>
-                      <div style={{ fontSize: 12, color: "#666" }}>Total</div>
+                      <div style={{ fontSize: 12, color: "var(--cc-text-secondary)" }}>Total</div>
                     </div>
                   </div>
                 </div>

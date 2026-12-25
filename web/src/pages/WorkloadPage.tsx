@@ -152,8 +152,8 @@ function ResourceQueuesPage() {
           />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
             <Stat label="Resource queues" value={queues.length} />
-            <Stat label="Holders (running)" value={holders} color="#6abf8a" />
-            <Stat label="Waiting" value={waiters} color={waiters > 0 ? "#d4915a" : undefined} />
+            <Stat label="Holders (running)" value={holders} color="var(--cc-green)" />
+            <Stat label="Waiting" value={waiters} color={waiters > 0 ? "var(--cc-yellow)" : undefined} />
             <Stat label="Assigned roles" value={roles.size} />
           </div>
           <Card>
