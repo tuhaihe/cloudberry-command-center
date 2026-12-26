@@ -229,6 +229,10 @@ func (s *Service) Start(ctx context.Context, kindName string, build func(ctx con
 	if err != nil {
 		return Operation{}, err
 	}
+	// The preview took some time, and somebody may have started a utility by hand.
+	if busy := s.Busy(kindName); busy != "" {
+		return Operation{}, BusyError(busy)
+	}
 	r := &record{
 		Operation: Operation{
 			Kind: kindName, Title: spec.Title, Target: spec.Target, Reason: redact(spec.Reason), User: spec.User,

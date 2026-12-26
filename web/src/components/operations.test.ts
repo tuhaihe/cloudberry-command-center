@@ -19,7 +19,8 @@
 import { describe, expect, it } from "vitest";
 import type { OperationPreview } from "../api/client";
 import { appendLog, operationSeconds } from "./OperationPanel";
-import { startBlocker } from "./StartOperationModal";
+import { ApiError } from "../api/http";
+import { startBlocker, startIsUnknown } from "./StartOperationModal";
 
 const preview: OperationPreview = {
   changes: [], commands: [], files: null, warnings: [], blockers: null, confirm: "", hash: "h",
@@ -40,6 +41,14 @@ describe("startBlocker", () => {
   it("needs the typed name", () => {
     expect(startBlocker({ ...preview, confirm: "sdw1" }, on, "sdw")).not.toBe("");
     expect(startBlocker({ ...preview, confirm: "sdw1" }, on, " sdw1 ")).toBe("");
+  });
+});
+
+describe("startIsUnknown", () => {
+  it("tells a refusal from a lost answer", () => {
+    expect(startIsUnknown(new ApiError(409, "busy"))).toBe(false);
+    expect(startIsUnknown(new ApiError(504, "timeout"))).toBe(true);
+    expect(startIsUnknown(new TypeError("Failed to fetch"))).toBe(true);
   });
 });
 

@@ -54,6 +54,11 @@ function List({ type, title, lines }: { type: "error" | "warning"; title: string
   );
 }
 
+/** True when the answer to a start got lost: the operation may run. */
+export function startIsUnknown(err: unknown): boolean {
+  return !(err instanceof ApiError) || err.status === 502 || err.status === 504;
+}
+
 /** Says why the start button is off, or "" when it is on. */
 export function startBlocker(preview: OperationPreview | null, status: OperationsStatus | null, typed: string): string {
   if (!status) return "Command Center has not answered yet.";
@@ -119,7 +124,10 @@ export default function StartOperationModal<P extends OperationPreview>({
     try {
       onStarted(await start({ hash: preview.hash, confirm: typed.trim(), reason: reason.trim() }));
     } catch (err) {
-      setError({ title: "Not started", text: err instanceof Error ? err.message : String(err) });
+      const text = err instanceof Error ? err.message : String(err);
+      setError(startIsUnknown(err)
+        ? { title: "Nobody knows if it started", text: `There was no answer (${text}). Close this and look at the history before you try again.` }
+        : { title: "Not started", text });
       if (err instanceof ApiError && err.status === 409) setRound((value) => value + 1);
     } finally {
       setStarting(false);

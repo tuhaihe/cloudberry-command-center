@@ -19,6 +19,7 @@ package operations
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -62,16 +63,17 @@ func locate(ctx context.Context, pg config.PGConfig) (cluster, error) {
 	var standby bool
 	var dataDir string
 	var port int
+	var system int64
 	err = conn.QueryRow(ctx, `
-		SELECT pg_is_in_recovery(), datadir::text, port
-		FROM gp_segment_configuration WHERE content = -1 AND role = 'p'`).Scan(&standby, &dataDir, &port)
+		SELECT pg_is_in_recovery(), datadir::text, port, (SELECT system_identifier FROM pg_control_system())
+		FROM gp_segment_configuration WHERE content = -1 AND role = 'p'`).Scan(&standby, &dataDir, &port, &system)
 	if err != nil {
 		return cluster{}, UnavailableError(fmt.Sprintf("Command Center cannot read the cluster configuration: %v", err))
 	}
 	if standby {
 		return cluster{}, UnavailableError("Command Center is connected to the standby coordinator")
 	}
-	home, err := localCoordinator("/proc", dataDir)
+	home, err := localCoordinator("/proc", dataDir, system)
 	if err != nil {
 		return cluster{}, UnavailableError(fmt.Sprintf(
 			"Command Center must run on the host of the active coordinator, as the user who owns the database: %v", err))
@@ -84,11 +86,20 @@ func locate(ctx context.Context, pg config.PGConfig) (cluster, error) {
 }
 
 // localCoordinator checks that the server of dataDir runs on this host as this
-// user, and returns its GPHOME.
-func localCoordinator(proc, dataDir string) (string, error) {
+// user, and returns its GPHOME. system is the identifier of the cluster that
+// Command Center is connected to: another cluster can use the same directory name.
+func localCoordinator(proc, dataDir string, system int64) (string, error) {
 	// The standby often uses the same directory name on its own host.
 	if _, err := os.Stat(filepath.Join(dataDir, "standby.signal")); err == nil {
 		return "", errors.New("the server on this host is the standby coordinator")
+	}
+	control, err := os.ReadFile(filepath.Join(dataDir, "global", "pg_control"))
+	if err != nil {
+		return "", err
+	}
+	// The file starts with the identifier.
+	if len(control) < 8 || int64(binary.NativeEndian.Uint64(control)) != system { //nolint:gosec // SQL shows it as a signed number
+		return "", errors.New("the server on this host belongs to another cluster than the one Command Center is connected to")
 	}
 	data, err := os.ReadFile(filepath.Join(dataDir, "postmaster.pid"))
 	if err != nil {

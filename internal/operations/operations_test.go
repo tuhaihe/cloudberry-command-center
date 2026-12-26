@@ -18,6 +18,7 @@ package operations
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -495,16 +496,20 @@ func TestCommandIsQuoted(t *testing.T) {
 func TestLocalCoordinator(t *testing.T) {
 	t.Parallel()
 	proc, data := t.TempDir(), t.TempDir()
-	_, err := localCoordinator(proc, data)
+	_, err := localCoordinator(proc, data, 7)
 	assert.Error(t, err, "no server")
+	require.NoError(t, os.Mkdir(filepath.Join(data, "global"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(data, "global", "pg_control"), binary.NativeEndian.AppendUint64(nil, 7), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(data, "postmaster.pid"), []byte("42\n/data\n"), 0o600))
 	require.NoError(t, os.Mkdir(filepath.Join(proc, "42"), 0o700))
 	require.NoError(t, os.Symlink("/usr/local/cloudberry/bin/postgres (deleted)", filepath.Join(proc, "42", "exe")))
-	home, err := localCoordinator(proc, data)
+	home, err := localCoordinator(proc, data, 7)
 	require.NoError(t, err)
 	assert.Equal(t, "/usr/local/cloudberry", home)
+	_, err = localCoordinator(proc, data, 8)
+	assert.ErrorContains(t, err, "another cluster")
 	require.NoError(t, os.WriteFile(filepath.Join(data, "standby.signal"), nil, 0o600))
-	_, err = localCoordinator(proc, data)
+	_, err = localCoordinator(proc, data, 7)
 	assert.ErrorContains(t, err, "standby")
 }
 
