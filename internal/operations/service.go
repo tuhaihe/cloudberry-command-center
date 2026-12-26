@@ -132,6 +132,12 @@ func (s *Service) Status(ctx context.Context) Status {
 	return status
 }
 
+// Home returns GPHOME of the coordinator on this host.
+func (s *Service) Home(ctx context.Context) (string, error) {
+	target, err := s.locate(ctx)
+	return target.home, err
+}
+
 // List returns all operations, the newest first.
 func (s *Service) List() []Operation {
 	s.mu.Lock()

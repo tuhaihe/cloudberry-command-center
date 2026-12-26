@@ -44,6 +44,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
+	"github.com/apache/cloudberry-command-center/internal/recovery"
 	"github.com/apache/cloudberry-command-center/internal/sqleditor"
 	"github.com/apache/cloudberry-command-center/internal/usage"
 	"github.com/apache/cloudberry-command-center/internal/workload"
@@ -82,6 +83,7 @@ type Server struct {
 	settings              *settingsSnapshot
 	hba                   *hba.Service
 	operations            *operations.Service
+	recovery              *recovery.Service
 	logErrors             *logerrors.Cluster
 	logErrorArchive       logErrorArchive
 	loginLimiter          *loginLimiter
@@ -205,6 +207,8 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/cluster/replication", s.handleGetClusterReplication)
 	handle("/api/cluster/vacuum", s.handleGetClusterVacuum)
 	handle("/api/cluster/failover-history", s.handleGetFailoverHistory)
+	handle("/api/cluster/recovery", s.handleGetRecovery)
+	handle("/api/cluster/recovery/preview", s.handlePreviewRecovery)
 	handle("/api/configuration", s.handleGetConfiguration)
 	handle("/api/configuration/hba", s.handleGetHBA)
 	handle("/api/configuration/hba/match", s.handleMatchHBA)
@@ -254,6 +258,7 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/alerts/rules/preview", s.handlePreviewAlertRule)
 	action("/api/recommendations/limits", "set-recommendation-limits", s.handleSetRecommendationLimits)
 	action("/api/configuration/hba/save", "save-pg-hba", s.handleSaveHBA)
+	action("/api/cluster/recovery/start", "start-recovery", s.handleStartRecovery)
 	action("/api/operations/cancel", "cancel-operation", s.handleCancelOperation)
 	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
 	action("/api/usage/reports/save", "save-usage-report", s.handleSaveUsageReport)

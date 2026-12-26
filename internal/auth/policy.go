@@ -112,6 +112,7 @@ var policies = map[string]Policy{
 	"/api/cluster/failover-history":     readAll,
 	"/api/cluster/health":               readAll,
 	"/api/cluster/info":                 readAll,
+	"/api/cluster/recovery":             readAll,
 	"/api/cluster/replication":          readAll,
 	"/api/cluster/vacuum":               readAll,
 	"/api/cluster/xid-age":              readAll,
@@ -164,6 +165,9 @@ var policies = map[string]Policy{
 	// The output has names of hosts and tables.
 	"/api/operations/log":    {Method: http.MethodGet, MinRole: RoleOperator},
 	"/api/operations/cancel": administer,
+
+	"/api/cluster/recovery/preview": administer,
+	"/api/cluster/recovery/start":   administer,
 
 	"/api/alerts/rules/delete":      administer,
 	"/api/alerts/rules/mute":        administer,
