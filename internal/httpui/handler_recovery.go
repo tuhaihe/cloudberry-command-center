@@ -56,6 +56,11 @@ func (s *Server) handlePreviewRecovery(w http.ResponseWriter, r *http.Request) {
 	if !s.recoveryReady(w) || !validateActionRequest(w, r) || !decodeJSONBodyStrict(w, r, &request) {
 		return
 	}
+	// It connects to hosts that the user names, so somebody must be logged in.
+	if _, ok := authIdentityFromContext(r.Context()); !ok {
+		writeJSONError(w, http.StatusForbidden, "a preview needs auth.enabled in the config file")
+		return
+	}
 	preview, _, err := s.recovery.Prepare(r.Context(), request)
 	if err != nil {
 		s.writeOperationError(w, err)

@@ -117,6 +117,17 @@ func (p *plan) recover(ctx context.Context) error {
 		p.block(problem)
 	}
 	p.preview.Segments = rows
+	if moving {
+		// gprecoverseg -p has no list of segments: it takes all that are down when
+		// it starts. Looking at the hosts took some time, so look again.
+		again, err := p.db.Segments(ctx)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(layout(again), p.layout) {
+			return operations.ErrChanged
+		}
+	}
 
 	var step operations.Step
 	if moving {
@@ -367,8 +378,15 @@ func (p *plan) createStandby(ctx context.Context) error {
 	}
 	sameDir := old != nil && old.Host == host && old.DataDir == dir
 	for _, seg := range p.layout {
-		if seg.Host == host && seg.Port == port && (old == nil || seg.DBID != old.DBID) {
+		if seg.Host != host {
+			continue
+		}
+		if seg.Port == port && (old == nil || seg.DBID != old.DBID) {
 			p.block(fmt.Sprintf("Port %d on %s is used by the cluster already.", port, host))
+		}
+		// The directory of the old standby is deleted, with everything in it.
+		if strings.HasPrefix(dir, path.Clean(seg.DataDir)+"/") {
+			p.block(fmt.Sprintf("%s is inside the data directory %s. Choose a directory outside.", dir, seg.DataDir))
 		}
 	}
 

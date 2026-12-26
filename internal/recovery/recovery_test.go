@@ -40,12 +40,18 @@ type fakeCluster struct {
 	sessions []Session
 	sizeErr  error
 	busy     string
-	help     string
-	hosts    map[string]hostReport
+	// changed replaces the segments after they were read once.
+	changed []Segment
+	help    string
+	hosts   map[string]hostReport
 }
 
 func (f *fakeCluster) Segments(context.Context) ([]Segment, error) {
-	return slices.Clone(f.segments), nil
+	segments := slices.Clone(f.segments)
+	if f.changed != nil {
+		f.segments = f.changed
+	}
+	return segments, nil
 }
 func (f *fakeCluster) Streams(context.Context) (map[int]Stream, error) { return f.streams, nil }
 func (f *fakeCluster) Sessions(context.Context) ([]Session, error)     { return f.sessions, nil }
@@ -211,6 +217,14 @@ func TestRecoverToAnotherHost(t *testing.T) {
 	require.NoError(t, json.Unmarshal(spec.Params, &p))
 	assert.Equal(t, "sdw3", p.Segments[0].Host)
 
+	// Another segment fails while the hosts are checked.
+	f.changed = slices.Clone(f.segments)
+	f.changed[5].Status = "d"
+	before := slices.Clone(f.segments)
+	_, _, err := f.service().Prepare(t.Context(), req)
+	assert.ErrorIs(t, err, operations.ErrChanged)
+	f.segments, f.changed = before, nil
+
 	// Both copies would be on one host.
 	req.NewHosts = map[string]string{"sdw2": "sdw1"}
 	preview, _ = prepare(t, f, req)
@@ -297,6 +311,12 @@ func TestCreateStandby(t *testing.T) {
 	delete(f.hosts, "scdw")
 	preview, _ = prepare(t, f, req)
 	assert.Contains(t, preview.Blockers[0], "scdw does not answer")
+	inside := req
+	inside.StandbyDataDir = "/data/c/gpseg-1/new"
+	f.hosts["scdw"] = hostReport{Software: true}
+	preview, _ = prepare(t, f, inside)
+	assert.Contains(t, preview.Blockers[0], "inside the data directory")
+	delete(f.hosts, "scdw")
 	req.StandbyHost = "sdw3"
 	preview, spec = prepare(t, f, req)
 	assert.Empty(t, preview.Blockers)

@@ -127,10 +127,10 @@ func (c coordinator) Segments(ctx context.Context) ([]Segment, error) {
 }
 
 func (c coordinator) Streams(ctx context.Context) (map[int]Stream, error) {
-	// A base backup has a stream of its own, with the state "backup".
+	// Base backups and other programs can have streams too.
 	rows, err := c.conn.Query(ctx, `
 		SELECT gp_segment_id, coalesce(state, ''), coalesce(sync_state, ''), pg_wal_lsn_diff(sent_lsn, flush_lsn)::bigint
-		FROM gp_stat_replication WHERE state IS DISTINCT FROM 'backup'`)
+		FROM gp_stat_replication WHERE application_name = 'gp_walreceiver'`)
 	if err != nil {
 		return nil, fmt.Errorf("read gp_stat_replication: %w", err)
 	}
