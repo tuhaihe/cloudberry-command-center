@@ -220,7 +220,8 @@ func (s *Service) checkFiles(ctx context.Context, f *restoreFacts, record *gp.Ba
 		}
 		for _, item := range files {
 			if found := counts[item.Content]; found < expected[item.Content] {
-				f.problems = append(f.problems, fmt.Sprintf("backup %s has %d of %d files on segment %d", timestamp, found, expected[item.Content], item.Content))
+				f.problems = append(f.problems, fmt.Sprintf("backup %s has %d of %d files on segment %d (%s)", timestamp, found, expected[item.Content], item.Content, f.cluster.SegmentHosts[item.Content]))
+				f.elsewhere = true
 			}
 		}
 	}

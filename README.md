@@ -1001,6 +1001,9 @@ operations are off, the history and all previews still work.
   and on the segments, for the backup and all backups that it is built on. This needs a superuser or
   `pg_read_server_files`, and it is not possible for files of a plugin. A backup of a cluster with
   another number of segments is restored with `--resize-cluster`.
+  `gprestore` reads the files of a segment on the host where its primary runs. After a failover, rebalance
+  the cluster before you restore. A backup that was taken while segments ran on the hosts of their
+  mirrors has files there; the preview of such a backup says so. Storage that all hosts share avoids this.
   Take a new backup after `gpexpand` has redistributed all tables: `gprestore` 2.2.0 cannot create
   the partitioned tables of a backup that was taken before that, between the two phases.
 - **Schedules.** Daily, weekly or monthly, at a time in the time zone that you choose. When the clocks
@@ -1014,6 +1017,8 @@ operations are off, the history and all previews still work.
   latest of them is old enough, and a number of full backups of the same database and objects
   always stays. While a schedule is paused, nothing is deleted. Backups that somebody else
   made are never deleted, and neither is a chain that somebody else's incremental backup continues.
+  Nothing in directories is deleted while segments run on the hosts of their mirrors. `gpbackman` stops at the
+  first backup whose files it does not find, so Command Center tries such a backup again after all others.
   The schedule shows what it would delete.
 - **Alerts.** `backup_failed`, `backup_missed` and `backup_overdue`, see [Alerts](#alerts).
 

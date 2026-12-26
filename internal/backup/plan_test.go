@@ -19,6 +19,7 @@ package backup
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,7 +49,8 @@ func incremental(needs ...string) func(*gp.BackupRecord) {
 func testCluster() *gp.BackupCluster {
 	return &gp.BackupCluster{
 		DataDirectory: "/data/cdw/gpseg-1", Databases: []string{"postgres", "sales"},
-		SegmentDirs: map[int]string{0: "/data/s0/gpseg0", 1: "/data/s1/gpseg1"},
+		SegmentDirs:  map[int]string{0: "/data/s0/gpseg0", 1: "/data/s1/gpseg1"},
+		SegmentHosts: map[int]string{0: "sdw1", 1: "sdw2"},
 	}
 }
 
@@ -161,6 +163,10 @@ func TestPlanBackup(t *testing.T) {
 	p = planBackup(&o, f)
 	assert.Empty(t, p.blockers)
 	assert.Contains(t, p.args, "20260101000000")
+	assert.NotContains(t, strings.Join(p.warnings, " "), "mirror")
+
+	f.cluster.Switched = []int{0}
+	assert.Contains(t, strings.Join(planBackup(&o, f).warnings, " "), "files go there: 0 (sdw1)")
 
 	o = options(func(o *Options) { o.Tables = []Table{{"app", "t"}, {"app", "gone"}} })
 	require.NoError(t, o.normalize())
@@ -342,6 +348,12 @@ func TestPlanRestoreBlockers(t *testing.T) {
 		})
 	}
 	o, f := restoreFixture()
+	f.elsewhere, f.problems = true, []string{"segment 1 (sdw2)"}
+	assert.NotContains(t, planRestore(o, f).blockers[1], "rebalance the cluster")
+	f.cluster.Switched = []int{1}
+	assert.Contains(t, planRestore(o, f).blockers[1], "rebalance the cluster")
+
+	o, f = restoreFixture()
 	f.history[0].SegmentCount = 4
 	require.NoError(t, o.normalize())
 	assert.Contains(t, planRestore(o, f).args, "--resize-cluster")

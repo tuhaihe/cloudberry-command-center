@@ -64,9 +64,22 @@ func TestPlanRetention(t *testing.T) {
 	assert.Empty(t, plan([]string{a, a1, c}, func(h []gp.BackupRecord) { h[4].IncludeSchemas = []string{"app"} }, now), "neither is one of a schema")
 	policy.KeepFull = 2
 	assert.Equal(t, []string{a}, plan(all, nil, now))
+	policy.KeepFull = 1
 
-	args := deleteArgs("/h.db", "", []Chain{{Full: b, Delete: true}, {Full: c}, {Full: a, Delete: true}})
-	assert.Equal(t, []string{"backup-delete", "--history-db", "/h.db", "--cascade", "--timestamp", b, "--timestamp", a}, args)
+	h := history()
+	h[1].DateDeleted = "Local Delete Failed"
+	chains := planRetention(policy, all, &facts{cluster: testCluster(), history: h}, "", now)
+	require.Len(t, chains, 3)
+	assert.True(t, chains[2].Delete && chains[2].failed, "it is tried again")
+	assert.False(t, chains[1].failed)
+	cluster := testCluster()
+	cluster.Switched = []int{1}
+	chains = planRetention(policy, all, &facts{cluster: cluster, history: history()}, "", now)
+	assert.Empty(t, deleted(chains))
+	assert.Contains(t, chains[1].Reason, "1 (sdw2)")
+
+	args := deleteArgs("/h.db", "", []Chain{{Full: a1, Delete: true, failed: true}, {Full: b, Delete: true}, {Full: c}, {Full: a, Delete: true}})
+	assert.Equal(t, []string{"backup-delete", "--history-db", "/h.db", "--cascade", "--timestamp", b, "--timestamp", a, "--timestamp", a1}, args, "gpbackman stops at the first that fails")
 }
 
 func testSchedule(change ...func(*Schedule)) Schedule {

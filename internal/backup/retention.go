@@ -59,6 +59,8 @@ type Chain struct {
 	Delete       bool       `json:"delete"`
 	// Reason says why the chain is kept or deleted.
 	Reason string `json:"reason"`
+	// failed is set when gpbackman could not delete it before.
+	failed bool
 }
 
 // gone reports whether nothing is left of a backup.
@@ -84,12 +86,14 @@ func planRetention(r Retention, made []string, f *facts, pluginConfig string, no
 		}
 		chain := Chain{Full: full.Timestamp, Incrementals: []string{}, Database: full.Database, LastAt: full.BackupTime}
 		blocked := deletionProblem(full, f, pluginConfig)
+		chain.failed = full.DateDeleted != ""
 		for j := range history {
 			member := &history[j]
 			if !slices.Contains(member.Needs, full.Timestamp) || gone(member) {
 				continue
 			}
 			chain.Incrementals = append(chain.Incrementals, member.Timestamp)
+			chain.failed = chain.failed || member.DateDeleted != ""
 			if member.BackupTime != nil && (chain.LastAt == nil || member.BackupTime.After(*chain.LastAt)) {
 				chain.LastAt = member.BackupTime
 			}
@@ -139,6 +143,8 @@ func deletionProblem(r *gp.BackupRecord, f *facts, pluginConfig string) string {
 		return "backup " + r.Timestamp + " is being deleted, or its deletion was interrupted"
 	case r.BackupType != "metadata-only" && int(r.SegmentCount) != len(cluster.SegmentDirs):
 		return fmt.Sprintf("it was made with %d segments and the cluster has %d, so gpbackman would not find all files", r.SegmentCount, len(cluster.SegmentDirs))
+	case r.Plugin == "" && len(cluster.Switched) > 0:
+		return "segments run on the host of their mirror, so gpbackman would not find all files: " + f.switched()
 	}
 	paths := []string{r.BackupDir}
 	if r.BackupDir == "" {
@@ -156,15 +162,18 @@ func deletionProblem(r *gp.BackupRecord, f *facts, pluginConfig string) string {
 }
 
 // deleteArgs builds the command line that deletes chains. gpbackman needs
-// --cascade even when the incremental backups are already gone.
+// --cascade even when the incremental backups are already gone. It stops at the
+// first backup that it cannot delete, so those that failed before come last.
 func deleteArgs(historyFile, pluginConfig string, chains []Chain) []string {
 	args := []string{"backup-delete", "--history-db", historyFile, "--cascade"}
 	if pluginConfig != "" {
 		args = append(args, "--plugin-config", pluginConfig)
 	}
-	for _, chain := range chains {
-		if chain.Delete {
-			args = append(args, "--timestamp", chain.Full)
+	for _, failed := range []bool{false, true} {
+		for _, chain := range chains {
+			if chain.Delete && chain.failed == failed {
+				args = append(args, "--timestamp", chain.Full)
+			}
 		}
 	}
 	return args

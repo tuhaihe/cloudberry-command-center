@@ -34,6 +34,10 @@ type BackupCluster struct {
 	Databases    []string
 	// SegmentDirs has the data directory of each acting primary by content id.
 	SegmentDirs map[int]string
+	// SegmentHosts has the host of each acting primary, and Switched the content
+	// ids of those that run on the host of their mirror.
+	SegmentHosts map[int]string
+	Switched     []int
 }
 
 func GetBackupCluster(ctx context.Context) (*BackupCluster, error) {
@@ -41,7 +45,7 @@ func GetBackupCluster(ctx context.Context) (*BackupCluster, error) {
 	if err != nil {
 		return nil, err
 	}
-	cluster := &BackupCluster{SegmentDirs: map[int]string{}}
+	cluster := &BackupCluster{SegmentDirs: map[int]string{}, SegmentHosts: map[int]string{}}
 	if cluster.DataDirectory, err = coordinatorDataDirectory(ctx); err != nil {
 		return nil, err
 	}
@@ -63,6 +67,10 @@ func GetBackupCluster(ctx context.Context) (*BackupCluster, error) {
 	for _, segment := range segments {
 		if segment.Content >= 0 && segment.Role == "p" {
 			cluster.SegmentDirs[segment.Content] = segment.Datadir
+			cluster.SegmentHosts[segment.Content] = segment.Hostname
+			if segment.PreferredRole != segment.Role {
+				cluster.Switched = append(cluster.Switched, segment.Content)
+			}
 		}
 	}
 	return cluster, nil

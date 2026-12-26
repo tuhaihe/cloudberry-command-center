@@ -37,6 +37,15 @@ type facts struct {
 
 func (f *facts) segments() int { return len(f.cluster.SegmentDirs) }
 
+// switched names the segments that run on the host of their mirror, or is "".
+func (f *facts) switched() string {
+	names := make([]string, 0, len(f.cluster.Switched))
+	for _, content := range f.cluster.Switched {
+		names = append(names, fmt.Sprintf("%d (%s)", content, f.cluster.SegmentHosts[content]))
+	}
+	return some(names)
+}
+
 func (f *facts) record(timestamp string) *gp.BackupRecord {
 	for i := range f.history {
 		if f.history[i].Timestamp == timestamp {
@@ -141,6 +150,9 @@ func planBackup(o *Options, f *facts) *plan {
 	default:
 		p.change("The files go into the data directory of the coordinator and of each segment.")
 		p.warn("Backups in the data directories are lost together with the disks they should protect against. Choose a directory on other storage.")
+	}
+	if switched := f.switched(); switched != "" && o.PluginConfig == "" {
+		p.warn("These segments run on the host of their mirror, and their files go there: %s. After a rebalance, a restore does not find them, unless all hosts share the directory. Rebalance the cluster first if you can.", switched)
 	}
 	p.warn("gpbackup holds an ACCESS SHARE lock on each table. Queries and loads go on, but ALTER, DROP and TRUNCATE wait until the backup ends.")
 	p.args = o.args(base)

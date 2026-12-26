@@ -71,7 +71,9 @@ type restoreFacts struct {
 	data []Table
 	// problems are files that are missing, and unchecked says why the files
 	// could not be checked.
-	problems  []string
+	problems []string
+	// elsewhere is set when files of a segment are missing.
+	elsewhere bool
 	unchecked string
 	// quoted has the schema names as quote_ident writes them.
 	quoted map[string]string
@@ -187,6 +189,13 @@ func checkSource(p *plan, o *RestoreOptions, f *restoreFacts, record *gp.BackupR
 	}
 	if len(f.problems) > 0 {
 		p.block("Files of the backup are missing: %s.", some(f.problems))
+	}
+	if f.elsewhere {
+		advice := "copy the files to the host that is named here"
+		if len(f.cluster.Switched) > 0 {
+			advice = "rebalance the cluster, or " + advice
+		}
+		p.block("gprestore reads the files of a segment on the host where its primary runs now. If the segment ran on the host of its mirror then or does now, the files are on the other host: %s.", advice)
 	}
 	if f.unchecked != "" {
 		p.warn("The files on the segments could not be checked: %s. gprestore checks them only after it has created the tables.", f.unchecked)
