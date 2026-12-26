@@ -46,7 +46,8 @@ var (
 	secretURL   = regexp.MustCompile(`://[^/\s:@]+:[^/\s@]+@`)
 )
 
-func redact(text string) string {
+// Redact hides passwords and keys in a text.
+func Redact(text string) string {
 	return secretURL.ReplaceAllString(secretValue.ReplaceAllString(text, "$1***"), "://***@")
 }
 
@@ -198,7 +199,7 @@ func (o *output) line(line string) {
 			return
 		}
 	}
-	data := append([]byte(redact(line)), '\n')
+	data := append([]byte(Redact(line)), '\n')
 	if o.tail == nil && o.size+len(data) <= maxLogBytes {
 		_, _ = o.file.Write(data)
 		o.size += len(data)

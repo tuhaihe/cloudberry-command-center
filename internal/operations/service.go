@@ -235,7 +235,7 @@ func (s *Service) Start(ctx context.Context, kindName string, build func(ctx con
 	}
 	r := &record{
 		Operation: Operation{
-			Kind: kindName, Title: spec.Title, Target: spec.Target, Reason: redact(spec.Reason), User: spec.User,
+			Kind: kindName, Title: spec.Title, Target: spec.Target, Reason: Redact(spec.Reason), User: spec.User,
 			State: StateRunning, Started: time.Now().UTC(), Items: []Item{}, NextSteps: []string{},
 		},
 		Locks: kind.Locks, Params: spec.Params,
@@ -459,7 +459,7 @@ func (s *Service) finish(r *record, kind Kind, state State) {
 	now := time.Now().UTC()
 	s.mu.Lock()
 	r.State, r.Finished, r.Checking = state, &now, false
-	r.Message, r.NextSteps = redact(result.Message), append([]string{}, result.NextSteps...)
+	r.Message, r.NextSteps = Redact(result.Message), append([]string{}, result.NextSteps...)
 	err = writeJSON(filepath.Join(s.dir(r.ID), operationFile), r)
 	op = r.operation()
 	s.mu.Unlock()

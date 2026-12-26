@@ -55,6 +55,7 @@ var programs = map[string]Lock{
 	"gpstop":            LockTopology,
 	"gpbackup":          LockBackup,
 	"gprestore":         LockBackup,
+	"gpbackman":         LockBackup,
 }
 
 // State of an operation or a step.
@@ -252,7 +253,7 @@ func (s Step) Command() string {
 		}
 		words = append(words, arg)
 	}
-	return redact(strings.Join(words, " "))
+	return Redact(strings.Join(words, " "))
 }
 
 func (s Step) validate() error {
