@@ -111,7 +111,7 @@ function CurrentState({ current }: { current: FailoverHistoryResponse["current"]
         description={
           <>
             All segments are up, but the load may be uneven. When they are in sync,{" "}
-            <Link to="/cluster?tab=recovery">rebalance the cluster</Link>. It cancels running queries.
+            <Link to="/cluster?tab=recovery">rebalance the cluster</Link>. Running queries can fail.
           </>
         }
       />

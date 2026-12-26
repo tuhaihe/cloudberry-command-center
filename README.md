@@ -980,7 +980,7 @@ state; starting something needs an admin.
   offered when the `gprecoverseg` of the cluster can do it. All failed segments of a host can also move
   to another host, with a full copy.
 - **Rebalance** gives the segments their preferred roles back with `gprecoverseg -r`. It needs all
-  segments up and in sync, and shows the sessions that it interrupts.
+  segments up and in sync, and shows the sessions that can fail because of it.
 - **Standby coordinator** starts a stopped standby, or creates it (again) with `gpinitstandby`, also on
   another host. The utility deletes the data directory of the old standby.
 

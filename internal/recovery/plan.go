@@ -311,7 +311,7 @@ func (p *plan) rebalance(ctx context.Context) error {
 		p.change(fmt.Sprintf("Stop %d primaries that prefer to be mirrors. The preferred primaries take over.", n))
 	}
 	p.change("Bring the stopped segments back as mirrors.")
-	p.warn("All running queries and open transactions of the whole cluster are aborted, and temporary tables are lost. Clients stay connected.")
+	p.warn("Queries and open transactions that use these segments fail, and temporary tables are lost. Most queries use all segments. Clients stay connected.")
 	p.warn("New queries can fail for some seconds, until the other segments have taken over.")
 	p.spec.Title = "Rebalance " + count(n, "segment", "segments")
 	p.spec.Target = strings.Join(p.hosts(func(s Segment) bool { return isSegment(s) && s.Role == "p" && s.Preferred == "m" }), ", ")

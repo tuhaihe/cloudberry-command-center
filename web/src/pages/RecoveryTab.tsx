@@ -73,7 +73,7 @@ export function segmentVerdict(state: RecoveryState): SegmentVerdict {
     return {
       type: "warning",
       title: segments(switched.length, "segment runs", "segments run") + " in the switched role",
-      text: "All data is safe, but some hosts do more work than others. A rebalance fixes that. It interrupts running queries, so choose a quiet time.",
+      text: "All data is safe, but some hosts do more work than others. A rebalance fixes that. Running queries can fail, so choose a quiet time.",
       action: "rebalance",
     };
   }

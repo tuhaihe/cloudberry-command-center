@@ -60,7 +60,7 @@ type Stream struct {
 
 func (s Stream) running() bool { return s.State == "streaming" }
 
-// Session is one that a rebalance interrupts.
+// Session is one that a rebalance can interrupt.
 type Session struct {
 	ID       int    `json:"id"`
 	User     string `json:"user"`

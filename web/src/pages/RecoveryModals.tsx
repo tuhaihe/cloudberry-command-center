@@ -196,7 +196,7 @@ function SessionTable({ sessions }: { sessions: InterruptedSession[] }) {
   if (sessions.length === 0) return <Text>No query and no open transaction runs now.</Text>;
   return (
     <div>
-      <Text strong>Interrupted now: {sessions.length === 1 ? "1 session" : `${sessions.length} sessions`}</Text>
+      <Text strong>{sessions.length === 1 ? "1 session is" : `${sessions.length} sessions are`} at work now and can fail</Text>
       <Table<InterruptedSession>
         size="small"
         rowKey="id"

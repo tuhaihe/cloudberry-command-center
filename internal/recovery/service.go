@@ -86,7 +86,7 @@ type Preview struct {
 	Differential bool `json:"differential"`
 	// Segments are the rows that the action changes.
 	Segments []SegmentPlan `json:"segments"`
-	// Sessions are the ones that the action interrupts.
+	// Sessions are the ones that the action can interrupt.
 	Sessions []Session `json:"sessions"`
 }
 
