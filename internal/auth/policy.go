@@ -113,6 +113,8 @@ var policies = map[string]Policy{
 	"/api/cluster/health":               readAll,
 	"/api/cluster/info":                 readAll,
 	"/api/cluster/replication":          readAll,
+	"/api/cluster/resize":               readAll,
+	"/api/cluster/resize/checks":        readAll,
 	"/api/cluster/vacuum":               readAll,
 	"/api/cluster/xid-age":              readAll,
 	"/api/config-advisor":               readAll,
@@ -164,6 +166,12 @@ var policies = map[string]Policy{
 	// The output has names of hosts and tables.
 	"/api/operations/log":    {Method: http.MethodGet, MinRole: RoleOperator},
 	"/api/operations/cancel": administer,
+
+	"/api/cluster/resize/tables": {Method: http.MethodGet, MinRole: RoleOperator},
+	// It signs in on the hosts that the user enters.
+	"/api/cluster/resize/preview": administer,
+	"/api/cluster/resize/start":   administer,
+	"/api/cluster/resize/finish":  administer,
 
 	"/api/alerts/rules/delete":      administer,
 	"/api/alerts/rules/mute":        administer,

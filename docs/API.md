@@ -811,8 +811,8 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports, `/api/errors` | own | yes | yes | yes |
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
-| Other `/api/action/*`, `/api/alerts/ack`, `/api/operations/log` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/operations/cancel`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
+| Other `/api/action/*`, `/api/alerts/ack`, `/api/operations/log`, `/api/cluster/resize/tables` | no | no | yes | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/operations/cancel`, `/api/cluster/resize/preview`, `/api/cluster/resize/start`, `/api/cluster/resize/finish`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -856,6 +856,12 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/operations/detail` | One operation. Query param: `id`. |
 | `GET` | `/api/operations/log` | A part of the output: `text`, `offset`, `next`, `size`. Query params: `id`, `offset` (`-1` is the last part). Operator and admin. |
 | `POST` | `/api/operations/cancel` | Asks the running utility of `{id}` to stop. `400` with the reason when that is not safe. Admin only, audited. |
+| `GET` | `/api/cluster/resize` | How far an expansion or a shrink got: `utility`, `phase` (`none`, `setup`, `setup-failed`, `setup-half`, `ready`, `started`, `stopped`, `complete`, `unknown`), `problem`, `progress` (`tables`, `tablesDone`, `bytes`, `bytesDone`, `running`, `remainingSeconds`; an estimate, `null` when unknown), and the cluster: `primaries`, `mirrored`, `hosts[]`, `primaryDirs[]`, `mirrorDirs[]`, `canShrink`, `busy`. |
+| `GET` | `/api/cluster/resize/checks` | What to look at after a change: `checks[]` with `title`, `state` (`ok`, `warning`, `unknown`, `info`) and `text`. |
+| `GET` | `/api/cluster/resize/tables` | Tables of the running expansion or shrink: `tables[]` (`database`, `oid`, `name`, `status`, `bytes`, `seconds`) and `total`. Query params: `page`, `pageSize` (at most 200), `status` (`waiting`, `running`, `done`, `dropped`), `search`. Operator and admin. |
+| `POST` | `/api/cluster/resize/preview` | Checks the hosts and shows what a request would do, without a change: `changes[]`, `commands[]`, `warnings[]`, `blockers[]`, `confirm`, `hash`, `segments[]`, `findings[]`, `space[]`. `action` is `expand` (with `expand`: `newHosts`, `perNewHost`, `perHost`, `mirroring` = `group` or `spread`, `primaryDirs`, `mirrorDirs`), `expand-continue`, `expand-rollback`, `redistribute`, `shrink` (with `target`), `shrink-continue` or `shrink-cleanup`. The ones that move tables take `move`: `jobs`, `until`, `analyze`, `order` = `smallest` or `largest`, `first[]` (`database`, `oid`). Admin only. |
+| `POST` | `/api/cluster/resize/start` | Starts the request with the `hash` of its preview, `confirm` when the preview asks for a name, and `reason`. `409` when the cluster changed or something else runs. Returns the operation. Admin only, audited. |
+| `POST` | `/api/cluster/resize/finish` | Drops the schema `gpexpand` of a complete expansion. Body `{}`. Admin only, audited. |
 | `GET` | `/api/configuration/hba` | `pg_hba.conf` of the coordinator: `content`, `hash`, parsed `rules[]` (with `comment`, `warning`, `error`), `errors[]` of `pg_hba_file_rules`, `notLoaded`, `editable`, `interrupted`. While editing is off, passwords in options are hidden. Admin only, like all `hba` routes. |
 | `POST` | `/api/configuration/hba/match` | The first rule for `{user, database, address, ssl, replication}`; an empty `address` is the Unix socket. `rule` is `null` when none matches. `content` checks a text that is not saved. |
 | `POST` | `/api/configuration/hba/preview` | Checks `{hash, content}` without writing: `diff`, `errors[]`, `blocked[]` (who would lose access), `warnings[]`. `403` while editing is off, `409` when the file changed. |
