@@ -37,11 +37,11 @@ const { Text, Paragraph } = Typography;
 
 const STATES: Record<OperationState, { label: string; color: string }> = {
   pending: { label: "Not started", color: "default" },
-  running: { label: "Running", color: "processing" },
-  succeeded: { label: "Succeeded", color: "success" },
-  failed: { label: "Failed", color: "error" },
-  canceled: { label: "Canceled", color: "warning" },
-  interrupted: { label: "Result unknown", color: "warning" },
+  running: { label: "Running", color: "blue" },
+  succeeded: { label: "Succeeded", color: "green" },
+  failed: { label: "Failed", color: "red" },
+  canceled: { label: "Canceled", color: "orange" },
+  interrupted: { label: "Result unknown", color: "orange" },
 };
 
 export function OperationStateTag({ state }: { state: OperationState }) {
