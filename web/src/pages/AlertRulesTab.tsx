@@ -81,6 +81,7 @@ export function formatRuleValue(value: number, unit: string): string {
   if (unit === "bytes") return formatBytes(value);
   if (unit === "percent") return `${Number(value.toFixed(1))}%`;
   if (unit === "records") return `${value.toLocaleString("en-US")} records`;
+  if (unit === "days") return `${Number(value.toFixed(1))} ${value === 1 ? "day" : "days"}`;
   return String(value);
 }
 
@@ -313,9 +314,9 @@ function RuleDrawer({ editing, data, activeAlerts, onClose, refresh }: {
             <InputNumber min={0.1} max={100} addonAfter="%" style={{ width: "100%" }} />
           </Form.Item>
         )}
-        {unit === "records" && (
+        {(unit === "records" || unit === "days") && (
           <Form.Item name="threshold" label="At or above" rules={[{ required: true, message: "Enter a threshold" }]}>
-            <InputNumber min={1} precision={0} addonAfter="records" style={{ width: "100%" }} />
+            <InputNumber min={1} precision={0} addonAfter={unit} style={{ width: "100%" }} />
           </Form.Item>
         )}
         {(unit === "seconds" || unit === "bytes") && (

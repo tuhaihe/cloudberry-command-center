@@ -55,7 +55,7 @@ func TestAlertRuleEndpoints(t *testing.T) {
 	var settings settingsResponse
 	response := do(authn.RoleAdmin, http.MethodGet, "/api/settings", "", "", "")
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &settings))
-	assert.Equal(t, 21, settings.Monitoring.AlertRuleCount)
+	assert.Equal(t, 24, settings.Monitoring.AlertRuleCount)
 
 	target = post(authn.RoleAdmin, "delete", `{"version":2,"id":"custom-1"}`, http.StatusOK)
 	assert.Contains(t, target, `"threshold":80`)

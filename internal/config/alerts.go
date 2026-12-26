@@ -73,6 +73,11 @@ type AlertsConfig struct {
 	// ERROR, FATAL and PANIC records of one host.
 	LogPanic      AlertRuleConfig `config:"log_panic" yaml:"log_panic" json:"logPanic"`
 	LogErrorBurst AlertRuleConfig `config:"log_error_burst" yaml:"log_error_burst" json:"logErrorBurst"`
+	// BackupFailed, BackupMissed and BackupOverdue watch the history of gpbackup
+	// and the backup schedules. The threshold of BackupOverdue is in days.
+	BackupFailed  AlertRuleConfig `config:"backup_failed" yaml:"backup_failed" json:"backupFailed"`
+	BackupMissed  AlertRuleConfig `config:"backup_missed" yaml:"backup_missed" json:"backupMissed"`
+	BackupOverdue AlertRuleConfig `config:"backup_overdue" yaml:"backup_overdue" json:"backupOverdue"`
 	// Notifications delivers alert events by webhook and email.
 	Notifications NotificationsConfig `config:"notifications" yaml:"notifications" json:"notifications"`
 }
@@ -103,6 +108,9 @@ func DefaultAlertsConfig() AlertsConfig {
 		ProbeSlow:              AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 5, For: 90 * time.Second},
 		LogPanic:               AlertRuleConfig{Enabled: true, Severity: "critical"},
 		LogErrorBurst:          AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 100},
+		BackupFailed:           AlertRuleConfig{Enabled: true, Severity: "critical"},
+		BackupMissed:           AlertRuleConfig{Enabled: true, Severity: "warning"},
+		BackupOverdue:          AlertRuleConfig{Enabled: true, Severity: "warning", Threshold: 7},
 		Notifications:          DefaultNotificationsConfig(),
 	}
 }
@@ -130,6 +138,9 @@ func (cfg AlertsConfig) RulesByID() map[string]AlertRuleConfig {
 		"probe_slow":              cfg.ProbeSlow,
 		"log_panic":               cfg.LogPanic,
 		"log_error_burst":         cfg.LogErrorBurst,
+		"backup_failed":           cfg.BackupFailed,
+		"backup_missed":           cfg.BackupMissed,
+		"backup_overdue":          cfg.BackupOverdue,
 	}
 }
 

@@ -123,6 +123,19 @@ var ruleCatalog = map[string]ruleMetadata{
 		Description: "The server logs of a host have the threshold number of ERROR, FATAL and PANIC records or more in the last 10 minutes. Needs log_errors; paused for a host whose logs cannot be read.",
 		Unit:        "records",
 	},
+	"backup_failed": {
+		Name:        "Backup failed",
+		Description: "The latest backup of a schedule failed, or the latest backup of a database outside a schedule failed in the last 7 days. The next successful backup ends the alert.",
+	},
+	"backup_missed": {
+		Name:        "Scheduled backup missed",
+		Description: "The latest planned backup of a schedule did not start, because Command Center was down or another operation was running for too long. The next backup of the schedule ends the alert.",
+	},
+	"backup_overdue": {
+		Name:        "No recent backup",
+		Description: "A database has had no successful backup for the threshold number of days. Only databases with a backup schedule or an earlier backup are checked.",
+		Unit:        "days",
+	},
 	"data_collection_error": {
 		Name:        "Alert data collection failed",
 		Description: "A data source used by alert evaluation failed; other rules continue on the available sources.",
@@ -133,7 +146,8 @@ var ruleOrder = []string{
 	"coordinator_unreachable", "segment_down", "mirror_not_in_sync", "xid_age_high", "replication_lag", "cluster_unbalanced", "query_long_running",
 	"query_spill_large", "blocked_session", "host_cpu_high", "host_memory_high",
 	"host_disk_high", "host_disk_critical", "connections_high",
-	"query_queued_long", "probe_failed", "probe_slow", "log_panic", "log_error_burst", "data_collection_error",
+	"query_queued_long", "probe_failed", "probe_slow", "log_panic", "log_error_burst",
+	"backup_failed", "backup_missed", "backup_overdue", "data_collection_error",
 }
 
 // ruleConfig returns the settings of a built-in rule inside cfg.
@@ -179,6 +193,12 @@ func ruleConfig(cfg *config.AlertsConfig, id string) *config.AlertRuleConfig {
 		return &cfg.LogPanic
 	case "log_error_burst":
 		return &cfg.LogErrorBurst
+	case "backup_failed":
+		return &cfg.BackupFailed
+	case "backup_missed":
+		return &cfg.BackupMissed
+	case "backup_overdue":
+		return &cfg.BackupOverdue
 	}
 	return &config.AlertRuleConfig{}
 }
@@ -482,6 +502,7 @@ func EvaluateSnapshot(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 	findings = append(findings, diskFindings(snapshot, "host_disk_high", cfg.HostDiskHigh)...)
 	findings = append(findings, probeFindings(snapshot, cfg)...)
 	findings = append(findings, logErrorFindings(snapshot, cfg)...)
+	findings = append(findings, backupFindings(snapshot, cfg)...)
 	if rule := cfg.DataCollectionError; rule.Enabled {
 		for _, dataErr := range snapshot.DataErrors {
 			findings = append(findings, Finding{
@@ -570,6 +591,50 @@ func logErrorFindings(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
 			Unit:        "records",
 			For:         rule.For,
 		})
+	}
+	return findings
+}
+
+func backupFindings(snapshot Snapshot, cfg config.AlertsConfig) []Finding {
+	var findings []Finding
+	add := func(ruleID, target, title, detail string, value float64) {
+		rule := ruleConfig(&cfg, ruleID)
+		if !rule.Enabled || snapshot.RuleSuppressed(ruleID) {
+			return
+		}
+		finding := Finding{
+			RuleID: ruleID, Fingerprint: ruleID + ":" + target, Severity: rule.Severity,
+			Title: title, Detail: detail, Target: target, Value: value, For: rule.For,
+		}
+		if ruleCatalog[ruleID].Unit != "" {
+			finding.Threshold, finding.Unit = rule.Threshold, ruleCatalog[ruleID].Unit
+		}
+		findings = append(findings, finding)
+	}
+	for _, backup := range snapshot.Backups {
+		target, of := "database="+backup.Database, fmt.Sprintf("of database %q", backup.Database)
+		if backup.ScheduleID != "" {
+			target, of = "schedule="+backup.ScheduleID, fmt.Sprintf("%q of database %q", backup.Schedule, backup.Database)
+		}
+		if backup.Failed != "" {
+			add("backup_failed", target, "Backup "+of+" failed", backup.Failed, 1)
+		}
+		if backup.Missed != "" {
+			add("backup_missed", target, "Scheduled backup "+of+" was missed", backup.Missed, 1)
+		}
+		limit := cfg.BackupOverdue.Threshold
+		if backup.Since == nil || limit <= 0 {
+			continue
+		}
+		days := snapshot.Time.Sub(*backup.Since).Hours() / 24
+		if days < limit {
+			continue
+		}
+		title, detail := fmt.Sprintf("Database %q has had no successful backup for %.0f days", backup.Database, days), "last successful backup: "+backup.Since.Format("2006-01-02 15:04 MST")
+		if backup.Never {
+			title, detail = fmt.Sprintf("Database %q has no successful backup", backup.Database), "backups are planned since "+backup.Since.Format("2006-01-02 15:04 MST")
+		}
+		add("backup_overdue", target, title, detail, days)
 	}
 	return findings
 }

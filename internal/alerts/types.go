@@ -40,7 +40,9 @@ type Snapshot struct {
 	// Probes holds the last result of each probe query.
 	Probes []ProbeSample
 	// LogErrors holds the recent errors in the server logs of each host.
-	LogErrors  []LogErrorSample
+	LogErrors []LogErrorSample
+	// Backups holds the state of each backup schedule and each database.
+	Backups    []BackupSample
 	DataErrors []DataError
 	// CoordinatorError says why the coordinator did not answer the probe. It is
 	// empty when it answered or was not probed.
@@ -73,6 +75,25 @@ type ProbeSample struct {
 	Seconds  float64
 	// SlowSeconds replaces the threshold of probe_slow when it is not 0.
 	SlowSeconds float64
+}
+
+// BackupSample is the state of the backups of one schedule or, when Schedule is
+// empty, of one database.
+type BackupSample struct {
+	ScheduleID string
+	Schedule   string
+	Database   string
+	// Failed says why the latest backup failed; it is empty when it did not.
+	Failed string
+	// Missed says why the latest planned backup did not start. Only a schedule
+	// has it.
+	Missed string
+	// Since is the time of the last successful backup, or when the first one
+	// was asked for. It is nil when nobody backs up the database, and for a
+	// schedule.
+	Since *time.Time
+	// Never is set when there is no successful backup at all.
+	Never bool
 }
 
 // LogErrorSample is what the server logs of a host had in the last 10 minutes.
