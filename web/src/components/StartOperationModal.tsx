@@ -94,7 +94,7 @@ export default function StartOperationModal<P extends OperationPreview>({
   onClose: () => void;
 }) {
   const [preview, setPreview] = useState<P | null>(null);
-  const [error, setError] = useState<{ type?: "info"; title: string; text: string } | null>(null);
+  const [error, setError] = useState<{ hint?: boolean; title: string; text: string } | null>(null);
   const [round, setRound] = useState(0);
   const [reason, setReason] = useState("");
   const [typed, setTyped] = useState("");
@@ -113,7 +113,7 @@ export default function StartOperationModal<P extends OperationPreview>({
         const text = err instanceof Error ? err.message : String(err);
         // 400 says what the form still needs. That is not a failure.
         setError(err instanceof ApiError && err.status === 400
-          ? { type: "info", title: "No preview yet", text }
+          ? { hint: true, title: "No preview yet", text }
           : { title: "There is no preview", text });
       },
     );
@@ -156,7 +156,8 @@ export default function StartOperationModal<P extends OperationPreview>({
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
         <OperationsNotice status={status} />
         {options}
-        {error && <Alert type={error.type ?? "error"} showIcon message={error.title} description={error.text} />}
+        {error?.hint && <Typography.Text type="secondary" role="status">{error.title}. {error.text}</Typography.Text>}
+        {error && !error.hint && <Alert type="error" showIcon message={error.title} description={error.text} />}
         {!preview && !error && <Spin tip="Looking at the cluster…"><div style={{ height: 80 }} /></Spin>}
         {preview && (
           <>
