@@ -35,6 +35,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/alerts"
 	"github.com/apache/cloudberry-command-center/internal/audit"
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
+	"github.com/apache/cloudberry-command-center/internal/backup"
 	"github.com/apache/cloudberry-command-center/internal/config"
 	ygrpc "github.com/apache/cloudberry-command-center/internal/grpc"
 	"github.com/apache/cloudberry-command-center/internal/hba"
@@ -82,6 +83,7 @@ type Server struct {
 	settings              *settingsSnapshot
 	hba                   *hba.Service
 	operations            *operations.Service
+	backups               *backup.Service
 	logErrors             *logerrors.Cluster
 	logErrorArchive       logErrorArchive
 	loginLimiter          *loginLimiter
@@ -220,7 +222,7 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/config-advisor", s.handleGetConfigAdvisor)
 	handle("/api/config-advisor/os", s.handleGetHostConfigAdvisor)
 	handle("/api/pxf", s.handleGetPXF)
-	handle("/api/backups", s.handleGetBackups)
+	s.registerBackupRoutes(handle, action)
 	handle("/api/errors", s.handleGetErrors)
 	handle("/api/operations", s.handleGetOperations)
 	handle("/api/operations/detail", s.handleGetOperation)

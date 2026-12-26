@@ -109,6 +109,8 @@ var policies = map[string]Policy{
 
 	"/api/alerts":                       readAll,
 	"/api/backups":                      readAll,
+	"/api/backups/detail":               readAll,
+	"/api/backups/schedules":            readAll,
 	"/api/cluster/failover-history":     readAll,
 	"/api/cluster/health":               readAll,
 	"/api/cluster/info":                 readAll,
@@ -164,6 +166,18 @@ var policies = map[string]Policy{
 	// The output has names of hosts and tables.
 	"/api/operations/log":    {Method: http.MethodGet, MinRole: RoleOperator},
 	"/api/operations/cancel": administer,
+
+	"/api/backups/output":            {Method: http.MethodGet, MinRole: RoleOperator},
+	"/api/backups/objects":           readAdmin,
+	"/api/backups/run":               administer,
+	"/api/backups/run/preview":       administer,
+	"/api/backups/restore":           administer,
+	"/api/backups/restore/preview":   administer,
+	"/api/backups/cleanup":           administer,
+	"/api/backups/cleanup/preview":   administer,
+	"/api/backups/schedules/save":    administer,
+	"/api/backups/schedules/delete":  administer,
+	"/api/backups/schedules/preview": administer,
 
 	"/api/alerts/rules/delete":      administer,
 	"/api/alerts/rules/mute":        administer,

@@ -328,3 +328,26 @@ func TestStatementSamples(t *testing.T) {
 		t.Errorf("unexpected statements after a restart: %+v", restarted)
 	}
 }
+
+func TestGatherBackups(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err        error
+		dataErrors int
+		suppressed bool
+	}{
+		"known":       {},
+		"not started": {err: errNoBackups, suppressed: true},
+		"unreadable":  {err: errProbe, dataErrors: 1, suppressed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			snapshot := alerts.Snapshot{}
+			gatherer := &alertGatherer{backups: func(context.Context) ([]alerts.BackupSample, error) {
+				return []alerts.BackupSample{{Database: "sales"}}, tc.err
+			}}
+			gatherer.gatherBackups(context.Background(), &snapshot)
+			if len(snapshot.DataErrors) != tc.dataErrors || snapshot.RuleSuppressed("backup_failed") != tc.suppressed || len(snapshot.Backups) != 1 {
+				t.Fatalf("unexpected snapshot: %+v", snapshot)
+			}
+		})
+	}
+}

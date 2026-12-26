@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -38,6 +39,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/alerts"
 	"github.com/apache/cloudberry-command-center/internal/audit"
 	authn "github.com/apache/cloudberry-command-center/internal/auth"
+	"github.com/apache/cloudberry-command-center/internal/backup"
 	"github.com/apache/cloudberry-command-center/internal/baseapp"
 	"github.com/apache/cloudberry-command-center/internal/config"
 	"github.com/apache/cloudberry-command-center/internal/coordinator"
@@ -95,7 +97,9 @@ type AgentApp struct {
 	usageScheduler       *usage.Scheduler
 	// usageSchedulerMessage says why there is no usageScheduler.
 	usageSchedulerMessage string
-	filelock              *flock.Flock
+	// backups is set when the UI starts.
+	backups  atomic.Pointer[backup.Service]
+	filelock *flock.Flock
 }
 
 type keepAliveCheck struct {
@@ -575,7 +579,11 @@ func (app *AgentApp) RunUIHandler() error {
 	uiServer.SetHBAService(hbaService)
 	go app.recoverHBA(hbaService)
 	operationsService := operations.NewService(app.Config.ClusterOperations, app.Config.CoordinatorConnection, app.L(), app.auditLog().Append)
+	backupService := backup.NewService(app.L(), operationsService, app.Config.ClusterOperations.StateDir, app.Config.ClusterOperations.Enabled)
 	operationsService.Resume(app.ShutdownContext())
+	uiServer.SetBackups(backupService)
+	app.backups.Store(backupService)
+	go backupService.Run(app.ShutdownContext())
 	uiServer.SetOperations(operationsService)
 	uiAddr := httpListenAddr(app.Config.UIListenAddress, app.Config.UIPort)
 	app.warnIfExposed("UI", app.Config.UIListenAddress, "ui_tls")

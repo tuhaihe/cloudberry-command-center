@@ -19,6 +19,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -37,6 +38,13 @@ func (app *AgentApp) RunAlerts(ctx context.Context) {
 	gatherer := &alertGatherer{server: app.getCoordinatorServer, maxHostDataAge: max(3*app.Config.ProcfsRefreshInterval, time.Minute)}
 	gatherer.probes = app.probeSamples
 	gatherer.logErrors = app.logErrorSamples
+	gatherer.backups = func(ctx context.Context) ([]alerts.BackupSample, error) {
+		service := app.backups.Load()
+		if service == nil {
+			return nil, errNoBackups
+		}
+		return service.AlertSamples(ctx)
+	}
 	gatherer.probe = func(ctx context.Context) error {
 		// Rules can change at run time.
 		if _, used := app.alertService.ConditionUse("coordinator_unreachable"); !used {
@@ -101,6 +109,11 @@ var databaseRules = []string{
 	"connections_high", "probe_failed", "probe_slow", "data_collection_error",
 }
 
+var backupRules = []string{"backup_failed", "backup_missed", "backup_overdue"}
+
+// errNoBackups means that the UI, which has the backups, is off or not up yet.
+var errNoBackups = errors.New("backups are not available")
+
 type alertDataServer interface {
 	GetGPQueries(context.Context, *pbm.GetGPQueriesReq) (*pbm.GetGPSessionsResponse, error)
 	ListStatActivity(context.Context) ([]*gp.GpStatActivity, error)
@@ -117,6 +130,8 @@ type alertGatherer struct {
 	probes func() []alerts.ProbeSample
 	// logErrors returns the recent errors in the server logs; nil without them.
 	logErrors func() []alerts.LogErrorSample
+	// backups returns the state of the backups; nil without them.
+	backups func(context.Context) ([]alerts.BackupSample, error)
 	// maxHostDataAge is the age after which host data says nothing about now.
 	maxHostDataAge time.Duration
 }
@@ -130,8 +145,10 @@ func (g *alertGatherer) gather(ctx context.Context) (alerts.Snapshot, error) {
 	}
 	if snapshot.CoordinatorError == "" {
 		g.gatherDatabase(ctx, &snapshot)
+		g.gatherBackups(ctx, &snapshot)
 	} else {
 		snapshot.UnavailableRules = append(snapshot.UnavailableRules, databaseRules...)
+		snapshot.UnavailableRules = append(snapshot.UnavailableRules, backupRules...)
 	}
 	if g.probes != nil {
 		snapshot.Probes = g.probes()
@@ -150,6 +167,20 @@ func (g *alertGatherer) gather(ctx context.Context) (alerts.Snapshot, error) {
 func addDataError(snapshot *alerts.Snapshot, source string, err error, ruleIDs ...string) {
 	snapshot.DataErrors = append(snapshot.DataErrors, alerts.DataError{Source: source, Message: err.Error()})
 	snapshot.UnavailableRules = append(snapshot.UnavailableRules, ruleIDs...)
+}
+
+func (g *alertGatherer) gatherBackups(ctx context.Context, snapshot *alerts.Snapshot) {
+	if g.backups == nil {
+		return
+	}
+	samples, err := g.backups(ctx)
+	switch {
+	case errors.Is(err, errNoBackups):
+		snapshot.UnavailableRules = append(snapshot.UnavailableRules, backupRules...)
+	case err != nil:
+		addDataError(snapshot, "backups", err, backupRules...)
+	}
+	snapshot.Backups = samples
 }
 
 // gatherHosts reads what the host agents reported; it needs no database.
