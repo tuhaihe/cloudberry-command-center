@@ -40,6 +40,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/hba"
 	"github.com/apache/cloudberry-command-center/internal/logerrors"
 	"github.com/apache/cloudberry-command-center/internal/metricshistory"
+	"github.com/apache/cloudberry-command-center/internal/operations"
 	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
@@ -80,6 +81,7 @@ type Server struct {
 	assignmentEditEnabled bool
 	settings              *settingsSnapshot
 	hba                   *hba.Service
+	operations            *operations.Service
 	logErrors             *logerrors.Cluster
 	logErrorArchive       logErrorArchive
 	loginLimiter          *loginLimiter
@@ -220,6 +222,9 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/pxf", s.handleGetPXF)
 	handle("/api/backups", s.handleGetBackups)
 	handle("/api/errors", s.handleGetErrors)
+	handle("/api/operations", s.handleGetOperations)
+	handle("/api/operations/detail", s.handleGetOperation)
+	handle("/api/operations/log", s.handleGetOperationLog)
 
 	// Authentication and audit (login, me, logout and oidc are public).
 	handle("/api/auth/me", s.handleAuthMe)
@@ -249,6 +254,7 @@ func (s *Server) RegisterRoutes(mux routeMux) {
 	handle("/api/alerts/rules/preview", s.handlePreviewAlertRule)
 	action("/api/recommendations/limits", "set-recommendation-limits", s.handleSetRecommendationLimits)
 	action("/api/configuration/hba/save", "save-pg-hba", s.handleSaveHBA)
+	action("/api/operations/cancel", "cancel-operation", s.handleCancelOperation)
 	action("/api/alerts/test-notification", "test-notification", s.handleTestNotification)
 	action("/api/usage/reports/save", "save-usage-report", s.handleSaveUsageReport)
 	action("/api/usage/reports/delete", "delete-usage-report", s.handleDeleteUsageReport)

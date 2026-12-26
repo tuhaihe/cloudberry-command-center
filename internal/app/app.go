@@ -53,6 +53,7 @@ import (
 	"github.com/apache/cloudberry-command-center/internal/metrics"
 	"github.com/apache/cloudberry-command-center/internal/metricshistory"
 	"github.com/apache/cloudberry-command-center/internal/nodeprogress"
+	"github.com/apache/cloudberry-command-center/internal/operations"
 	"github.com/apache/cloudberry-command-center/internal/probes"
 	"github.com/apache/cloudberry-command-center/internal/queryhistory"
 	"github.com/apache/cloudberry-command-center/internal/recommendations"
@@ -573,6 +574,9 @@ func (app *AgentApp) RunUIHandler() error {
 	hbaService := hba.NewService(app.Config.HBAEditor, app.Config.CoordinatorConnection, app.L())
 	uiServer.SetHBAService(hbaService)
 	go app.recoverHBA(hbaService)
+	operationsService := operations.NewService(app.Config.ClusterOperations, app.Config.CoordinatorConnection, app.L(), app.auditLog().Append)
+	operationsService.Resume(app.ShutdownContext())
+	uiServer.SetOperations(operationsService)
 	uiAddr := httpListenAddr(app.Config.UIListenAddress, app.Config.UIPort)
 	app.warnIfExposed("UI", app.Config.UIListenAddress, "ui_tls")
 	app.uiHttp = httpui.NewHTTPServer(uiAddr, uiServer)

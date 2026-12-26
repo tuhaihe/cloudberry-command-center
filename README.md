@@ -941,6 +941,34 @@ viewer as query details. Query history is per authenticated user and persisted w
 `history_file` is set; CSV export is generated in the browser. Per-user query history
 is not a replacement for database logging or the admin Audit Log.
 
+### Cluster operations
+
+Admins can run some utilities of the cluster from the UI. This is off by default. While it is
+off, the pages still show the state and what an operation would do.
+
+```yaml
+cluster_operations:
+  enabled: false       # needs auth.enabled: true
+  state_dir: /var/lib/cloudberry-command-center/operations   # absolute path, required to run
+```
+
+Command Center must run on the host of the active coordinator, as the user who owns the
+database (usually `gpadmin`), and that user needs the same SSH access to the other hosts as on
+the command line.
+
+- **Preview.** You see what will change, the exact commands, and the reasons that keep it from
+  starting. When the cluster changes before you start, you get a new preview instead.
+- **One at a time.** Operations that change the segments or the standby exclude each other.
+  Backup and restore exclude each other too, but they do not block a recovery. A utility that
+  somebody started by hand on the coordinator host counts as well.
+- **Restart.** A running utility goes on when Command Center restarts, and the page finds it
+  again. With systemd this needs `KillMode=process` in the unit, as in the packages; with an
+  older unit the UI refuses to start an operation.
+- **Result.** An operation succeeded only when the utility ended without an error and a check of
+  the cluster confirms it. When nobody can tell, the result is "unknown".
+- **Records.** The state and the output of the last 100 operations are in `state_dir` (mode 0600,
+  passwords and keys removed). Every start, end and cancel is in the Audit Log.
+
 ### Client access (pg_hba.conf)
 
 Admins see the rules of the coordinator on **Operations → Database Config → Client access**:

@@ -811,8 +811,8 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports, `/api/errors` | own | yes | yes | yes |
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
-| Other `/api/action/*`, `/api/alerts/ack` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
+| Other `/api/action/*`, `/api/alerts/ack`, `/api/operations/log` | no | no | yes | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/operations/cancel`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -852,6 +852,10 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/auth/me` | State of the login: `enabled`, `authenticated`, `user`, and the ways to sign in: `databaseLogin` and `providers[]` (`name`, `displayName`). |
 | `GET` | `/api/auth/oidc/login` | Start a single sign-on in the browser. Query params: `provider`, `return` (page of the UI to open afterwards; anything else becomes `/`). Redirects to the provider. |
 | `GET` | `/api/auth/oidc/callback/{provider}` | Redirect URL for the provider. Sets the session cookie and redirects to the `return` page, on failure with `sso_error` = `cancelled`, `expired`, `denied`, `unavailable` or `failed`. |
+| `GET` | `/api/operations` | Runs of cluster utilities, newest first: `enabled`, `available`, `reason`, `operations[]` (`id`, `kind`, `title`, `target`, `user`, `state`, `started`, `finished`, `steps[]`, `items[]`, `checking`, `message`, `nextSteps[]`). `state` is `running`, `succeeded`, `failed`, `canceled` or `interrupted` (unknown). The commands in `steps[]` are empty below operator. |
+| `GET` | `/api/operations/detail` | One operation. Query param: `id`. |
+| `GET` | `/api/operations/log` | A part of the output: `text`, `offset`, `next`, `size`. Query params: `id`, `offset` (`-1` is the last part). Operator and admin. |
+| `POST` | `/api/operations/cancel` | Asks the running utility of `{id}` to stop. `400` with the reason when that is not safe. Admin only, audited. |
 | `GET` | `/api/configuration/hba` | `pg_hba.conf` of the coordinator: `content`, `hash`, parsed `rules[]` (with `comment`, `warning`, `error`), `errors[]` of `pg_hba_file_rules`, `notLoaded`, `editable`, `interrupted`. While editing is off, passwords in options are hidden. Admin only, like all `hba` routes. |
 | `POST` | `/api/configuration/hba/match` | The first rule for `{user, database, address, ssl, replication}`; an empty `address` is the Unix socket. `rule` is `null` when none matches. `content` checks a text that is not saved. |
 | `POST` | `/api/configuration/hba/preview` | Checks `{hash, content}` without writing: `diff`, `errors[]`, `blocked[]` (who would lose access), `warnings[]`. `403` while editing is off, `409` when the file changed. |

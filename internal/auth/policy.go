@@ -130,6 +130,8 @@ var policies = map[string]Policy{
 	"/api/probes":                       readAll,
 	"/api/probes/history":               readAll,
 	"/api/procfs/pid-proc-info":         readAll,
+	"/api/operations":                   readAll,
+	"/api/operations/detail":            readAll,
 	"/api/pxf":                          readAll,
 	"/api/recommendations":              readAll,
 	"/api/resource-manager":             readAll,
@@ -158,6 +160,10 @@ var policies = map[string]Policy{
 	"/api/action/terminate-sessions": operate,
 	"/api/alerts/ack":                operate,
 	"/api/recommendations/run":       operate,
+
+	// The output has names of hosts and tables.
+	"/api/operations/log":    {Method: http.MethodGet, MinRole: RoleOperator},
+	"/api/operations/cancel": administer,
 
 	"/api/alerts/rules/delete":      administer,
 	"/api/alerts/rules/mute":        administer,
