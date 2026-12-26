@@ -812,7 +812,7 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
 | Other `/api/action/*`, `/api/alerts/ack`, `/api/operations/log` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/operations/cancel`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/operations/cancel`, `/api/cluster/recovery/preview`, `/api/cluster/recovery/start`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -869,6 +869,9 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/cluster/xid-age` | Worst per-database XID/MXID age across the coordinator and all segments, plus wraparound percentage and remaining transactions. |
 | `GET` | `/api/cluster/replication` | Per-content primary/mirror WAL stream state, sync state/error, write/flush/replay lag, and LSN positions. |
 | `GET` | `/api/cluster/vacuum` | Current per-segment VACUUM progress, autovacuum worker count, and the VACUUM backlog of the last maintenance scan. |
+| `GET` | `/api/cluster/recovery` | What needs a repair now, not cached: `mirrored`, `segments` (number), `down[]`, `notInSync[]`, `switched[]` (acting primaries that prefer to be a mirror), `coordinator`, `standby` and `standbyStream` (`state`, `syncState`, `lagBytes`; null when the standby does not receive changes). |
+| `POST` | `/api/cluster/recovery/preview` | What an action would do. Body: `action` (`recover`, `rebalance`, `standby-start`, `standby-create`); for `recover` also `dbids[]`, `mode` (`incremental`, `differential`, `full`) and `newHosts` (failed host to new host, for all failed segments, only `full`); for `standby-create` also `standbyHost`, `standbyPort`, `standbyDataDir`. Returns `changes[]`, `commands[]`, `files`, `warnings[]`, `blockers[]`, `confirm`, `hash`, `differential` (supported), `segments[]` (with `peer`, `newHost`, `newPort`, `bytes`, `problem`) and `sessions[]` that are interrupted. Admin only. |
+| `POST` | `/api/cluster/recovery/start` | Starts it. The body of the preview plus its `hash`, the typed `confirm` and an optional `reason`. Returns the operation. `409` when the cluster changed since the preview or another operation runs. Admin only, audited. |
 | `GET` | `/api/cluster/failover-history` | Segment changes from `gp_configuration_history`, newest first. Query params: `from` and `to` (RFC 3339, both optional), `page` (default 1), `page_size` (default 50, at most 200). |
 | `GET` | `/api/storage` | Database sizes and spill files, cached for 2 minutes and shared by concurrent requests (`fromCache`, `stale`; `?refresh=true` reloads now), and disk use with `forecasts[]`. `schemas[]`, `tables[]` and `skew[]` come from the last maintenance scan (`scannedAt`, `skewCheckedAt`, `databaseErrors`). |
 | `GET` | `/api/tables/activity`, `/api/tables/growth`, `/api/tables/history` | Use and size of tables, see [Table insights](#table-insights). |

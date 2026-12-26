@@ -969,6 +969,28 @@ the command line.
 - **Records.** The state and the output of the last 100 operations are in `state_dir` (mode 0600,
   passwords and keys removed). Every start, end and cancel is in the Audit Log.
 
+#### Segment and standby recovery
+
+**Operations → Cluster Health → Recovery** says what the segments and the standby coordinator
+need next. Alerts, the Dashboard and the topology map link to it. Everybody with `basic` sees the
+state; starting something needs an admin.
+
+- **Recover** brings failed segments back with `gprecoverseg`. An incremental recovery copies what
+  changed, a full one copies everything and overwrites the data directory. A differential one is
+  offered when the `gprecoverseg` of the cluster can do it. All failed segments of a host can also move
+  to another host, with a full copy.
+- **Rebalance** gives the segments their preferred roles back with `gprecoverseg -r`. It needs all
+  segments up and in sync, and shows the sessions that it interrupts.
+- **Standby coordinator** starts a stopped standby, or creates it (again) with `gpinitstandby`, also on
+  another host. The utility deletes the data directory of the old standby.
+
+Before a start, Command Center connects to the hosts with SSH and checks the software, the data
+directories and the free space. `gprecoverseg` skips a segment that it cannot reach and still ends
+without an error, so such a segment blocks the start and is named.
+
+A standby cannot be activated from the UI, because Command Center runs on the host that is lost
+then. The page shows the `gpactivatestandby` command to run on the standby host.
+
 ### Client access (pg_hba.conf)
 
 Admins see the rules of the coordinator on **Operations → Database Config → Client access**:
