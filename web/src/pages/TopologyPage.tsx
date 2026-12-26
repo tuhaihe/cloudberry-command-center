@@ -345,6 +345,7 @@ function NodeDetails({ node, topologyNodes, onSelect }: {
         <Link to="/hosts">Host metrics</Link>
         <Link to="/cluster">Cluster details</Link>
         <Link to="/cluster?tab=replication">Replication</Link>
+        {node.health !== "ok" && <Link to="/cluster?tab=recovery">Repair</Link>}
       </Space>
     </Space>
   );

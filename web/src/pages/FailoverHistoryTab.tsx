@@ -20,7 +20,7 @@ import { useState } from "react";
 import { Alert, Button, Card, DatePicker, Empty, Space, Table, Tag, Tooltip, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { getFailoverHistory, type FailoverEvent, type FailoverHistoryResponse } from "../api/client";
@@ -85,7 +85,7 @@ function count(segments: number, singular: string, plural: string): string {
   return `${segments} ${segments === 1 ? singular : plural}`;
 }
 
-/** Says whether the last failover still needs work, and which command does it. */
+/** Says whether the last failover still needs work, and where to do it. */
 function CurrentState({ current }: { current: FailoverHistoryResponse["current"] }) {
   const { down, notPreferredRole } = current;
   if (down > 0) {
@@ -96,7 +96,7 @@ function CurrentState({ current }: { current: FailoverHistoryResponse["current"]
         message={`${count(down, "segment is", "segments are")} down now`}
         description={
           <>
-            Find the cause on the host, then run <code>gprecoverseg</code> on the coordinator.
+            Find the cause on the host, then <Link to="/cluster?tab=recovery">recover the segments</Link>.
           </>
         }
       />
@@ -110,8 +110,8 @@ function CurrentState({ current }: { current: FailoverHistoryResponse["current"]
         message={`${count(notPreferredRole, "segment is", "segments are")} not in the preferred role`}
         description={
           <>
-            All segments are up, but the load may be uneven. When they are in sync, run{" "}
-            <code>gprecoverseg -r</code> on the coordinator. It cancels running queries.
+            All segments are up, but the load may be uneven. When they are in sync,{" "}
+            <Link to="/cluster?tab=recovery">rebalance the cluster</Link>. It cancels running queries.
           </>
         }
       />

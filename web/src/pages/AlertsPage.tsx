@@ -17,7 +17,7 @@
  */
 
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Modal, Space, Table, Tabs, Tag, Tooltip, Typography, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import {
@@ -35,6 +35,14 @@ import { useCan } from "../hooks/useCan";
 import AlertRulesTab from "./AlertRulesTab";
 
 const { Title, Text } = Typography;
+
+/** Where to repair what an alert is about. */
+const REPAIR: Record<string, { to: string; label: string }> = {
+  segment_down: { to: "/cluster?tab=recovery", label: "Recover the segment →" },
+  mirror_not_in_sync: { to: "/cluster?tab=recovery", label: "Show recovery →" },
+  replication_lag: { to: "/cluster?tab=replication", label: "Show replication →" },
+  cluster_unbalanced: { to: "/cluster?tab=recovery", label: "Rebalance the cluster →" },
+};
 
 function severityColor(severity: string): string {
   return severity === "critical" ? "red" : "orange";
@@ -118,6 +126,7 @@ export default function AlertsPage() {
         <div>
           <Text strong>{value}</Text>
           {record.detail && <div><Text type="secondary" style={{ fontSize: 12 }}>{record.detail}</Text></div>}
+          {REPAIR[record.ruleId] && <div><Link to={REPAIR[record.ruleId]!.to}>{REPAIR[record.ruleId]!.label}</Link></div>}
           {record.queryText && <div><Text type="secondary" className="mono" style={{ fontSize: 12 }}>{record.queryText}</Text></div>}
         </div>
       ),

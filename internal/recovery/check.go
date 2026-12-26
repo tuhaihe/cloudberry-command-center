@@ -32,6 +32,8 @@ import (
 var (
 	copyLine    = regexp.MustCompile(copyProgress)
 	copyPercent = regexp.MustCompile(`\((\d+)%\)`)
+	// The file that is copied now is cut and padded.
+	copiedFile = regexp.MustCompile(`(, \d+/\d+ tablespaces?)? *\(\S+ *\)$`)
 )
 
 func readParams(op operations.Operation) (params, error) {
@@ -96,7 +98,7 @@ func mirrorItem(seg Segment, l layout, streams map[int]Stream, copied string) op
 			item.Detail = bytesText(max(0, *lag)) + " to go"
 		}
 	case copied != "":
-		item.State, item.Detail = "Copying", copied
+		item.State, item.Detail = "Copying", strings.TrimSpace(copiedFile.ReplaceAllString(copied, ""))
 		if match := copyPercent.FindStringSubmatch(copied); match != nil {
 			percent, _ := strconv.ParseFloat(match[1], 64)
 			item.Percent = &percent

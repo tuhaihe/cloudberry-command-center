@@ -292,6 +292,9 @@ func (p *plan) rebalance(ctx context.Context) error {
 	p.preview.Sessions = sessions
 
 	n := len(p.preview.Segments)
+	if n == 0 {
+		return nil
+	}
 	p.change(fmt.Sprintf("Stop %s that %s a mirror before. The preferred %s over.",
 		count(n, "primary", "primaries"), map[bool]string{true: "was", false: "were"}[n == 1], map[bool]string{true: "primary takes", false: "primaries take"}[n == 1]))
 	p.change("Bring the stopped segments back as mirrors.")
@@ -390,9 +393,9 @@ func (p *plan) createStandby(ctx context.Context) error {
 			p.block(fmt.Sprintf("%s on %s cannot be written.", info.Parent, host))
 		}
 		if size := reports[coordinator.Host].Directories[coordinator.DataDir].Used; size >= 0 && info.Used >= 0 {
-			space := space{}
-			space.add(host, info, size)
-			for _, problem := range space.problems() {
+			disk := space{}
+			disk.add(host, info, size)
+			for _, problem := range disk.problems() {
 				p.block(problem)
 			}
 		}

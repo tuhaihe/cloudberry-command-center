@@ -327,7 +327,7 @@ export default function DashboardPage() {
         title: "Segments down",
         value: String(downCount),
         detail: "Segment instances down in Cluster Health",
-        to: "/cluster",
+        to: "/cluster?tab=recovery",
         issue: `${plural(downCount, "segment")} down`,
       });
     }
@@ -337,7 +337,7 @@ export default function DashboardPage() {
         title: "Segments not in sync",
         value: String(notSyncCount),
         detail: "Primary/mirror replication is degraded",
-        to: "/cluster",
+        to: "/cluster?tab=recovery",
         issue: `${plural(notSyncCount, "segment")} not in sync`,
       });
     }
@@ -347,7 +347,7 @@ export default function DashboardPage() {
         title: "Standby coordinator",
         value: "1",
         detail: "Standby coordinator is not synchronized",
-        to: "/cluster",
+        to: "/cluster?tab=recovery",
         issue: "standby coordinator not synchronized",
       });
     }

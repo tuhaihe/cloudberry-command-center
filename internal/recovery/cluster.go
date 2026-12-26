@@ -50,13 +50,6 @@ func (s Segment) down() bool { return s.Status != "u" }
 
 func (s Segment) name() string { return fmt.Sprintf("%s:%d", s.Host, s.Port) }
 
-func roleName(role string) string {
-	if role == "p" {
-		return "primary"
-	}
-	return "mirror"
-}
-
 // Stream is the WAL stream from a primary or the coordinator.
 type Stream struct {
 	State string `json:"state"`

@@ -365,9 +365,10 @@ func TestRecoverProgress(t *testing.T) {
 	f.streams[1] = Stream{State: "catchup", LagBytes: &lag}
 	f.set(3, func(s *Segment) { s.Status = "u" })
 	op := operation(t, params{Segments: []Segment{f.segments[3], f.segments[4]}}, operations.StateRunning)
-	items := f.service().recoverProgress(t.Context(), op, []string{"sdw2 (dbid 4): 1234/5678 kB (21%), 0/1 tablespace"})
+	items := f.service().recoverProgress(t.Context(), op, []string{"sdw2 (dbid 4): 1234/5678 kB (21%), 0/1 tablespace (.../base/1/2  )"})
 	require.Len(t, items, 2)
 	assert.Equal(t, "Copying", items[0].State)
+	assert.Equal(t, "1234/5678 kB (21%)", items[0].Detail)
 	assert.InDelta(t, 21, *items[0].Percent, 0)
 	assert.Equal(t, operations.Item{Name: "Segment 1 on sdw2", State: "Catching up", Detail: "2.0 KB to go"}, items[1])
 	assert.Equal(t, "Waiting", f.service().recoverProgress(t.Context(), op, nil)[0].State)

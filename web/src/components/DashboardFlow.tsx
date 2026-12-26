@@ -261,6 +261,7 @@ export default function DashboardFlow({
                     <li key={host.hostname} style={{ borderLeftColor: host.down ? colors.red : colors.yellow }}>
                       <b className="mono">{host.hostname}</b>
                       <span>{host.text}</span>
+                      <Link to="/cluster?tab=recovery">Repair →</Link>
                     </li>
                   ))}
                   {problems.length > PROBLEM_HOST_LIMIT && (
