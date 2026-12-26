@@ -149,11 +149,15 @@ func (s *Service) checkRecover(ctx context.Context, op operations.Operation) (op
 	result := operations.Result{OK: len(down) == 0}
 	if len(down) > 0 {
 		result.Message = count(len(down), "segment is", "segments are") + " still down: " + strings.Join(down, ", ") + "."
-		result.NextSteps = append(result.NextSteps, "Read the output below to see why.")
-		if p.Mode != ModeFull {
-			result.NextSteps = append(result.NextSteps, "Try again with a full recovery. An incremental one cannot continue after it was stopped or when the changes are gone from the peer.")
-		} else {
-			result.NextSteps = append(result.NextSteps, "Repair the cause and start a full recovery again, or recover to another host.")
+		switch {
+		case op.State == operations.StateCanceled:
+			result.NextSteps = append(result.NextSteps, "Start a full recovery when you are ready. A stopped recovery leaves incomplete data directories, so an incremental one cannot go on.")
+		case p.Mode != ModeFull:
+			result.NextSteps = append(result.NextSteps, "Read the output below to see why.",
+				"Try a full recovery. An incremental one is not possible when the changes are gone from the peer.")
+		default:
+			result.NextSteps = append(result.NextSteps, "Read the output below to see why.",
+				"Repair the cause and start a full recovery again, or recover to another host.")
 		}
 	} else {
 		result.Message = "All recovered segments are up."

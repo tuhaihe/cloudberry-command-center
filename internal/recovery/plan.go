@@ -158,6 +158,13 @@ func (p *plan) recover(ctx context.Context) error {
 	step.Title, step.Program, step.Progress = "Recover the segments", "gprecoverseg", copyProgress
 	p.spec.Title = "Recover " + count(len(rows), "failed segment", "failed segments")
 	p.spec.Target = strings.Join(failed, ", ")
+	if moving {
+		p.spec.Title = "Move " + count(len(rows), "failed segment", "failed segments")
+		for i, host := range failed {
+			failed[i] = host + " → " + req.NewHosts[host]
+		}
+		p.spec.Target = strings.Join(failed, ", ")
+	}
 	p.spec.Steps = []operations.Step{step}
 	p.params.Mode = req.Mode
 	for _, row := range rows {
@@ -298,8 +305,11 @@ func (p *plan) rebalance(ctx context.Context) error {
 	if n == 0 {
 		return nil
 	}
-	p.change(fmt.Sprintf("Stop %s that %s a mirror before. The preferred %s over.",
-		count(n, "primary", "primaries"), map[bool]string{true: "was", false: "were"}[n == 1], map[bool]string{true: "primary takes", false: "primaries take"}[n == 1]))
+	if n == 1 {
+		p.change("Stop 1 primary that prefers to be a mirror. The preferred primary takes over.")
+	} else {
+		p.change(fmt.Sprintf("Stop %d primaries that prefer to be mirrors. The preferred primaries take over.", n))
+	}
 	p.change("Bring the stopped segments back as mirrors.")
 	p.warn("All running queries and open transactions of the whole cluster are aborted, and temporary tables are lost. Clients stay connected.")
 	p.warn("New queries can fail for some seconds, until the other segments have taken over.")
