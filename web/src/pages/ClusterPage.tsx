@@ -33,6 +33,7 @@ import {
 import ErrorAlert from "../components/ErrorAlert";
 import FailoverHistoryTab from "./FailoverHistoryTab";
 import ProbesTab from "./ProbesTab";
+import ResizeTab from "./ResizeTab";
 
 const { Title, Text } = Typography;
 
@@ -83,7 +84,7 @@ export default function ClusterPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab");
   const activeTab =
-    tab === "replication" || tab === "xid" || tab === "failover" || tab === "probes" ? tab : "topology";
+    tab === "replication" || tab === "xid" || tab === "failover" || tab === "probes" || tab === "resize" ? tab : "topology";
   const setActiveTab = (key: string) => {
     const next = new URLSearchParams(searchParams);
     next.set("tab", key);
@@ -516,6 +517,7 @@ export default function ClusterPage() {
           { key: "failover", label: "Failover history", children: <FailoverHistoryTab active={activeTab === "failover"} /> },
           { key: "xid", label: "Transaction ID Age", children: xidTab },
           { key: "probes", label: "Probes", children: <ProbesTab /> },
+          { key: "resize", label: "Expand and shrink", children: <ResizeTab active={activeTab === "resize"} onChanged={refreshAll} /> },
         ]}
       />
     </div>

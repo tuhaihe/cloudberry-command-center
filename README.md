@@ -11,6 +11,7 @@
 - Optionally collects errors from the server logs of all hosts and links them to the queries that raised them.
 - Optionally archives telemetry (sessions, statements, segments) to **ClickHouse** via native batch inserts, running as a fan-out target alongside the file archive writer.
 - **Web UI** — a browser-based Command Center for monitoring sessions, queries, cluster health, and managing resources (terminate sessions/queries, move queries between resource groups).
+- **Expand and shrink** — adds segments and hosts to a running cluster, moves the tables, and removes segments, [from the browser](#expand-and-shrink). Off by default.
 - **Usage reports** — CPU time, queries, queue time, spill and disk use per role, role group, database, resource group or application, also sent by e-mail on a schedule. Needs the ClickHouse archive.
 
 ## Documentation
@@ -968,6 +969,43 @@ the command line.
   the cluster confirms it. When nobody can tell, the result is "unknown".
 - **Records.** The state and the output of the last 100 operations are in `state_dir` (mode 0600,
   passwords and keys removed). Every start, end and cancel is in the Audit Log.
+
+### Expand and shrink
+
+**Operations → Cluster → Expand and shrink** shows the state of `gpexpand` and `gpshrink`. With
+[cluster operations](#cluster-operations) on, admins can change the size of the cluster there.
+
+**Expand** has two steps:
+
+1. *Add segments*, on new hosts, on the present ones, or both, with mirrors when the cluster has
+   them. Command Center first checks all hosts: SSH, version, directories, free space, ports and
+   settings of the operating system. Nobody can create or change tables while this step runs. When it
+   fails, the page offers a rollback, or to go on when the new segments are in the catalog already.
+2. *Move the tables*. You choose how many move at a time, which go first, and when to stop. A
+   run can be stopped, and the next one goes on with the tables that are left. A table is locked
+   while it moves, and needs its size once more as free space. The remaining time is an estimate.
+   There is no start at a later time.
+
+A new host must be prepared: the same Cloudberry version in the same directory, the account
+of the database owner, SSH without a password in all directions, and parent directories
+for the data that the owner can write to. Command Center never asks for a root password; it lists
+what is missing. Install its agent there too, else the host has no metrics.
+
+**Shrink** moves the tables off the segments that were added last and then removes these. The
+preview shows the segments and if the data fits on the rest, and you type the name of the
+cluster to confirm. A shrink can only stop at the end time that you give, not in the middle. The
+data directories stay on the hosts; the page lists them.
+
+> `gpshrink` of Cloudberry 2.2.0 can lose data: it removes segments that still have rows when
+> the time is over or when a table was created meanwhile. Command Center looks into the installed
+> `gpshrink` and offers a shrink only when that one checks that the segments are empty.
+
+Command Center refuses to start when a segment is down or not in sync, when the cluster has
+tablespaces of its own (`gpexpand` does not create them on new segments), when it uses the proxy
+interconnect, or when a data directory exists and is not empty (a rollback would delete it).
+
+Afterwards the page lists what to look at: segments, standby, statistics, agents, client access,
+memory settings and backups. A backup from before needs `gprestore --resize-cluster`.
 
 ### Client access (pg_hba.conf)
 
