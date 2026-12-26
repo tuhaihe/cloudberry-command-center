@@ -1149,6 +1149,15 @@ export interface BackupRecord {
   dateDeleted: string;
   deleted: boolean;
   durationSeconds: number;
+  leafPartitionData: boolean;
+  singleDataFile: boolean;
+  /** Names as gpbackup wrote them. */
+  includeSchemas?: string[];
+  includeTables?: string[];
+  excludeSchemas?: string[];
+  excludeTables?: string[];
+  /** The earlier backups that an incremental one is built on, oldest first. */
+  needs?: string[];
 }
 
 export interface BackupSummary {
@@ -1167,6 +1176,8 @@ export interface BackupHistoryReport {
   generatedAt: string;
   summary: BackupSummary;
   backups: BackupRecord[];
+  /** Null when it is not known what is installed. */
+  tools: { directory: string; missing: string[]; hint?: string } | null;
 }
 
 export interface PgExtensionInfo {

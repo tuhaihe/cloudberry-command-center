@@ -38,6 +38,7 @@ export * from "./tables";
 export * from "./catalog";
 export * from "./advisor";
 export * from "./operations";
+export * from "./backups";
 export * from "./probes";
 export * from "./settings";
 export * from "./usage";

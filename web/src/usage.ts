@@ -116,6 +116,11 @@ export function calendarRange(key: CalendarRange, now = dayjs()): { from: string
 
 export const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
+// The TypeScript library of this project does not know the function yet.
+const allTimezones = (Intl as unknown as { supportedValuesOf(key: "timeZone"): string[] }).supportedValuesOf("timeZone");
+export const timezones = Array.from(new Set(["UTC", browserTimezone, ...allTimezones]))
+  .map((value) => ({ value, label: value }));
+
 export const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function describeSchedule(report: Pick<UsageReportDefinition, "frequency" | "weekday" | "monthDay" | "time" | "timezone">): string {

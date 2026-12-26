@@ -17,17 +17,29 @@
  */
 
 import { useMemo, useState } from "react";
-import { Alert, Button, Card, Col, Descriptions, Empty, Row, Select, Space, Spin, Statistic, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Drawer, Empty, Row, Select, Space, Spin, Statistic, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
-import { useApi } from "../hooks/useApi";
-import { getBackupHistory, type BackupRecord } from "../api/client";
+import { getBackupHistory, type BackupRecord, type Operation } from "../api/client";
+import { describeScope, restoreBlocker } from "../backups";
+import BackupDetailDrawer from "../components/BackupDetailDrawer";
+import { BackupNowModal, RestoreModal } from "../components/BackupModals";
 import ErrorAlert from "../components/ErrorAlert";
+import OperationHistory from "../components/OperationHistory";
+import OperationPanel from "../components/OperationPanel";
 import { formatDuration } from "../format";
+import { useApi } from "../hooks/useApi";
+import { useCan } from "../hooks/useCan";
+import { useOperations } from "../hooks/useOperations";
+import { useUrlParams } from "../hooks/useUrlParams";
+import { browserTimezone } from "../usage";
+import BackupSchedulesTab from "./BackupSchedulesTab";
 
 const { Title, Text } = Typography;
 
+const kinds = ["backup", "restore", "backup-cleanup"];
+
 function formatTime(value?: string | null): string {
-  if (!value) return "—";
+  if (!value) return "–";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
@@ -53,212 +65,155 @@ function typeColor(type: string): string {
   return "blue";
 }
 
-function BackupDetail({ record }: { record: BackupRecord }) {
+function StatusTag({ backup }: { backup: BackupRecord }) {
   return (
-    <Descriptions size="small" bordered column={{ xs: 1, sm: 2, md: 3 }}>
-      <Descriptions.Item label="Backup ID">
-        <span className="mono">{record.timestamp}</span>
-      </Descriptions.Item>
-      <Descriptions.Item label="End time">{formatTime(record.endTime)}</Descriptions.Item>
-      <Descriptions.Item label="Database version">{record.databaseVersion || "—"}</Descriptions.Item>
-      <Descriptions.Item label="Backup directory" span={2}>
-        <span className="mono">{record.backupDir || "—"}</span>
-      </Descriptions.Item>
-      <Descriptions.Item label="Segments">{record.segmentCount}</Descriptions.Item>
-      <Descriptions.Item label="With statistics">{record.withStatistics ? "Yes" : "No"}</Descriptions.Item>
-      <Descriptions.Item label="Plugin version">{record.pluginVersion || "—"}</Descriptions.Item>
-    </Descriptions>
+    <Space size={[0, 4]} wrap>
+      <Tag color={statusColor(backup.status)}>{backup.status || "Unknown"}</Tag>
+      {backup.deleted && <Tag>Deleted</Tag>}
+      {!backup.deleted && backup.dateDeleted && <Tooltip title={backup.dateDeleted}><Tag color="red">Not fully deleted</Tag></Tooltip>}
+    </Space>
   );
 }
 
 export default function BackupsPage() {
+  const canAdmin = useCan("admin");
+  const [params, setParams] = useUrlParams();
   const { data, loading, refreshing, error, refresh } = useApi((signal) => getBackupHistory({ signal }), []);
-  const [statusFilter, setStatusFilter] = useState<string | undefined>();
-  const [databaseFilter, setDatabaseFilter] = useState<string | undefined>();
+  const operations = useOperations(kinds);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState<BackupRecord | null>(null);
+  // The one that was started here stays open after its end.
+  const [started, setStarted] = useState("");
 
-  const backups = data?.backups ?? [];
-  const databases = useMemo(
-    () => Array.from(new Set(backups.map((backup) => backup.database).filter(Boolean))).sort(),
-    [backups],
-  );
-  const statuses = useMemo(
-    () => Array.from(new Set(backups.map((backup) => backup.status).filter(Boolean))).sort(),
-    [backups],
-  );
-  const filteredBackups = backups.filter(
-    (backup) =>
-      (!statusFilter || backup.status === statusFilter) &&
-      (!databaseFilter || backup.database === databaseFilter),
+  const databaseFilter = params.get("database") ?? undefined;
+  const statusFilter = params.get("status") ?? undefined;
+  const typeFilter = params.get("type") ?? undefined;
+  const backups = useMemo(() => data?.backups ?? [], [data]);
+  const values = (pick: (backup: BackupRecord) => string) =>
+    Array.from(new Set(backups.map(pick).filter(Boolean))).sort().map((value) => ({ value, label: value }));
+  const filtered = backups.filter((backup) =>
+    (!statusFilter || backup.status === statusFilter) && (!databaseFilter || backup.database === databaseFilter) &&
+    (!typeFilter || backup.backupType === typeFilter));
+  const lastGood = backups.find((backup) => backup.status.toLowerCase() === "success" && !backup.deleted);
+  const missingTools = data?.tools?.missing ?? [];
+
+  const openBackup = (timestamp: string) => setParams({ backup: timestamp, operation: "" });
+  const openOperation = (id: string) => setParams({ operation: id, backup: "" });
+  const onStarted = (operation: Operation) => {
+    setBackingUp(false);
+    setRestoring(null);
+    setStarted(operation.id);
+    operations.refresh();
+  };
+  const current = operations.active?.id ?? started;
+  const opened = params.get("backup") ?? "";
+  const openedOperation = params.get("operation") ?? "";
+
+  const history = (
+    <Spin spinning={loading}>
+      {data && !data.available && (
+        <Empty description={data.message || "No backup history is available"}>
+          {data.historyFile && <Text type="secondary">Expected history database: <span className="mono">{data.historyFile}</span></Text>}
+        </Empty>
+      )}
+      {data?.available && (
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Space wrap>
+            <Select allowClear aria-label="Database" placeholder="Any database" value={databaseFilter} options={values((backup) => backup.database)}
+              onChange={(value) => setParams({ database: value ?? "" })} style={{ width: 190 }} />
+            <Select allowClear aria-label="Status" placeholder="Any status" value={statusFilter} options={values((backup) => backup.status)}
+              onChange={(value) => setParams({ status: value ?? "" })} style={{ width: 150 }} />
+            <Select allowClear aria-label="Type" placeholder="Any type" value={typeFilter} options={values((backup) => backup.backupType)}
+              onChange={(value) => setParams({ type: value ?? "" })} style={{ width: 150 }} />
+            <Text type="secondary">Showing {filtered.length} of {backups.length} backups. Times are in {browserTimezone}.</Text>
+          </Space>
+          <Table<BackupRecord>
+            size="small"
+            dataSource={filtered}
+            rowKey="timestamp"
+            scroll={{ x: 1250 }}
+            pagination={{ defaultPageSize: 20, showSizeChanger: true }}
+            columns={[
+              {
+                title: "Backup", dataIndex: "timestamp", width: 160,
+                render: (timestamp: string) => <Button type="link" size="small" className="mono" style={{ padding: 0 }} onClick={() => openBackup(timestamp)}>{timestamp}</Button>,
+              },
+              { title: "Started", dataIndex: "backupTime", width: 190, render: (value: string | null, row) => (value ? formatTime(value) : formatTimestamp(row.timestamp)) },
+              { title: "Status", key: "status", width: 160, render: (_, row) => <StatusTag backup={row} /> },
+              { title: "Database", dataIndex: "database", width: 150 },
+              { title: "Type", dataIndex: "backupType", width: 130, render: (value: string) => <Tag color={typeColor(value)}>{value}</Tag> },
+              { title: "Contents", key: "contents", width: 170, render: (_, row) => describeScope(row) },
+              { title: "Duration", key: "duration", width: 100, render: (_, row) => (row.endTime ? formatDuration(row.durationSeconds) : "–") },
+              { title: "Stored", key: "stored", width: 220, ellipsis: true, render: (_, row) => row.plugin || row.backupDir || "Data directories" },
+              ...(canAdmin ? [{
+                title: "", key: "actions", width: 100,
+                render: (_: unknown, row: BackupRecord) => (
+                  <Tooltip title={restoreBlocker(row)}>
+                    <Button type="link" size="small" disabled={restoreBlocker(row) !== ""} onClick={() => setRestoring(row)}>Restore…</Button>
+                  </Tooltip>
+                ),
+              }] : []),
+            ]}
+          />
+          {data.historyFile && <Text type="secondary">Source: <span className="mono">{data.historyFile}</span></Text>}
+        </Space>
+      )}
+    </Spin>
   );
 
   return (
-    <div>
-      <Space align="center" wrap style={{ marginBottom: 16 }}>
-        <Title level={3} style={{ margin: 0 }}>
-          Backups
-        </Title>
-        <Button icon={<ReloadOutlined />} onClick={refresh} loading={loading || refreshing}>
-          Refresh
-        </Button>
-        {data && <Text type="secondary">Read at {new Date(data.generatedAt).toLocaleString()}</Text>}
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Space align="center" wrap>
+        <Title level={3} style={{ margin: 0 }}>Backups</Title>
+        <Button icon={<ReloadOutlined />} onClick={() => { refresh(); operations.refresh(); }} loading={loading || refreshing}>Refresh</Button>
+        {canAdmin && <Button type="primary" onClick={() => setBackingUp(true)}>Back up now…</Button>}
+        {data && <Text type="secondary">Read at {formatTime(data.generatedAt)}</Text>}
       </Space>
-
-      <ErrorAlert error={error} />
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        message="Read-only cloudberry-backup history"
-        description="The Backups page reads gpbackup_history.db from the coordinator data directory. It shows completed, failed and in-progress gpbackup records and never changes backup history."
-      />
-
-      <Spin spinning={loading}>
-        {data && !data.available && (
-          <Card>
-            <Empty description={data.message || "No backup history is available"} />
-            {data.historyFile && (
-              <Text type="secondary" style={{ display: "block", textAlign: "center" }}>
-                Expected history database: <span className="mono">{data.historyFile}</span>
-              </Text>
-            )}
-          </Card>
-        )}
-
-        {data?.available && (
-          <>
-            <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-              <Col flex="1 1 160px">
-                <Card>
-                  <Statistic title="Backups" value={data.summary.total} />
-                </Card>
-              </Col>
-              <Col flex="1 1 160px">
-                <Card>
-                  <Statistic title="Successful" value={data.summary.successful} />
-                </Card>
-              </Col>
-              <Col flex="1 1 160px">
-                <Card>
-                  <Statistic title="Failed" value={data.summary.failed} />
-                </Card>
-              </Col>
-              <Col flex="1 1 160px">
-                <Card>
-                  <Statistic title="In progress" value={data.summary.inProgress} />
-                </Card>
-              </Col>
-              <Col flex="1 1 200px">
-                <Card>
-                  <Statistic
-                    title="Last successful backup"
-                    value={data.summary.lastSuccessAt ? formatTime(data.summary.lastSuccessAt) : "—"}
-                  />
-                </Card>
-              </Col>
-            </Row>
-
-            <Card style={{ marginBottom: 16 }}>
-              <Space wrap>
-                <Select
-                  allowClear
-                  placeholder="Any database"
-                  value={databaseFilter}
-                  onChange={setDatabaseFilter}
-                  options={databases.map((database) => ({ label: database, value: database }))}
-                  style={{ width: 190 }}
-                />
-                <Select
-                  allowClear
-                  placeholder="Any status"
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  options={statuses.map((status) => ({ label: status, value: status }))}
-                  style={{ width: 170 }}
-                />
-                <Text type="secondary">
-                  Showing {filteredBackups.length} of {backups.length} backup records
-                </Text>
-              </Space>
-            </Card>
-
-            <Card title="Backup history">
-              <Table
-                size="small"
-                dataSource={filteredBackups}
-                rowKey="timestamp"
-                scroll={{ x: 1500 }}
-                pagination={{ pageSize: 20, showSizeChanger: true }}
-                expandable={{
-                  expandedRowRender: (record: BackupRecord) => <BackupDetail record={record} />,
-                }}
-                columns={[
-                  {
-                    title: "Backup time",
-                    dataIndex: "backupTime",
-                    key: "backupTime",
-                    width: 190,
-                    render: (_: string | null, row: BackupRecord) => (
-                      <span className="mono" title={formatTimestamp(row.timestamp)}>
-                        {formatTime(row.backupTime) || formatTimestamp(row.timestamp)}
-                      </span>
-                    ),
-                  },
-                  {
-                    title: "Status",
-                    dataIndex: "status",
-                    key: "status",
-                    width: 120,
-                    render: (value: string) => <Tag color={statusColor(value)}>{value || "Unknown"}</Tag>,
-                  },
-                  { title: "Database", dataIndex: "database", key: "database", width: 130 },
-                  {
-                    title: "Type",
-                    dataIndex: "backupType",
-                    key: "backupType",
-                    width: 130,
-                    render: (value: string) => <Tag color={typeColor(value)}>{value}</Tag>,
-                  },
-                  {
-                    title: "Duration",
-                    dataIndex: "durationSeconds",
-                    key: "durationSeconds",
-                    width: 110,
-                    render: (value: number) => formatDuration(value),
-                  },
-                  {
-                    title: "Compression",
-                    dataIndex: "compressionType",
-                    key: "compressionType",
-                    width: 120,
-                    render: (value: string, row: BackupRecord) => (row.compressed ? value || "compressed" : "none"),
-                  },
-                  {
-                    title: "Plugin",
-                    dataIndex: "plugin",
-                    key: "plugin",
-                    width: 140,
-                    render: (value: string) => value || "local",
-                  },
-                  { title: "Backup version", dataIndex: "backupVersion", key: "backupVersion", width: 130 },
-                  {
-                    title: "Deleted",
-                    key: "deleted",
-                    width: 150,
-                    render: (_: unknown, row: BackupRecord) =>
-                      row.deleted ? <Tag color="red">{formatTimestamp(row.dateDeleted)}</Tag> : "—",
-                  },
-                ]}
-              />
-            </Card>
-
-            {data.historyFile && (
-              <Text type="secondary" style={{ display: "block", marginTop: 12 }}>
-                Source: <span className="mono">{data.historyFile}</span>
-              </Text>
-            )}
-          </>
-        )}
-      </Spin>
-    </div>
+      <ErrorAlert error={error ?? operations.error} />
+      {missingTools.length > 0 && (
+        <Alert type="warning" showIcon message={`Not installed: ${missingTools.join(", ")}`}
+          description={<>{data?.tools?.hint} They are expected in <span className="mono">{data?.tools?.directory}</span> on the coordinator.</>} />
+      )}
+      {data?.available && (
+        <Row gutter={[16, 16]}>
+          {[
+            { title: "Backups", value: data.summary.total },
+            { title: "Successful", value: data.summary.successful },
+            { title: "Failed", value: data.summary.failed },
+            { title: "In progress", value: data.summary.inProgress },
+            { title: "Last successful backup", value: formatTime(data.summary.lastSuccessAt) },
+          ].map(({ title, value }) => <Col key={title} flex={title.startsWith("Last") ? "2 1 240px" : "1 1 130px"}><Card size="small"><Statistic title={title} value={value} /></Card></Col>)}
+        </Row>
+      )}
+      {current && (
+        <Card size="small" title="Current operation" extra={!operations.active && <Button type="link" size="small" onClick={() => setStarted("")}>Close</Button>}>
+          <OperationPanel key={current} id={current} onFinished={() => { setStarted(current); refresh(); operations.refresh(); }} />
+        </Card>
+      )}
+      <Card size="small">
+        <Tabs
+          activeKey={params.get("tab") ?? "history"}
+          onChange={(tab) => setParams({ tab: tab === "history" ? "" : tab })}
+          items={[
+            { key: "history", label: "Backup history", children: history },
+            {
+              key: "schedules", label: "Schedules", children: (
+                <BackupSchedulesTab status={operations.status} last={lastGood} onStarted={onStarted} onOpenBackup={openBackup} onOpenOperation={openOperation} />
+              ),
+            },
+            { key: "operations", label: "Operations", children: <OperationHistory operations={operations.operations} loading={operations.loading} /> },
+          ]}
+        />
+      </Card>
+      {opened && (
+        <BackupDetailDrawer timestamp={opened} statusTag={(backup) => <StatusTag backup={backup} />} onOpen={openBackup} onOpenOperation={openOperation}
+          onRestore={(backup) => { setParams({ backup: "" }); setRestoring(backup); }} onClose={() => setParams({ backup: "" })} />
+      )}
+      {openedOperation && (
+        <Drawer open width="min(900px, 95vw)" title="Operation" onClose={() => setParams({ operation: "" })}><OperationPanel id={openedOperation} /></Drawer>
+      )}
+      {backingUp && <BackupNowModal status={operations.status} last={lastGood} onStarted={onStarted} onClose={() => setBackingUp(false)} />}
+      {restoring && <RestoreModal backup={restoring} status={operations.status} onStarted={onStarted} onClose={() => setRestoring(null)} />}
+    </Space>
   );
 }

@@ -34,7 +34,7 @@ import {
 } from "../api/usage";
 import ErrorAlert from "../components/ErrorAlert";
 import { useApi } from "../hooks/useApi";
-import { browserTimezone, describeSchedule, groupLabels, groupOptions, reportedPeriod, usageMetrics, weekdays } from "../usage";
+import { browserTimezone, describeSchedule, groupLabels, groupOptions, reportedPeriod, timezones, usageMetrics, weekdays } from "../usage";
 
 const { Text } = Typography;
 
@@ -96,11 +96,6 @@ function newReport(channels: UsageReportChannel[]): UsageReportDefinition {
     weekday: 1, monthDay: 1, time: "07:00", timezone: browserTimezone, channel: channels[0]?.name ?? "", recipients: [],
   };
 }
-
-// The TypeScript library of this project does not know the function yet.
-const allTimezones = (Intl as unknown as { supportedValuesOf(key: "timeZone"): string[] }).supportedValuesOf("timeZone");
-const timezones = Array.from(new Set(["UTC", browserTimezone, ...allTimezones]))
-  .map((value) => ({ value, label: value }));
 
 function ReportEditor({ report, channels, onClose, onSaved }: {
   report: UsageReportDefinition;
