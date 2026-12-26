@@ -26,6 +26,7 @@ import (
 
 	"github.com/apache/cloudberry-command-center/internal/app"
 	"github.com/apache/cloudberry-command-center/internal/grpc"
+	"github.com/apache/cloudberry-command-center/internal/operations"
 	"github.com/spf13/pflag"
 )
 
@@ -44,6 +45,14 @@ func registerConfigPathFlag(set *pflag.FlagSet) {
 }
 
 func main() {
+	// Command Center starts itself like this to run a utility of the cluster.
+	if len(os.Args) == 3 && os.Args[1] == operations.SupervisorCommand {
+		if err := operations.Supervise(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	ctxC, ctxCancelF := context.WithCancel(context.Background())
 
 	c := make(chan os.Signal, 1)

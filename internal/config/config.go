@@ -199,67 +199,68 @@ func (t *WriterTarget) ClickhouseConfig() ClickhouseConfig {
 
 // Config contains all Command Center agent configuration
 type Config struct {
-	App                             BaseConfig            `json:"app" yaml:"app"`
-	SocketFile                      string                `config:"socket_file" yaml:"socket_file"`
-	UDSFile                         string                `config:"uds_file" yaml:"uds_file"`
-	UDSBuffer                       uint32                `config:"uds_buffer" yaml:"uds_buffer"`
-	ListenPort                      uint32                `config:"listen_port" yaml:"listen_port"`
-	GRPCListenAddress               string                `config:"grpc_listen_address" yaml:"grpc_listen_address"`
-	PingPort                        uint32                `config:"ping_port" yaml:"ping_port"`
-	CSVPort                         uint32                `config:"csv_port" yaml:"csv_port"`
-	CSVListenAddress                string                `config:"csv_listen_address" yaml:"csv_listen_address"`
-	UIPort                          uint32                `config:"ui_port" yaml:"ui_port"`
-	UIListenAddress                 string                `config:"ui_listen_address" yaml:"ui_listen_address"`
-	DebugPort                       uint32                `config:"debug_port" yaml:"debug_port"`
-	DebugMinutes                    int                   `config:"debug_minutes" yaml:"debug_minutes"`
-	Lockfile                        string                `config:"lockfile" yaml:"lockfile"`
-	Role                            string                `config:"role" yaml:"role"`
-	ClearDeletedSessions            bool                  `config:"clear_deleted_sessions" yaml:"clear_deleted_sessions"`
-	CoordinatorConnection           PGConfig              `config:"coordinator_connection" yaml:"coordinator_connection"`
-	CoordinatorConnectionTries      uint32                `config:"coordinator_connection_tries" yaml:"coordinator_connection_tries"`
-	CoordinatorConnectionFirstTries uint32                `config:"coordinator_connection_first_tries" yaml:"coordinator_connection_first_tries"`
-	IgnoreDatabaseError             bool                  `config:"ignore_database_error" yaml:"ignore_database_error"`
-	MinimumQueryDurationSec         uint32                `config:"minimum_query_duration_sec" yaml:"minimum_query_duration_sec"`
-	MaxShortQueriesPerUser          uint32                `config:"max_short_queris_per_user" yaml:"max_short_queris_per_user"`
-	ShortAggInterval                time.Duration         `config:"short_agg_interval" yaml:"short_agg_interval"`
-	SessionRefreshInterval          time.Duration         `config:"session_refresh_interval" yaml:"session_refresh_interval"`
-	QueriesRefreshInterval          time.Duration         `config:"session_refresh_interval" yaml:"queries_refresh_interval"`
-	ProcfsEnabled                   bool                  `config:"procfs_enabled" yaml:"procfs_enabled"`
-	ProcfsRefreshInterval           time.Duration         `config:"procfs_refresh_interval" yaml:"procfs_refresh_interval"`
-	ExtendedProcfsStat              bool                  `config:"extended_procfs_stat" yaml:"extended_procfs_stat"`
-	PlanNodeProgressEnabled         bool                  `config:"plan_node_progress_enabled" yaml:"plan_node_progress_enabled"`
-	SessionSendMetricInterval       time.Duration         `config:"session_send_metric_interval" yaml:"session_send_metric_interval"`
-	MinFreePercent                  uint32                `config:"min_free_percent" yaml:"min_free_percent"`
-	CustomSegmentList               *SegmentList          `config:"custom_segment_list" yaml:"custom_segment_list"`
-	SegmentPullRateSec              float64               `config:"segment_pull_rate_sec" yaml:"segment_pull_rate_sec"`
-	SegmentPullThreads              uint32                `config:"segment_pull_threads" yaml:"segment_pull_threads"`
-	SegmentConnectTimeoutSec        float64               `config:"segment_connect_timeout_sec" yaml:"segment_connect_timeout_sec"`
-	SegmentGetTimeoutSec            float64               `config:"segment_get_timeout_sec" yaml:"segment_get_timeout_sec"`
-	SegmentLogWorkAmount            bool                  `config:"segment_log_work_amount" yaml:"segment_log_work_amount"`
-	ConfigCacheDurabilitySec        float64               `config:"config_cache_durability_sec" yaml:"config_cache_durability_sec"`
-	StatActivityDurabilitySec       float64               `config:"stat_activity_durability_sec" yaml:"stat_activity_durability_sec"`
-	ExtensionsCacheTTL              float64               `config:"extensions_cache_ttl_sec" yaml:"extensions_cache_ttl_sec"`
-	ArchiverConfig                  ArchiverConfigType    `json:"arch_config" yaml:"arch_config"`
-	Writers                         *WriterConfig         `json:"writers" yaml:"writers"`
-	ClusterID                       string                `config:"cluster_id" yaml:"cluster_id"`
-	ConnectorEnabled                bool                  `config:"connector_enabled" yaml:"connector_enabled"`
-	MaxMessageSize                  int64                 `config:"max_message_size" yaml:"max_message_size"`
-	MaxOuterMessageSize             int64                 `config:"max_outer_message_size" yaml:"max_outer_message_size"`
-	MaximumStoredQueries            uint32                `config:"maximum_stored_queries" yaml:"maximum_stored_queries"`
-	Clickhouse                      ClickhouseConfig      `json:"clickhouse" yaml:"clickhouse"`
-	Recommendations                 RecommendationsConfig `json:"recommendations" yaml:"recommendations"`
-	Auth                            AuthConfig            `config:"auth" yaml:"auth"`
-	UITLS                           UITLSConfig           `config:"ui_tls" yaml:"ui_tls"`
-	CSVTLS                          UITLSConfig           `config:"csv_tls" yaml:"csv_tls"`
-	GRPCTLS                         GRPCTLSConfig         `config:"grpc_tls" yaml:"grpc_tls"`
-	Alerts                          AlertsConfig          `config:"alerts" yaml:"alerts"`
-	SQLEditor                       SQLEditorConfig       `config:"sql_editor" yaml:"sql_editor"`
-	WorkloadRules                   WorkloadRulesConfig   `config:"workload_rules" yaml:"workload_rules"`
-	HBAEditor                       HBAEditorConfig       `config:"hba_editor" yaml:"hba_editor"`
-	Workload                        WorkloadConfig        `config:"workload" yaml:"workload"`
-	Probes                          ProbesConfig          `config:"probes" yaml:"probes"`
-	UsageReports                    UsageReportsConfig    `config:"usage_reports" yaml:"usage_reports"`
-	LogErrors                       LogErrorsConfig       `config:"log_errors" yaml:"log_errors"`
+	App                             BaseConfig              `json:"app" yaml:"app"`
+	SocketFile                      string                  `config:"socket_file" yaml:"socket_file"`
+	UDSFile                         string                  `config:"uds_file" yaml:"uds_file"`
+	UDSBuffer                       uint32                  `config:"uds_buffer" yaml:"uds_buffer"`
+	ListenPort                      uint32                  `config:"listen_port" yaml:"listen_port"`
+	GRPCListenAddress               string                  `config:"grpc_listen_address" yaml:"grpc_listen_address"`
+	PingPort                        uint32                  `config:"ping_port" yaml:"ping_port"`
+	CSVPort                         uint32                  `config:"csv_port" yaml:"csv_port"`
+	CSVListenAddress                string                  `config:"csv_listen_address" yaml:"csv_listen_address"`
+	UIPort                          uint32                  `config:"ui_port" yaml:"ui_port"`
+	UIListenAddress                 string                  `config:"ui_listen_address" yaml:"ui_listen_address"`
+	DebugPort                       uint32                  `config:"debug_port" yaml:"debug_port"`
+	DebugMinutes                    int                     `config:"debug_minutes" yaml:"debug_minutes"`
+	Lockfile                        string                  `config:"lockfile" yaml:"lockfile"`
+	Role                            string                  `config:"role" yaml:"role"`
+	ClearDeletedSessions            bool                    `config:"clear_deleted_sessions" yaml:"clear_deleted_sessions"`
+	CoordinatorConnection           PGConfig                `config:"coordinator_connection" yaml:"coordinator_connection"`
+	CoordinatorConnectionTries      uint32                  `config:"coordinator_connection_tries" yaml:"coordinator_connection_tries"`
+	CoordinatorConnectionFirstTries uint32                  `config:"coordinator_connection_first_tries" yaml:"coordinator_connection_first_tries"`
+	IgnoreDatabaseError             bool                    `config:"ignore_database_error" yaml:"ignore_database_error"`
+	MinimumQueryDurationSec         uint32                  `config:"minimum_query_duration_sec" yaml:"minimum_query_duration_sec"`
+	MaxShortQueriesPerUser          uint32                  `config:"max_short_queris_per_user" yaml:"max_short_queris_per_user"`
+	ShortAggInterval                time.Duration           `config:"short_agg_interval" yaml:"short_agg_interval"`
+	SessionRefreshInterval          time.Duration           `config:"session_refresh_interval" yaml:"session_refresh_interval"`
+	QueriesRefreshInterval          time.Duration           `config:"session_refresh_interval" yaml:"queries_refresh_interval"`
+	ProcfsEnabled                   bool                    `config:"procfs_enabled" yaml:"procfs_enabled"`
+	ProcfsRefreshInterval           time.Duration           `config:"procfs_refresh_interval" yaml:"procfs_refresh_interval"`
+	ExtendedProcfsStat              bool                    `config:"extended_procfs_stat" yaml:"extended_procfs_stat"`
+	PlanNodeProgressEnabled         bool                    `config:"plan_node_progress_enabled" yaml:"plan_node_progress_enabled"`
+	SessionSendMetricInterval       time.Duration           `config:"session_send_metric_interval" yaml:"session_send_metric_interval"`
+	MinFreePercent                  uint32                  `config:"min_free_percent" yaml:"min_free_percent"`
+	CustomSegmentList               *SegmentList            `config:"custom_segment_list" yaml:"custom_segment_list"`
+	SegmentPullRateSec              float64                 `config:"segment_pull_rate_sec" yaml:"segment_pull_rate_sec"`
+	SegmentPullThreads              uint32                  `config:"segment_pull_threads" yaml:"segment_pull_threads"`
+	SegmentConnectTimeoutSec        float64                 `config:"segment_connect_timeout_sec" yaml:"segment_connect_timeout_sec"`
+	SegmentGetTimeoutSec            float64                 `config:"segment_get_timeout_sec" yaml:"segment_get_timeout_sec"`
+	SegmentLogWorkAmount            bool                    `config:"segment_log_work_amount" yaml:"segment_log_work_amount"`
+	ConfigCacheDurabilitySec        float64                 `config:"config_cache_durability_sec" yaml:"config_cache_durability_sec"`
+	StatActivityDurabilitySec       float64                 `config:"stat_activity_durability_sec" yaml:"stat_activity_durability_sec"`
+	ExtensionsCacheTTL              float64                 `config:"extensions_cache_ttl_sec" yaml:"extensions_cache_ttl_sec"`
+	ArchiverConfig                  ArchiverConfigType      `json:"arch_config" yaml:"arch_config"`
+	Writers                         *WriterConfig           `json:"writers" yaml:"writers"`
+	ClusterID                       string                  `config:"cluster_id" yaml:"cluster_id"`
+	ConnectorEnabled                bool                    `config:"connector_enabled" yaml:"connector_enabled"`
+	MaxMessageSize                  int64                   `config:"max_message_size" yaml:"max_message_size"`
+	MaxOuterMessageSize             int64                   `config:"max_outer_message_size" yaml:"max_outer_message_size"`
+	MaximumStoredQueries            uint32                  `config:"maximum_stored_queries" yaml:"maximum_stored_queries"`
+	Clickhouse                      ClickhouseConfig        `json:"clickhouse" yaml:"clickhouse"`
+	Recommendations                 RecommendationsConfig   `json:"recommendations" yaml:"recommendations"`
+	Auth                            AuthConfig              `config:"auth" yaml:"auth"`
+	UITLS                           UITLSConfig             `config:"ui_tls" yaml:"ui_tls"`
+	CSVTLS                          UITLSConfig             `config:"csv_tls" yaml:"csv_tls"`
+	GRPCTLS                         GRPCTLSConfig           `config:"grpc_tls" yaml:"grpc_tls"`
+	Alerts                          AlertsConfig            `config:"alerts" yaml:"alerts"`
+	SQLEditor                       SQLEditorConfig         `config:"sql_editor" yaml:"sql_editor"`
+	WorkloadRules                   WorkloadRulesConfig     `config:"workload_rules" yaml:"workload_rules"`
+	HBAEditor                       HBAEditorConfig         `config:"hba_editor" yaml:"hba_editor"`
+	ClusterOperations               ClusterOperationsConfig `config:"cluster_operations" yaml:"cluster_operations"`
+	Workload                        WorkloadConfig          `config:"workload" yaml:"workload"`
+	Probes                          ProbesConfig            `config:"probes" yaml:"probes"`
+	UsageReports                    UsageReportsConfig      `config:"usage_reports" yaml:"usage_reports"`
+	LogErrors                       LogErrorsConfig         `config:"log_errors" yaml:"log_errors"`
 }
 
 var _ AppConfig = &Config{}
@@ -467,6 +468,9 @@ func (cfg *Config) Validate() error {
 		return err
 	}
 	if err := cfg.HBAEditor.validate(cfg.Auth.Enabled); err != nil {
+		return err
+	}
+	if err := cfg.ClusterOperations.validate(cfg.Auth.Enabled); err != nil {
 		return err
 	}
 	if err := cfg.SQLEditor.NormalizeAndValidate(); err != nil {

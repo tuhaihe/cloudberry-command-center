@@ -38,6 +38,8 @@ EnvironmentFile=-/etc/cloudberry-command-center/environment
 # Refuse a copied template whose password placeholder was not replaced.
 ExecStartPre=/bin/sh -c 'if grep -q "^[^#]*place_here" /etc/cloudberry-command-center/cloudberry-command-center.yaml; then echo "edit the config first: it still contains place_here" >&2; exit 1; fi'
 ExecStart=/usr/bin/cloudberry-command-center --config-path /etc/cloudberry-command-center
+# A running cluster operation, such as gprecoverseg, must survive a restart.
+KillMode=process
 Restart=on-failure
 RestartSec=5
 

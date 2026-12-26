@@ -66,6 +66,12 @@ app:
 #   enabled: true
 #   history_dir: /var/lib/cloudberry-command-center/hba
 
+# Run gprecoverseg and other utilities of the cluster from the Web UI (see
+# "Cluster operations" in README.md). Off by default; needs auth.enabled.
+# cluster_operations:
+#   enabled: true
+#   state_dir: /var/lib/cloudberry-command-center/operations
+
 # Probe queries (see "Probe queries" in README.md). Own SQL runs as the user of
 # coordinator_connection, so it is off by default.
 # probes:
