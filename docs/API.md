@@ -811,8 +811,8 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `/api/sessions`, `/api/session/*`, `/api/stats/sessions`, `/api/queries`, `/api/query/*`, `/api/history/*` and the exports, `/api/errors` | own | yes | yes | yes |
 | `/api/action/terminate-query`, `/api/action/terminate-queries` | own | own | yes | yes |
 | Other read endpoints, `/api/sql/*` (see also `sql_editor.allowed_roles`), `/csv/*` | no | yes | yes | yes |
-| Other `/api/action/*`, `/api/alerts/ack`, `/api/operations/log` | no | no | yes | yes |
-| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/operations/cancel`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
+| Other `/api/action/*`, `/api/alerts/ack`, `/api/operations/log`, `/api/backups/output` | no | no | yes | yes |
+| `/api/audit-log`, `/api/roles`, `/api/settings`, `/api/alerts/test-notification`, `/api/alerts/rules/*`, `/api/recommendations/limits`, `/api/recommendations/schedule`, `/api/usage/reports*`, `/api/probes/save`, `/api/probes/delete`, `/api/configuration/hba*`, `/api/operations/cancel`, all `/api/backups/*` except `detail`, `schedules` and `output`, `/api/workload/rules/*`, changes under `/api/workload/groups/` | no | no | no | yes |
 
 "Own" means that the server adds the user name to the request:
 
@@ -856,6 +856,17 @@ When `auth.enabled` is true, every route has a lowest role in one table
 | `GET` | `/api/operations/detail` | One operation. Query param: `id`. |
 | `GET` | `/api/operations/log` | A part of the output: `text`, `offset`, `next`, `size`. Query params: `id`, `offset` (`-1` is the last part). Operator and admin. |
 | `POST` | `/api/operations/cancel` | Asks the running utility of `{id}` to stop. `400` with the reason when that is not safe. Admin only, audited. |
+| `GET` | `/api/backups` | History of `gpbackup`: `available`, `message`, `historyFile`, `summary`, `backups[]`, and `tools` (`directory`, `missing[]`, `hint`; `null` when not known). |
+| `GET` | `/api/backups/detail` | One backup, query param `timestamp`: `backup`, `contents` (`schemas[]`, `tables[]`; `null` when it cannot be read), `problems[]` (missing files), `unchecked` (why the files were not checked), `neededBy[]`, `operationId`. |
+| `GET` | `/api/backups/output` | `report` and `log` of `gpbackup` for `timestamp`, passwords and keys removed; empty when not found. Operator and admin. |
+| `GET` | `/api/backups/objects` | `databases[]`, and `schemas[]` and `tables[]` of the query param `database`. Admin only. |
+| `POST` | `/api/backups/run/preview` | What a backup would do, for `{database, type, schemas[], tables[], leafPartitionData, compression, compressionLevel, jobs, backupDir, pluginConfig, withStats}`: `changes[]`, `commands[]`, `warnings[]`, `blockers[]`, `confirm`, `hash`. Admin only, like all previews. |
+| `POST` | `/api/backups/run` | Starts it: `{options, hash, confirm, reason}`. Returns the operation. `403` while operations are off, `409` when another backup or restore runs or the preview is out of date. Admin only, audited. |
+| `POST` | `/api/backups/restore/preview`, `/api/backups/restore` | The same for a restore. The options are `{timestamp, database, replaceRows, schemas[], tables[], jobs, pluginConfig, analyze}`. |
+| `GET` | `/api/backups/schedules` | `schedules[]` with `nextAt` and the last `runs[]`, and `readOnly` (why none runs). |
+| `POST` | `/api/backups/schedules/preview` | A preview for a schedule that need not be saved, with the `next[]` times and `chains[]` (what retention would delete). |
+| `POST` | `/api/backups/schedules/save`, `/api/backups/schedules/delete` | An empty `id` adds a schedule. `409` when `version` is not the current one. Admin only, audited with the old and the new value. |
+| `POST` | `/api/backups/cleanup/preview`, `/api/backups/cleanup` | Deletes the old backups of the schedule `id` now. `confirm` is the name of the schedule. |
 | `GET` | `/api/configuration/hba` | `pg_hba.conf` of the coordinator: `content`, `hash`, parsed `rules[]` (with `comment`, `warning`, `error`), `errors[]` of `pg_hba_file_rules`, `notLoaded`, `editable`, `interrupted`. While editing is off, passwords in options are hidden. Admin only, like all `hba` routes. |
 | `POST` | `/api/configuration/hba/match` | The first rule for `{user, database, address, ssl, replication}`; an empty `address` is the Unix socket. `rule` is `null` when none matches. `content` checks a text that is not saved. |
 | `POST` | `/api/configuration/hba/preview` | Checks `{hash, content}` without writing: `diff`, `errors[]`, `blocked[]` (who would lose access), `warnings[]`. `403` while editing is off, `409` when the file changed. |
