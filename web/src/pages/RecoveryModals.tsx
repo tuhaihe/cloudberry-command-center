@@ -71,9 +71,10 @@ function PlanTable({ segments, mode }: { segments: SegmentPlan[]; mode: Recovery
         {
           title: "Recover on",
           key: "target",
+          width: 140,
           render: (_, row) => (row.newHost ? `${row.newHost}:${row.newPort} (was ${row.host}:${row.port})` : `${row.host}:${row.port}`),
         },
-        { title: "Copy from", dataIndex: "peer", render: (peer: string) => peer || "—" },
+        { title: "Copy from", dataIndex: "peer", width: 120, render: (peer: string) => peer || "—" },
         { title: "Data to copy", dataIndex: "bytes", width: 150, render: (bytes: number | null) => copySize(bytes, mode) },
         {
           title: "Check",
@@ -152,7 +153,7 @@ export function RecoverModal({ state, status, onStarted, onClose }: RecoveryModa
           ) : (
             <>
               <div>
-                <Text strong id="recovery-mode">How</Text>
+                <Text strong id="recovery-mode" style={{ display: "block" }}>How</Text>
                 <Radio.Group aria-labelledby="recovery-mode" value={mode} onChange={(event) => setMode(event.target.value as RecoveryMode)}>
                   <Space direction="vertical" size={2}>
                     {MODES.map(({ value, label, hint }) => {

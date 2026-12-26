@@ -102,6 +102,8 @@ func mirrorItem(seg Segment, l layout, streams map[int]Stream, copied string) op
 		if match := copyPercent.FindStringSubmatch(copied); match != nil {
 			percent, _ := strconv.ParseFloat(match[1], 64)
 			item.Percent = &percent
+		} else if strings.HasPrefix(copied, "pg_basebackup: ") {
+			item.State = "Finishing"
 		}
 	}
 	return item

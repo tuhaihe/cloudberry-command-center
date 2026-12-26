@@ -94,11 +94,11 @@ func (p *plan) recover(ctx context.Context) error {
 		wanted[host] = append(wanted[host], row.DataDir)
 	}
 	reports := p.inspectAll(ctx, p.home, wanted)
-	needed := space{}
+	needed, impossible := space{}, 0
 	for i := range rows {
 		rows[i].Problem = p.problem(rows[i], reports)
 		if rows[i].Problem != "" {
-			p.block(fmt.Sprintf("Segment %d (%s): %s", rows[i].Content, rows[i].name(), rows[i].Problem))
+			impossible++
 			continue
 		}
 		host := rows[i].target()
@@ -109,6 +109,9 @@ func (p *plan) recover(ctx context.Context) error {
 		if req.Mode == ModeFull && dir.Kind == "other" {
 			p.warn(fmt.Sprintf("%s on %s has files, but is no complete data directory. Its content is overwritten.", rows[i].DataDir, host))
 		}
+	}
+	if impossible > 0 {
+		p.block(fmt.Sprintf("%d of %s cannot be recovered this way. The list below says why.", impossible, count(len(rows), "segment", "segments")))
 	}
 	for _, problem := range needed.problems() {
 		p.block(problem)
@@ -175,7 +178,7 @@ func (r SegmentPlan) target() string {
 // move assigns the new hosts and ports like gprecoverseg -p does.
 func (p *plan) move(rows []SegmentPlan, failed []string, others int) error {
 	if others > 0 {
-		return operations.InvalidError("gprecoverseg can only move all failed segments at once. Select all of them.")
+		return operations.InvalidError("gprecoverseg can only move all failed segments at once, and there are more of them. Close this and look again.")
 	}
 	if !slices.Equal(slices.Sorted(maps.Keys(p.req.NewHosts)), failed) {
 		return operations.InvalidError("Name one new host for each failed host.")

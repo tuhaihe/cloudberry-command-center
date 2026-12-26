@@ -208,7 +208,7 @@ export default function RecoveryTab() {
         )}
       </Card>
       <Card title="History">
-        <OperationHistory operations={operations} loading={loading} />
+        <OperationHistory operations={operations} loading={loading && operations.length === 0} />
       </Card>
       {Modal && state && (
         <Modal

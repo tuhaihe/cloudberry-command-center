@@ -191,7 +191,7 @@ func TestRecoverIsBlocked(t *testing.T) {
 			f.set(4, func(s *Segment) { s.Status, s.Mode = "d", "n" })
 			test.change(f)
 			preview, _ := prepare(t, f, Request{Action: ActionRecover, DBIDs: []int{4}, Mode: test.mode})
-			assert.Contains(t, strings.Join(preview.Blockers, " "), test.want)
+			assert.Contains(t, strings.Join(preview.Blockers, " ")+preview.Segments[0].Problem, test.want)
 			assert.Error(t, preview.Check(preview.Hash, preview.Confirm))
 		})
 	}
@@ -214,7 +214,8 @@ func TestRecoverToAnotherHost(t *testing.T) {
 	// Both copies would be on one host.
 	req.NewHosts = map[string]string{"sdw2": "sdw1"}
 	preview, _ = prepare(t, f, req)
-	assert.Contains(t, strings.Join(preview.Blockers, " "), "has the other copy already")
+	assert.Equal(t, []string{"2 of 2 segments cannot be recovered this way. The list below says why."}, preview.Blockers)
+	assert.Contains(t, preview.Segments[0].Problem, "has the other copy already")
 
 	req.NewHosts = map[string]string{"sdw2": "sdw3;id"}
 	refused(t, f, req, "name of the new host")
